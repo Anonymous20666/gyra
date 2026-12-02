@@ -5,10 +5,10 @@ import {
   rateLimitResponse,
 } from "../../security";
 import {
-  getUserFromToken,
   getSubscription,
   isSuperGyra,
 } from "@/app/lib/subscription";
+import { resolveAiUserAuth } from "@/app/lib/apiUserAuth";
 import { deductCredits } from "@/app/lib/credits";
 import { VOICE_COST_USD } from "@/app/lib/paymentConfig";
 
@@ -24,19 +24,13 @@ export async function POST(req: Request) {
       return rateLimitResponse(limit.resetAt);
     }
 
-    const token = (req.headers.get("x-gyra-user-token") || "").trim();
-    if (!token) {
-      return errorResponse(
-        "unauthorized",
-        "Sign in required for voice synthesis.",
-        401
-      );
+    const auth = await resolveAiUserAuth(req);
+    if (!auth.ok) {
+      return errorResponse(auth.code, auth.message, auth.status);
     }
+    const userId = auth.userId;
 
-    const user = await getUserFromToken(token);
-    if (!user) return errorResponse("unauthorized", "Invalid session.", 401);
-
-    const sub = await getSubscription(user.id);
+    const sub = await getSubscription(userId);
     if (!isSuperGyra(sub)) {
       return errorResponse(
         "supergyra_required",
@@ -73,7 +67,7 @@ export async function POST(req: Request) {
     }
 
     const deduction = await deductCredits(
-      user.id,
+      userId,
       VOICE_COST_USD,
       `Voice synthesis: ${text.slice(0, 60)}`
     );

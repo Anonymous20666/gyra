@@ -128,7 +128,16 @@ export default function StudioPage() {
     if (pollRef.current) clearInterval(pollRef.current);
     pollRef.current = setInterval(async () => {
       try {
-        const res = await fetch(`/api/v1/video/status/${requestId}`);
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+        const headers: Record<string, string> = {};
+        if (session?.access_token) {
+          headers["x-gyra-user-token"] = session.access_token;
+        }
+        const res = await fetch(`/api/v1/video/status/${encodeURIComponent(requestId)}`, {
+          headers,
+        });
         const data = await res.json();
         if (data?.status === "completed" && data?.videoUrl) {
           setJobs((prev) =>

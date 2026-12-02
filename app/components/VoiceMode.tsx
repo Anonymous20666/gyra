@@ -6,6 +6,7 @@ import {
   resolveVoice,
   type VoiceId,
 } from "./voiceSettings";
+import { getAccessToken } from "../supabase";
 
 type VoiceModeState =
   | "idle"
@@ -290,8 +291,13 @@ export default function VoiceMode({
             : "webm";
           form.append("audio", blob, `speech.${ext}`);
 
+          const token = await getAccessToken();
+          const headers: Record<string, string> = {};
+          if (token) headers["Authorization"] = `Bearer ${token}`;
+
           const res = await fetch("/api/v1/transcribe", {
             method: "POST",
+            headers,
             body: form,
           });
           const data = await res.json().catch(() => ({}));

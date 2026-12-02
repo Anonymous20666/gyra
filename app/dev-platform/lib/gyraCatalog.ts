@@ -19,7 +19,7 @@ export interface GyraModelSpec {
 
 export interface EndpointParamSpec {
   name: string;
-  type: "string" | "number" | "boolean" | "array" | "enum" | "image-data-url";
+  type: "string" | "number" | "boolean" | "array" | "enum" | "image-data-url" | "audio-file";
   required: boolean;
   description: string;
   options?: string[];
@@ -103,7 +103,7 @@ export const GYRA_CATEGORIES: GyraCategorySpec[] = [
     availability: "unavailable",
     keyPrefix: "gyranet_",
     pricingSummary: "Planned · $0.05/request",
-    docsHref: "/docs/network",
+    docsHref: "/docs",
   },
   {
     id: "utilities",
@@ -115,7 +115,7 @@ export const GYRA_CATEGORIES: GyraCategorySpec[] = [
     availability: "unavailable",
     keyPrefix: "gyrautils_",
     pricingSummary: "Planned · $0.02/request",
-    docsHref: "/docs/utilities",
+    docsHref: "/docs",
   },
 ];
 
@@ -365,7 +365,7 @@ export const GYRA_ENDPOINTS: GyraEndpointSpec[] = [
     title: "Video Job Status",
     shortDescription: "Poll asynchronous LTX-Video render status and output URL",
     availability: "live",
-    authType: "api-key",
+    authType: "session-token",
     requiredKeyPrefix: "gyra_",
     supportsStreaming: false,
     costUsd: 0,
@@ -615,10 +615,16 @@ export const GYRA_ENDPOINTS: GyraEndpointSpec[] = [
     docsPath: "/docs/media#transcribe",
     params: [
       {
+        name: "audioFile",
+        type: "audio-file",
+        required: false,
+        description: "Upload a local audio file (MP3, WAV, M4A, WEBM, OGG, max 25MB) via multipart/form-data.",
+      },
+      {
         name: "audioUrl",
         type: "string",
-        required: true,
-        description: "Publicly accessible audio file URL (MP3, WAV, M4A, OGG).",
+        required: false,
+        description: "Or provide a publicly accessible HTTPS audio file URL (MP3, WAV, M4A, OGG).",
       },
       {
         name: "language",
@@ -655,7 +661,7 @@ export const GYRA_ENDPOINTS: GyraEndpointSpec[] = [
     supportsStreaming: false,
     costUsd: 0.05,
     costLabel: "Planned",
-    docsPath: "/docs/network",
+    docsPath: "/docs",
     params: [],
     defaultBody: {},
     presets: [],
@@ -673,7 +679,7 @@ export const GYRA_ENDPOINTS: GyraEndpointSpec[] = [
     supportsStreaming: false,
     costUsd: 0.05,
     costLabel: "Planned",
-    docsPath: "/docs/network",
+    docsPath: "/docs",
     params: [],
     defaultBody: {},
     presets: [],
@@ -693,7 +699,7 @@ export const GYRA_ENDPOINTS: GyraEndpointSpec[] = [
     supportsStreaming: false,
     costUsd: 0.02,
     costLabel: "Planned",
-    docsPath: "/docs/utilities",
+    docsPath: "/docs",
     params: [],
     defaultBody: {},
     presets: [],

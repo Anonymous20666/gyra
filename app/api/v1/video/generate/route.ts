@@ -7,10 +7,10 @@ import {
   rateLimitResponse,
 } from "../../../security";
 import {
-  getUserFromToken,
   getSubscription,
   isSuperGyra,
 } from "@/app/lib/subscription";
+import { resolveAiUserAuth } from "@/app/lib/apiUserAuth";
 import { deductCredits } from "@/app/lib/credits";
 import { VIDEO_COST_USD } from "@/app/lib/paymentConfig";
 
@@ -36,23 +36,15 @@ export async function POST(req: Request) {
       return rateLimitResponse(limit.resetAt);
     }
 
-    // 2. Auth
-    const token = (req.headers.get("x-gyra-user-token") || "").trim();
-    if (!token) {
-      return errorResponse(
-        "unauthorized",
-        "Sign in required to generate videos.",
-        401
-      );
+    // 2. Auth (accepts x-gyra-user-token OR Authorization: Bearer <jwt|gyra_key>)
+    const auth = await resolveAiUserAuth(req);
+    if (!auth.ok) {
+      return errorResponse(auth.code, auth.message, auth.status);
     }
-
-    const user = await getUserFromToken(token);
-    if (!user) {
-      return errorResponse("unauthorized", "Invalid session.", 401);
-    }
+    const userId = auth.userId;
 
     // 3. Subscription gate
-    const sub = await getSubscription(user.id);
+    const sub = await getSubscription(userId);
     if (!isSuperGyra(sub)) {
       return errorResponse(
         "supergyra_required",
@@ -132,7 +124,7 @@ export async function POST(req: Request) {
 
     // 8. Deduct credits FIRST
     const deduction = await deductCredits(
-      user.id,
+      userId,
       VIDEO_COST_USD,
       `Video generation: ${prompt.slice(0, 80)}`
     );
@@ -152,12 +144,16 @@ export async function POST(req: Request) {
       // 10. Save to Supabase
       const admin = getAdmin();
       await admin.from("video_jobs").insert({
-        user_id: user.id,
+        user_id: userId,
         request_id,
         prompt,
         model: MODEL,
         status: "queued",
       });
+
+      if (auth.keyId) {
+        void admin.rpc("increment_api_key_usage", { key_id: auth.keyId }).then(() => {});
+      }
 
       return Response.json({
         requestId: request_id,
@@ -173,7 +169,7 @@ export async function POST(req: Request) {
         await admin
           .from("subscriptions")
           .update({ credits_usd: deduction.balance + VIDEO_COST_USD })
-          .eq("user_id", user.id);
+          .eq("user_id", userId);
       } catch (refundErr) {
         console.error("refund failed:", refundErr);
       }

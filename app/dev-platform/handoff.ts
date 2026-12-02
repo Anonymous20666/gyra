@@ -5,6 +5,7 @@ export interface PlaygroundHandoff {
   endpointPath?: string;
   requestBody?: string;
   apiKey?: string;
+  keyId?: string;
 }
 
 const HANDOFF_KEY = "gyra:dev-playground-handoff";

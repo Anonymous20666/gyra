@@ -21,6 +21,9 @@ import { UsageChart } from "./UsageChart";
 interface ConsoleWorkspaceProps {
   section: ConsoleSection;
   dataMode: DataSourceMode;
+  isAuthenticated?: boolean;
+  authLoading?: boolean;
+  userEmail?: string | null;
   wallets: WalletBalances;
   keys: ApiKeyRecord[];
   activity: ActivityRecord[];
@@ -35,6 +38,7 @@ interface ConsoleWorkspaceProps {
     endpointPath?: string;
     requestBody?: string;
     apiKey?: string;
+    keyId?: string;
   }) => void;
   onChangeDataMode: (mode: DataSourceMode) => void;
 }
@@ -42,6 +46,9 @@ interface ConsoleWorkspaceProps {
 export function ConsoleWorkspace({
   section,
   dataMode,
+  isAuthenticated = false,
+  authLoading = false,
+  userEmail = null,
   wallets,
   keys,
   activity,
@@ -64,7 +71,19 @@ export function ConsoleWorkspace({
     onSelectSection("activity");
   };
 
-  if (dataMode === "live" && keys.length === 0 && activity.length === 0) {
+  if (dataMode === "live" && authLoading) {
+    return (
+      <div className="max-w-[1280px] mx-auto px-4 lg:px-8 py-12">
+        <div className="bg-[#09090B] border border-[#1F1F23] rounded-lg p-8 max-w-2xl mx-auto space-y-3">
+          <div className="h-5 w-44 bg-[#121215] rounded animate-pulse" />
+          <div className="h-4 w-full bg-[#121215] rounded animate-pulse" />
+          <div className="h-4 w-2/3 bg-[#121215] rounded animate-pulse" />
+        </div>
+      </div>
+    );
+  }
+
+  if (dataMode === "live" && !isAuthenticated) {
     return (
       <div className="max-w-[1280px] mx-auto px-4 lg:px-8 py-12">
         <div className="bg-[#09090B] border border-[#1F1F23] rounded-lg p-8 max-w-2xl mx-auto">
@@ -75,11 +94,11 @@ export function ConsoleWorkspace({
             Live Account Connection
           </h1>
           <p className="mt-2 text-[14px] text-[#A1A1AA] leading-relaxed">
-            In production deployment on <code className="text-[#D4D4D8]">gyra.ng/console</code>,
-            this view authenticates via your Gyra session and reads directly from{" "}
+            Sign in with your Gyra account to connect directly to{" "}
             <code className="text-[#D4D4D8]">/api/me/wallets</code>,{" "}
             <code className="text-[#D4D4D8]">/api/keys</code>, and{" "}
-            <code className="text-[#D4D4D8]">/api/me/activity</code>. Sign in with your Gyra account to view live wallets, keys, and request logs.
+            <code className="text-[#D4D4D8]">/api/me/activity</code> for live wallets, scoped keys,
+            and real-time Playground execution.
           </p>
           <div className="mt-6 flex flex-wrap items-center gap-3">
             <a
@@ -123,7 +142,9 @@ export function ConsoleWorkspace({
               <p className="mt-1 text-[13.5px] text-[#A1A1AA]">
                 {dataMode === "demo"
                   ? "dev-platform@gyra.ng · Demonstration workspace · Current billing cycle"
-                  : "No active usage recorded · Current billing cycle"}
+                  : dataMode === "empty"
+                    ? "Zero-usage empty state preview · Current billing cycle"
+                    : `${userEmail || "Connected Gyra account"} · Live workspace · Current billing cycle`}
               </p>
             </div>
 
@@ -223,9 +244,7 @@ export function ConsoleWorkspace({
           keys={keys}
           onCreateKey={onCreateKey}
           onRevokeKey={onRevokeKey}
-          onUseKeyInPlayground={(apiKey, category) =>
-            onOpenPlayground({ apiKey, category })
-          }
+          onUseKeyInPlayground={(opts) => onOpenPlayground(opts)}
         />
       )}
 

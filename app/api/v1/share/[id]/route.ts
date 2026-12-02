@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import { getUserFromToken } from "@/app/lib/subscription";
 
 function getSupabaseAdmin() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -9,14 +10,19 @@ function getSupabaseAdmin() {
   return createClient(url, key, { auth: { persistSession: false } });
 }
 
+function extractBearer(req: Request): string {
+  const header = req.headers.get("authorization") || "";
+  const match = header.match(/^Bearer\s+(.+)$/i);
+  return match ? match[1].trim() : "";
+}
+
 export async function GET(
-  req: Request,
+  _req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    // Next.js 15 requires awaiting params
-    const { id: shareId } = await params; 
-    
+    const { id: shareId } = await params;
+
     if (!shareId) {
       return Response.json({ error: "Share ID required" }, { status: 400 });
     }
@@ -29,6 +35,7 @@ export async function GET(
       .select(`
         id,
         revoked,
+        created_at,
         chats (
           id,
           title
@@ -65,11 +72,75 @@ export async function GET(
     // 3. Return the formatted data
     return Response.json({
       title: chat.title || "Shared Conversation",
+      createdAt: share.created_at || null,
       messages: messages || [],
     });
-
   } catch (err: any) {
     console.error("Share fetch error:", err);
+    return Response.json(
+      { error: { code: "internal_error", message: err?.message || "Unknown error" } },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(
+  req: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { id: shareId } = await params;
+    if (!shareId) {
+      return Response.json({ error: "Share ID required" }, { status: 400 });
+    }
+
+    const token = extractBearer(req);
+    if (!token) {
+      return Response.json(
+        { error: { code: "unauthorized", message: "Sign in required." } },
+        { status: 401 }
+      );
+    }
+
+    const user = await getUserFromToken(token);
+    if (!user) {
+      return Response.json(
+        { error: { code: "unauthorized", message: "Invalid session." } },
+        { status: 401 }
+      );
+    }
+
+    const supabaseAdmin = getSupabaseAdmin();
+
+    const { data: existing, error: fetchErr } = await supabaseAdmin
+      .from("shared_chats")
+      .select("id, user_id")
+      .eq("id", shareId)
+      .maybeSingle();
+
+    if (fetchErr || !existing || existing.user_id !== user.id) {
+      return Response.json(
+        { error: { code: "not_found", message: "Shared link not found." } },
+        { status: 404 }
+      );
+    }
+
+    const { error: updateErr } = await supabaseAdmin
+      .from("shared_chats")
+      .update({ revoked: true })
+      .eq("id", shareId)
+      .eq("user_id", user.id);
+
+    if (updateErr) {
+      return Response.json(
+        { error: { code: "revoke_failed", message: updateErr.message } },
+        { status: 500 }
+      );
+    }
+
+    return Response.json({ ok: true, id: shareId, revoked: true });
+  } catch (err: any) {
+    console.error("Share revoke error:", err);
     return Response.json(
       { error: { code: "internal_error", message: err?.message || "Unknown error" } },
       { status: 500 }

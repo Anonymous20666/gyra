@@ -87,6 +87,13 @@ export default function ApiKeysPage() {
   };
 
   useEffect(() => {
+    try {
+      const cat = new URLSearchParams(window.location.search).get("category");
+      if (cat && CATEGORIES.some((c) => c.id === cat)) {
+        setFilterCategory(cat);
+        setSelectedCategory(cat);
+      }
+    } catch {}
     supabase.auth.getUser().then(({ data }) => setUser(data.user));
     load();
   }, []);
@@ -174,7 +181,7 @@ export default function ApiKeysPage() {
             API keys are tied to your Gyra account. Log in to continue.
           </p>
           <Link
-            href="/dashboard"
+            href="/login"
             className="bg-white text-black px-6 py-3 rounded-full font-medium hover:bg-zinc-200 transition-colors inline-block"
           >
             Sign in →
@@ -348,12 +355,14 @@ export default function ApiKeysPage() {
                       </p>
                     </div>
 
-                    <button
-                      onClick={() => setConfirmRevokeId(k.id)}
-                      className="shrink-0 text-xs text-red-400 hover:text-red-300 hover:bg-red-500/10 border border-transparent hover:border-red-500/30 px-3 py-1.5 rounded-lg transition-colors"
-                    >
-                      Revoke
-                    </button>
+                    {k.active && (
+                      <button
+                        onClick={() => setConfirmRevokeId(k.id)}
+                        className="shrink-0 text-xs text-red-400 hover:text-red-300 hover:bg-red-500/10 border border-transparent hover:border-red-500/30 px-3 py-1.5 rounded-lg transition-colors"
+                      >
+                        Revoke
+                      </button>
+                    )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-zinc-500 pt-3 border-t border-zinc-900">

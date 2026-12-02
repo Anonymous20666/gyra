@@ -17,7 +17,12 @@ import {
   parseSseChunk,
   type StreamMetrics,
 } from "../../lib/streaming";
-import { validateApiKeyForEndpoint, validateJsonBody } from "../../lib/validation";
+import {
+  isValidHeaderToken,
+  validateApiKeyForEndpoint,
+  validateJsonBody,
+} from "../../lib/validation";
+import type { ApiKeyRecord } from "../../lib/analytics";
 import { EndpointExplorer } from "./EndpointExplorer";
 import { RequestBuilder } from "./RequestBuilder";
 import type {
@@ -41,6 +46,12 @@ interface PlaygroundWorkspaceProps {
   initialEndpointId?: string;
   initialRequestBody?: string;
   initialApiKey?: string;
+  initialKeyId?: string;
+  isAuthenticated?: boolean;
+  userEmail?: string | null;
+  sessionToken?: string | null;
+  accountKeys?: ApiKeyRecord[];
+  onRefreshAccount?: () => void;
   apiBaseUrl?: string;
   onGoToKeys: () => void;
   onRecordLiveExecution?: (entry: {
@@ -62,6 +73,12 @@ export function PlaygroundWorkspace({
   initialEndpointId,
   initialRequestBody,
   initialApiKey = "",
+  initialKeyId,
+  isAuthenticated = false,
+  userEmail = null,
+  sessionToken = null,
+  accountKeys = [],
+  onRefreshAccount,
   apiBaseUrl = GYRA_API_BASE_URL,
   onGoToKeys,
   onRecordLiveExecution,
@@ -77,6 +94,11 @@ export function PlaygroundWorkspace({
   );
   const [activeEndpoint, setActiveEndpoint] = useState<GyraEndpointSpec>(startEndpoint);
   const [apiKey, setApiKey] = useState(initialApiKey);
+  const [selectedKeyId, setSelectedKeyId] = useState<string | null>(
+    initialApiKey ? null : initialKeyId ?? null
+  );
+  const [manualKeyMode, setManualKeyMode] = useState<boolean>(Boolean(initialApiKey));
+  const [audioFile, setAudioFile] = useState<File | null>(null);
   const [requestBody, setRequestBody] = useState(
     initialRequestBody || JSON.stringify(startEndpoint.defaultBody, null, 2)
   );
@@ -98,6 +120,22 @@ export function PlaygroundWorkspace({
       setDisplayBaseUrl(apiBaseUrl);
     }
   }, [apiBaseUrl]);
+
+  const usingSessionAuth =
+    !manualKeyMode &&
+    activeEndpoint.authType === "session-token" &&
+    Boolean(isAuthenticated && sessionToken);
+
+  const matchingActiveKeys = accountKeys.filter(
+    (k) => k.active && k.category === activeEndpoint.category
+  );
+
+  const effectiveSelectedKeyId =
+    !manualKeyMode && activeEndpoint.authType === "api-key" && isAuthenticated
+      ? selectedKeyId && matchingActiveKeys.some((k) => k.id === selectedKeyId)
+        ? selectedKeyId
+        : matchingActiveKeys[0]?.id ?? null
+      : null;
 
   const abortRef = useRef<AbortController | null>(null);
   const timerRef = useRef<number | null>(null);
@@ -131,6 +169,7 @@ export function PlaygroundWorkspace({
     if (first) {
       setActiveEndpoint(first);
       setRequestBody(JSON.stringify(first.defaultBody, null, 2));
+      setAudioFile(null);
       setResult(null);
     }
   };
@@ -139,6 +178,7 @@ export function PlaygroundWorkspace({
     setActiveEndpoint(ep);
     setActiveCategory(ep.category);
     setRequestBody(JSON.stringify(ep.defaultBody, null, 2));
+    setAudioFile(null);
     setResult(null);
     setMobileTab("request");
   };
@@ -359,7 +399,26 @@ export function PlaygroundWorkspace({
     bodyStr: string
   ) => {
     if (loading) return;
-    const keyCheck = validateApiKeyForEndpoint(apiKey, targetEndpoint);
+
+    const targetUsingSession =
+      !manualKeyMode &&
+      targetEndpoint.authType === "session-token" &&
+      Boolean(isAuthenticated && sessionToken);
+
+    const matchingKeys = accountKeys.filter(
+      (k) => k.active && k.category === targetEndpoint.category
+    );
+    const targetKeyId =
+      !manualKeyMode && targetEndpoint.authType === "api-key" && isAuthenticated
+        ? selectedKeyId && matchingKeys.some((k) => k.id === selectedKeyId)
+          ? selectedKeyId
+          : matchingKeys[0]?.id ?? null
+        : null;
+
+    const keyCheck = validateApiKeyForEndpoint(apiKey, targetEndpoint, {
+      selectedKeyId: targetKeyId,
+      usingSessionAuth: targetUsingSession,
+    });
     if (!keyCheck.valid) {
       setResult({
         statusCode: null,
@@ -407,33 +466,134 @@ export function PlaygroundWorkspace({
       setElapsedMs(Math.round(performance.now() - started));
     }, 60);
 
-    const url = resolveEndpointUrl(
-      targetEndpoint,
-      jsonCheck.parsed,
-      apiBaseUrl
-    );
     const requestedModel =
       typeof jsonCheck.parsed.model === "string" ? jsonCheck.parsed.model : undefined;
     const requestedStream =
       targetEndpoint.supportsStreaming && jsonCheck.parsed.stream !== false;
 
-    const headers: Record<string, string> = {};
-    if (targetEndpoint.method !== "GET") {
-      headers["Content-Type"] = "application/json";
-    }
-    if (targetEndpoint.authType === "session-token") {
-      headers["x-gyra-user-token"] = apiKey.trim();
+    const useAccountProxy = Boolean(
+      isAuthenticated && sessionToken && (targetKeyId || targetUsingSession)
+    );
+    const isMultipartTranscribe =
+      targetEndpoint.id === "media-transcribe" && Boolean(audioFile);
+
+    let fetchUrl: string;
+    let fetchInit: RequestInit;
+
+    if (useAccountProxy && sessionToken) {
+      if (!isValidHeaderToken(sessionToken)) {
+        stopTimer();
+        setLoading(false);
+        setResult({
+          statusCode: null,
+          latencyMs: 0,
+          payloadSizeLabel: null,
+          requestId: null,
+          headers: {},
+          rawText: "",
+          parsedJson: null,
+          error: "Active session token is malformed. Please sign in again.",
+          isSamplePreview: false,
+          streaming: false,
+        });
+        return;
+      }
+
+      fetchUrl = `${apiBaseUrl.replace(/\/$/, "")}/api/playground/execute`;
+      if (isMultipartTranscribe && audioFile) {
+        const form = new FormData();
+        form.append("endpointId", targetEndpoint.id);
+        if (targetKeyId) form.append("keyId", targetKeyId);
+        form.append("audio", audioFile, audioFile.name || "audio.webm");
+        if (typeof jsonCheck.parsed.language === "string" && jsonCheck.parsed.language.trim()) {
+          form.append("language", jsonCheck.parsed.language.trim());
+        }
+        fetchInit = {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${sessionToken}`,
+          },
+          body: form,
+          signal: controller.signal,
+        };
+      } else {
+        fetchInit = {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${sessionToken}`,
+          },
+          body: JSON.stringify({
+            endpointId: targetEndpoint.id,
+            keyId: targetKeyId || undefined,
+            body: jsonCheck.parsed,
+          }),
+          signal: controller.signal,
+        };
+      }
     } else {
-      headers["Authorization"] = `Bearer ${apiKey.trim()}`;
+      const cleanedCred = apiKey.trim();
+      if (!isValidHeaderToken(cleanedCred)) {
+        stopTimer();
+        setLoading(false);
+        setResult({
+          statusCode: null,
+          latencyMs: 0,
+          payloadSizeLabel: null,
+          requestId: null,
+          headers: {},
+          rawText: "",
+          parsedJson: null,
+          error:
+            "Credential contains invalid or masked characters (such as •) that cannot be sent in HTTP headers. Select an active account key or paste a full secret key.",
+          isSamplePreview: false,
+          streaming: false,
+        });
+        return;
+      }
+
+      fetchUrl = resolveEndpointUrl(targetEndpoint, jsonCheck.parsed, apiBaseUrl);
+      const headers: Record<string, string> = {};
+      if (targetEndpoint.authType === "session-token") {
+        if (cleanedCred.startsWith("gyra_")) {
+          headers["Authorization"] = `Bearer ${cleanedCred}`;
+        } else {
+          headers["x-gyra-user-token"] = cleanedCred;
+        }
+      } else {
+        headers["Authorization"] = `Bearer ${cleanedCred}`;
+        if (sessionToken && isValidHeaderToken(sessionToken)) {
+          headers["x-gyra-user-token"] = sessionToken;
+        }
+      }
+
+      if (isMultipartTranscribe && audioFile) {
+        const form = new FormData();
+        form.append("audio", audioFile, audioFile.name || "audio.webm");
+        if (typeof jsonCheck.parsed.language === "string" && jsonCheck.parsed.language.trim()) {
+          form.append("language", jsonCheck.parsed.language.trim());
+        }
+        fetchInit = {
+          method: "POST",
+          headers,
+          body: form,
+          signal: controller.signal,
+        };
+      } else {
+        if (targetEndpoint.method !== "GET") {
+          headers["Content-Type"] = "application/json";
+        }
+        fetchInit = {
+          method: targetEndpoint.method,
+          headers,
+          body: targetEndpoint.method === "GET" ? undefined : JSON.stringify(jsonCheck.parsed),
+          signal: controller.signal,
+        };
+      }
     }
 
     try {
-      const res = await fetch(url, {
-        method: targetEndpoint.method,
-        headers,
-        body: targetEndpoint.method === "GET" ? undefined : JSON.stringify(jsonCheck.parsed),
-        signal: controller.signal,
-      });
+      const res = await fetch(fetchUrl, fetchInit);
 
       const resHeaders: Record<string, string> = {};
       res.headers.forEach((v, k) => {
@@ -625,6 +785,7 @@ export function PlaygroundWorkspace({
         };
         setResult(finalResult);
         pushHistory(targetEndpoint, bodyStr, finalResult);
+        if (res.ok) onRefreshAccount?.();
         onRecordLiveExecution?.({
           endpoint: targetEndpoint.path,
           method: targetEndpoint.method === "GET" ? "GET" : "POST",
@@ -642,7 +803,7 @@ export function PlaygroundWorkspace({
       }
       const message =
         err instanceof Error
-          ? `${err.message}. Verify network access, CORS policy for ${GYRA_API_BASE_URL}, and credential validity.`
+          ? `${err.message}. Verify network access, endpoint availability on ${displayBaseUrl}, and credential validity.`
           : "Network request failed.";
       setResult({
         statusCode: null,
@@ -754,7 +915,26 @@ export function PlaygroundWorkspace({
           <RequestBuilder
             endpoint={activeEndpoint}
             apiKey={apiKey}
-            onChangeApiKey={setApiKey}
+            onChangeApiKey={(val) => {
+              setApiKey(val);
+              if (val.trim()) setManualKeyMode(true);
+            }}
+            isAuthenticated={isAuthenticated}
+            userEmail={userEmail}
+            accountKeys={accountKeys}
+            selectedKeyId={effectiveSelectedKeyId}
+            usingSessionAuth={usingSessionAuth}
+            manualKeyMode={manualKeyMode}
+            onSelectKeyId={(id) => {
+              setSelectedKeyId(id);
+              setManualKeyMode(id === null);
+            }}
+            onToggleManualKeyMode={(manual) => {
+              setManualKeyMode(manual);
+              if (!manual) setApiKey("");
+            }}
+            audioFile={audioFile}
+            onChangeAudioFile={setAudioFile}
             requestBody={requestBody}
             onChangeRequestBody={setRequestBody}
             loading={loading}

@@ -1,5 +1,6 @@
 import { fal } from "@fal-ai/client";
 import { createClient } from "@supabase/supabase-js";
+import { resolveAiUserAuth } from "@/app/lib/apiUserAuth";
 
 const MODEL = "fal-ai/ltx-video-13b-distilled";
 
@@ -11,18 +12,40 @@ function getAdmin() {
 }
 
 export async function GET(
-  _req: Request,
+  req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
 
+  const auth = await resolveAiUserAuth(req);
+  if (!auth.ok) {
+    return Response.json(
+      { error: { code: auth.code, message: auth.message } },
+      { status: auth.status }
+    );
+  }
+
   try {
+    const admin = getAdmin();
+
+    // Verify job ownership when present in video_jobs
+    const { data: jobRow } = await admin
+      .from("video_jobs")
+      .select("id, user_id")
+      .eq("request_id", id)
+      .maybeSingle();
+
+    if (jobRow && jobRow.user_id && jobRow.user_id !== auth.userId) {
+      return Response.json(
+        { error: { code: "forbidden", message: "You do not have access to this video job." } },
+        { status: 403 }
+      );
+    }
+
     const status = await fal.queue.status(MODEL, {
       requestId: id,
       logs: true,
     });
-
-    const admin = getAdmin();
 
     if (status.status === "COMPLETED") {
       const result = await fal.queue.result(MODEL, { requestId: id });
@@ -35,9 +58,11 @@ export async function GET(
           video_url: videoUrl,
           updated_at: new Date().toISOString(),
         })
-        .eq("request_id", id);
+        .eq("request_id", id)
+        .eq("user_id", auth.userId);
 
       return Response.json({
+        requestId: id,
         status: "completed",
         videoUrl,
       });
@@ -49,9 +74,11 @@ export async function GET(
         status: status.status.toLowerCase(),
         updated_at: new Date().toISOString(),
       })
-      .eq("request_id", id);
+      .eq("request_id", id)
+      .eq("user_id", auth.userId);
 
     return Response.json({
+      requestId: id,
       status: status.status.toLowerCase(),
     });
   } catch (err: any) {
@@ -66,7 +93,8 @@ export async function GET(
           error: err?.message || "Unknown error",
           updated_at: new Date().toISOString(),
         })
-        .eq("request_id", id);
+        .eq("request_id", id)
+        .eq("user_id", auth.userId);
     } catch {}
 
     return Response.json(

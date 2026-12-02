@@ -8,6 +8,7 @@ type Summary = {
   total: number;
   today: number;
   month: number;
+  last7Days?: number;
   uniqueToday: number;
   avgPerDay: number;
   busiestDay: number;
@@ -239,7 +240,7 @@ export default function StatsPage() {
             icon="calendar"
             label="Last 7 Days"
             sub="recent request volume"
-            value={summary?.today ?? 0}
+            value={summary?.last7Days ?? 0}
             loading={!summary}
             pulse={pulse}
           />

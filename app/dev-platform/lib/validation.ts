@@ -66,10 +66,40 @@ export interface DetectedResponsePayload {
   balanceAfter?: number;
 }
 
+export function looksLikeMaskedKey(value: string): boolean {
+  return /[•…*·]/.test(value);
+}
+
+export function isValidHeaderToken(value: string): boolean {
+  if (!value) return false;
+  // Visible ASCII only (0x21..0x7E) — guarantees ISO-8859-1 compatibility and rejects spaces/control chars/bullets
+  return /^[\x21-\x7E]+$/.test(value);
+}
+
 export function validateApiKeyForEndpoint(
   key: string,
-  endpoint: GyraEndpointSpec
+  endpoint: GyraEndpointSpec,
+  options?: {
+    selectedKeyId?: string | null;
+    usingSessionAuth?: boolean;
+  }
 ): KeyValidationResult {
+  if (endpoint.authType === "session-token" && options?.usingSessionAuth) {
+    return {
+      valid: true,
+      level: "ok",
+      message: "Connected to your signed-in Gyra session",
+    };
+  }
+
+  if (options?.selectedKeyId) {
+    return {
+      valid: true,
+      level: "ok",
+      message: `Using active ${endpoint.requiredKeyPrefix ?? "Gyra"} account key (resolved server-side)`,
+    };
+  }
+
   const trimmed = key.trim();
   if (!trimmed) {
     return {
@@ -77,8 +107,26 @@ export function validateApiKeyForEndpoint(
       level: "empty",
       message:
         endpoint.authType === "session-token"
-          ? "Session token or AI key required to execute live requests."
-          : `Requires a ${endpoint.requiredKeyPrefix ?? "gyra_"} API key.`,
+          ? "Sign in or paste a Gyra session token / AI key to execute live requests."
+          : `Select an active ${endpoint.requiredKeyPrefix ?? "gyra_"} key or paste a full secret key.`,
+    };
+  }
+
+  if (looksLikeMaskedKey(trimmed)) {
+    return {
+      valid: false,
+      level: "error",
+      message:
+        "This is a masked key preview (contains •), not a usable secret key. Select an active account key above or generate/paste a full secret key.",
+    };
+  }
+
+  if (!isValidHeaderToken(trimmed)) {
+    return {
+      valid: false,
+      level: "error",
+      message:
+        "Credential contains invalid whitespace or non-ASCII characters that cannot be sent in HTTP headers. Paste a clean ASCII key or token.",
     };
   }
 

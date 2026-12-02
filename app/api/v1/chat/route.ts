@@ -197,12 +197,12 @@ export async function POST(req: Request) {
       return rateLimitResponse(ipLimit.resetAt);
     }
 
-    // 2. Extract API key
+    // 2. Extract API key (case-insensitive Bearer scheme)
     const authHeader = req.headers.get("authorization") || "";
-    const [scheme, token] = authHeader.split(" ");
-    const apiKey = (token || "").trim();
+    const bearerMatch = authHeader.match(/^Bearer\s+(.+)$/i);
+    const apiKey = bearerMatch ? bearerMatch[1].trim() : "";
 
-    if (scheme !== "Bearer" || !apiKey || !apiKey.startsWith("gyra_")) {
+    if (!apiKey || !apiKey.startsWith("gyra_")) {
       return errorResponse(
         "invalid_api_key",
         "Missing or invalid API key. Include header: Authorization: Bearer gyra_xxx",
@@ -267,7 +267,7 @@ export async function POST(req: Request) {
       );
     }
 
-    // 5b. Subscription check
+    // 5b. Subscription check — resolve from API key owner first, with optional session token fallback
     let subscription: Subscription = {
       plan: "free",
       status: "inactive",
@@ -275,14 +275,22 @@ export async function POST(req: Request) {
       creditsUsd: 0,
     };
 
-    const userToken = req.headers.get("x-gyra-user-token") || "";
-    if (userToken) {
+    if (keyData.user_id) {
       try {
-        const user = await getUserFromToken(userToken);
-        if (user) {
-          subscription = await getSubscription(user.id);
-        }
-      } catch (e) {}
+        subscription = await getSubscription(String(keyData.user_id));
+      } catch {}
+    }
+
+    if (!isSuperGyra(subscription)) {
+      const userToken = (req.headers.get("x-gyra-user-token") || "").trim();
+      if (userToken) {
+        try {
+          const user = await getUserFromToken(userToken);
+          if (user) {
+            subscription = await getSubscription(user.id);
+          }
+        } catch {}
+      }
     }
 
     const isSuper = isSuperGyra(subscription);
@@ -417,6 +425,33 @@ export async function POST(req: Request) {
 
       if (!aiReply) {
         return errorResponse("ai_unavailable", "All AI providers are temporarily unavailable.", 503);
+      }
+
+      void supabaseAdmin.rpc("increment_api_key_usage", { key_id: keyData.id }).then(() => {});
+
+      if (isStreaming) {
+        const encoder = new TextEncoder();
+        const chunkPayload = JSON.stringify({
+          id: `chatcmpl-${Date.now()}`,
+          object: "chat.completion.chunk",
+          created: Math.floor(Date.now() / 1000),
+          model: "gyra-1.0",
+          choices: [{ index: 0, delta: { content: aiReply }, finish_reason: "stop" }],
+        });
+        const sseBody = new ReadableStream({
+          start(controller) {
+            controller.enqueue(encoder.encode(`data: ${chunkPayload}\n\n`));
+            controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+            controller.close();
+          },
+        });
+        return new Response(sseBody, {
+          headers: {
+            "Content-Type": "text/event-stream",
+            "Cache-Control": "no-cache",
+            Connection: "keep-alive",
+          },
+        });
       }
 
       return Response.json(buildResponseBody(aiReply, provider, voiceEnabled, "gyra-1.0"));

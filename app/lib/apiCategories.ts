@@ -151,7 +151,7 @@ export const API_CATEGORIES: ApiCategory[] = [
     status: "coming-soon",
     color: "cyan",
     icon: "🌐",
-    docsHref: "/docs/network",
+    docsHref: "/docs",
     keyHref: "/api-keys?category=network",
     pricing: "Free tier · $0.05 per request",
     tools: [
@@ -214,7 +214,7 @@ export const API_CATEGORIES: ApiCategory[] = [
     status: "coming-soon",
     color: "amber",
     icon: "🛠️",
-    docsHref: "/docs/utilities",
+    docsHref: "/docs",
     keyHref: "/api-keys?category=utilities",
     pricing: "Free tier · $0.02 per request",
     tools: [

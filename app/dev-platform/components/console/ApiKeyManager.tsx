@@ -8,6 +8,7 @@ import {
   KeyRound,
   Plus,
   Search,
+  Terminal,
   Trash2,
   X,
 } from "lucide-react";
@@ -24,7 +25,11 @@ interface ApiKeyManagerProps {
     category: ApiCategoryId;
   }>;
   onRevokeKey: (id: string) => Promise<void>;
-  onUseKeyInPlayground: (keyPreviewOrValue: string, category: ApiCategoryId) => void;
+  onUseKeyInPlayground: (opts: {
+    apiKey?: string;
+    keyId?: string;
+    category: ApiCategoryId;
+  }) => void;
 }
 
 function formatRelativeDate(iso: string | null): string {
@@ -56,6 +61,7 @@ export function ApiKeyManager({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [pendingRevoke, setPendingRevoke] = useState<ApiKeyRecord | null>(null);
   const [revoking, setRevoking] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const filteredKeys = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -82,6 +88,7 @@ export function ApiKeyManager({
     e.preventDefault();
     if (creating) return;
     setCreating(true);
+    setActionError(null);
     try {
       const created = await onCreateKey(
         newName.trim() || "Production Key",
@@ -93,6 +100,8 @@ export function ApiKeyManager({
         category: created.category,
       });
       setNewName("");
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Failed to generate API key.");
     } finally {
       setCreating(false);
     }
@@ -101,9 +110,12 @@ export function ApiKeyManager({
   const confirmRevoke = async () => {
     if (!pendingRevoke || revoking) return;
     setRevoking(true);
+    setActionError(null);
     try {
       await onRevokeKey(pendingRevoke.id);
       setPendingRevoke(null);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Failed to revoke API key.");
     } finally {
       setRevoking(false);
     }
@@ -130,6 +142,7 @@ export function ApiKeyManager({
           type="button"
           onClick={() => {
             setRevealedKey(null);
+            setActionError(null);
             setShowCreateModal(true);
           }}
           className="px-4 py-2 text-[13px] font-medium bg-[#1F5B7C] hover:bg-[#286F96] text-[#F4F4F5] rounded-md transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0"
@@ -138,6 +151,20 @@ export function ApiKeyManager({
           <span>Generate API Key</span>
         </button>
       </div>
+
+      {actionError && !showCreateModal && !pendingRevoke && (
+        <div className="rounded-md border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-[12.5px] text-red-300 flex items-center justify-between gap-2">
+          <span>{actionError}</span>
+          <button
+            type="button"
+            onClick={() => setActionError(null)}
+            className="text-red-300 hover:text-white"
+            aria-label="Dismiss error"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Filter Bar */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -252,20 +279,9 @@ export function ApiKeyManager({
                     </td>
                     <td className="py-3 px-3 whitespace-nowrap">
                       <div className="inline-flex items-center gap-2 font-mono text-[12px] text-[#A1A1AA]">
-                        <span>{k.keyPreview}</span>
-                        <button
-                          type="button"
-                          onClick={() => handleCopy(k.keyPreview, k.id)}
-                          className="p-1 text-[#71717A] hover:text-[#F4F4F5] rounded transition-colors"
-                          aria-label={`Copy masked prefix for ${k.name}`}
-                          title="Copy key preview"
-                        >
-                          {copiedId === k.id ? (
-                            <Check className="w-3.5 h-3.5 text-emerald-400" />
-                          ) : (
-                            <Copy className="w-3.5 h-3.5" />
-                          )}
-                        </button>
+                        <span title="Masked preview for identification only — full secret is shown once on creation">
+                          {k.keyPreview}
+                        </span>
                       </div>
                     </td>
                     <td className="py-3 px-3 whitespace-nowrap text-[12px] font-medium">
@@ -283,14 +299,34 @@ export function ApiKeyManager({
                     </td>
                     <td className="py-3 pl-3 pr-5 text-right whitespace-nowrap">
                       {k.active ? (
-                        <button
-                          type="button"
-                          onClick={() => setPendingRevoke(k)}
-                          className="inline-flex items-center gap-1 text-[12px] font-medium text-[#A1A1AA] hover:text-red-400 transition-colors px-2 py-1 rounded"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          <span>Revoke</span>
-                        </button>
+                        <div className="inline-flex items-center gap-1.5">
+                          {(k.category === "ai" || k.category === "media") && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onUseKeyInPlayground({
+                                  keyId: k.id,
+                                  category: k.category,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 text-[12px] font-medium text-[#5B9EC2] hover:text-[#7DD3FC] transition-colors px-2 py-1 rounded"
+                            >
+                              <Terminal className="w-3.5 h-3.5" />
+                              <span>Use in Playground</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActionError(null);
+                              setPendingRevoke(k);
+                            }}
+                            className="inline-flex items-center gap-1 text-[12px] font-medium text-[#A1A1AA] hover:text-red-400 transition-colors px-2 py-1 rounded"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Revoke</span>
+                          </button>
+                        </div>
                       ) : (
                         <span className="text-[12px] text-[#52525B]">—</span>
                       )}
@@ -364,7 +400,10 @@ export function ApiKeyManager({
                     <button
                       type="button"
                       onClick={() => {
-                        onUseKeyInPlayground(revealedKey.fullKey, revealedKey.category);
+                        onUseKeyInPlayground({
+                          apiKey: revealedKey.fullKey,
+                          category: revealedKey.category,
+                        });
                         setShowCreateModal(false);
                         setRevealedKey(null);
                       }}
@@ -387,6 +426,11 @@ export function ApiKeyManager({
               </div>
             ) : (
               <form onSubmit={handleCreateSubmit} className="p-5 space-y-4">
+                {actionError && (
+                  <div className="rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-[12px] text-red-300">
+                    {actionError}
+                  </div>
+                )}
                 <div>
                   <label
                     htmlFor="key-name-input"
@@ -481,6 +525,11 @@ export function ApiKeyManager({
                 </p>
               </div>
             </div>
+            {actionError && (
+              <div className="rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-[12px] text-red-300">
+                {actionError}
+              </div>
+            )}
             <div className="flex items-center justify-end gap-2 pt-1">
               <button
                 type="button"
