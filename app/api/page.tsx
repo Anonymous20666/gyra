@@ -1,12 +1,36 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import Logo from "../Logo";
 import FeatureGrid from "../components/FeatureGrid";
 import ApiCategorySection from "../components/ApiCategorySection";
 import { API_CATEGORIES } from "../lib/apiCategories";
 
+const QUICKSTART_SNIPPET = `const res = await fetch("https://gyra.ng/api/v1/chat", {
+  method: "POST",
+  headers: {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer gyra_xxxxx",
+  },
+  body: JSON.stringify({
+    messages: [{ role: "user", content: "Hello Gyra!" }],
+  }),
+});
+
+const data = await res.json();
+console.log(data.choices[0].message.content);`;
+
 export default function ApiPage() {
+  const [copiedSnippet, setCopiedSnippet] = useState(false);
+
+  const handleCopySnippet = async () => {
+    try {
+      await navigator.clipboard.writeText(QUICKSTART_SNIPPET);
+      setCopiedSnippet(true);
+      setTimeout(() => setCopiedSnippet(false), 1800);
+    } catch {}
+  };
   return (
     <main className="min-h-screen bg-black text-white overflow-hidden">
       {/* Ambient glow */}
@@ -387,24 +411,16 @@ export default function ApiPage() {
           <div className="bg-zinc-950 border border-zinc-800 rounded-2xl overflow-hidden">
             <div className="flex items-center justify-between px-4 py-2 border-b border-zinc-800 bg-black">
               <span className="text-xs text-zinc-500 font-mono">javascript</span>
-              <button className="text-xs text-zinc-400 hover:text-white transition-colors">
-                Copy
+              <button
+                type="button"
+                onClick={handleCopySnippet}
+                className="text-xs text-zinc-400 hover:text-white transition-colors"
+              >
+                {copiedSnippet ? "Copied" : "Copy"}
               </button>
             </div>
             <pre className="p-5 text-xs md:text-sm font-mono text-zinc-300 overflow-x-auto leading-relaxed">
-{`const res = await fetch("https://gyra.ng/api/v1/chat", {
-  method: "POST",
-  headers: {
-    "Content-Type": "application/json",
-    "Authorization": "Bearer gyra_xxxxx",
-  },
-  body: JSON.stringify({
-    messages: [{ role: "user", content: "Hello Gyra!" }],
-  }),
-});
-
-const data = await res.json();
-console.log(data.choices[0].message.content);`}
+              {QUICKSTART_SNIPPET}
             </pre>
           </div>
 

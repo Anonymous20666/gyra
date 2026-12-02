@@ -51,16 +51,12 @@ export async function authorizeMediaRequest(
     return { ok: false, response: rateLimitResponse(ipLimit.resetAt) };
   }
 
-  // 2. Extract key
+  // 2. Extract key (case-insensitive Bearer scheme)
   const authHeader = req.headers.get("authorization") || "";
-  const [scheme, token] = authHeader.split(" ");
-  const apiKey = (token || "").trim();
+  const bearerMatch = authHeader.match(/^Bearer\s+(.+)$/i);
+  const apiKey = bearerMatch ? bearerMatch[1].trim() : "";
 
-  if (
-    scheme !== "Bearer" ||
-    !apiKey ||
-    !apiKey.startsWith("gyramedia_")
-  ) {
+  if (!apiKey || !apiKey.startsWith("gyramedia_")) {
     return {
       ok: false,
       response: jsonError(

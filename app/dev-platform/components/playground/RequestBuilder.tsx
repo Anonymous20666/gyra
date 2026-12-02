@@ -19,6 +19,7 @@ import {
   Wand2,
 } from "lucide-react";
 import type { GyraEndpointSpec } from "../../lib/gyraCatalog";
+import type { ApiKeyRecord } from "../../lib/analytics";
 import {
   formatJsonString,
   validateApiKeyForEndpoint,
@@ -35,6 +36,16 @@ interface RequestBuilderProps {
   endpoint: GyraEndpointSpec;
   apiKey: string;
   onChangeApiKey: (val: string) => void;
+  isAuthenticated?: boolean;
+  userEmail?: string | null;
+  accountKeys?: ApiKeyRecord[];
+  selectedKeyId?: string | null;
+  usingSessionAuth?: boolean;
+  manualKeyMode?: boolean;
+  onSelectKeyId?: (id: string | null) => void;
+  onToggleManualKeyMode?: (manual: boolean) => void;
+  audioFile?: File | null;
+  onChangeAudioFile?: (file: File | null) => void;
   requestBody: string;
   onChangeRequestBody: (val: string) => void;
   loading: boolean;
@@ -52,6 +63,16 @@ export function RequestBuilder({
   endpoint,
   apiKey,
   onChangeApiKey,
+  isAuthenticated = false,
+  userEmail = null,
+  accountKeys = [],
+  selectedKeyId = null,
+  usingSessionAuth = false,
+  manualKeyMode = false,
+  onSelectKeyId,
+  onToggleManualKeyMode,
+  audioFile = null,
+  onChangeAudioFile,
   requestBody,
   onChangeRequestBody,
   loading,
@@ -68,9 +89,18 @@ export function RequestBuilder({
   const [showKey, setShowKey] = useState(false);
   const [copiedJson, setCopiedJson] = useState(false);
 
+  const matchingAccountKeys = useMemo(
+    () => accountKeys.filter((k) => k.active && k.category === endpoint.category),
+    [accountKeys, endpoint.category]
+  );
+
   const keyValidation = useMemo(
-    () => validateApiKeyForEndpoint(apiKey, endpoint),
-    [apiKey, endpoint]
+    () =>
+      validateApiKeyForEndpoint(apiKey, endpoint, {
+        selectedKeyId,
+        usingSessionAuth,
+      }),
+    [apiKey, endpoint, selectedKeyId, usingSessionAuth]
   );
 
   const jsonValidation = useMemo(
@@ -197,7 +227,7 @@ export function RequestBuilder({
       {/* Scrollable Configuration Area */}
       <div className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-3">
         {/* Authentication Bar */}
-        <div className="bg-[#09090B] border border-[#1F1F23] rounded-lg p-3.5 space-y-2">
+        <div className="bg-[#09090B] border border-[#1F1F23] rounded-lg p-3.5 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <label
               htmlFor="playground-api-key"
@@ -206,54 +236,100 @@ export function RequestBuilder({
               <KeyRound className="w-3.5 h-3.5 text-[#5B9EC2]" />
               <span>
                 {endpoint.authType === "session-token"
-                  ? "Gyra Session Token (x-gyra-user-token)"
+                  ? "Gyra Session / AI Key"
                   : `API Key (${endpoint.requiredKeyPrefix ?? "gyra_"})`}
               </span>
             </label>
-            <button
-              type="button"
-              onClick={onGoToKeys}
-              className="text-[11.5px] font-medium text-[#5B9EC2] hover:text-[#7DD3FC] whitespace-nowrap"
-            >
-              Generate key
-            </button>
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            <div className="relative flex-1 min-w-0">
-              <input
-                id="playground-api-key"
-                type={showKey ? "text" : "password"}
-                value={apiKey}
-                onChange={(e) => onChangeApiKey(e.target.value)}
-                autoComplete="off"
-                spellCheck={false}
-                placeholder={
-                  endpoint.authType === "session-token"
-                    ? "Paste Gyra session token..."
-                    : `Paste ${endpoint.requiredKeyPrefix ?? "gyra_"} key (kept in memory only)`
-                }
-                className="w-full bg-[#000000] border border-[#1F1F23] focus:border-[#5B9EC2] focus:outline-none rounded-md pl-3 pr-9 py-2 font-mono text-[12.5px] text-[#F4F4F5] placeholder-[#71717A]"
-              />
+            <div className="flex items-center gap-2.5">
+              {isAuthenticated &&
+                (endpoint.authType === "session-token" || matchingAccountKeys.length > 0) &&
+                onToggleManualKeyMode && (
+                  <button
+                    type="button"
+                    onClick={() => onToggleManualKeyMode(!manualKeyMode)}
+                    className="text-[11.5px] font-medium text-[#A1A1AA] hover:text-[#F4F4F5] whitespace-nowrap"
+                  >
+                    {manualKeyMode ? "Use account auth" : "Paste custom key"}
+                  </button>
+                )}
               <button
                 type="button"
-                onClick={() => setShowKey((s) => !s)}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#71717A] hover:text-[#D4D4D8]"
-                aria-label={showKey ? "Hide API key" : "Show API key"}
+                onClick={onGoToKeys}
+                className="text-[11.5px] font-medium text-[#5B9EC2] hover:text-[#7DD3FC] whitespace-nowrap"
               >
-                {showKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                Generate key
               </button>
             </div>
-            <button
-              type="button"
-              onClick={handlePasteKey}
-              className="px-2.5 py-2 bg-[#121215] hover:bg-[#18181B] border border-[#27272A] rounded-md text-[#D4D4D8] transition-colors shrink-0"
-              aria-label="Paste key from clipboard"
-              title="Paste from clipboard"
-            >
-              <ClipboardPaste className="w-4 h-4" />
-            </button>
           </div>
+
+          {usingSessionAuth ? (
+            <div className="flex items-center justify-between gap-2 bg-[#000000] border border-emerald-500/30 rounded-md px-3 py-2 text-[12px]">
+              <span className="text-emerald-300 font-mono truncate">
+                Live Gyra Session{userEmail ? ` · ${userEmail}` : ""}
+              </span>
+              <span className="text-[11px] font-mono text-emerald-400 shrink-0">AUTO</span>
+            </div>
+          ) : !manualKeyMode &&
+            isAuthenticated &&
+            endpoint.authType === "api-key" &&
+            matchingAccountKeys.length > 0 &&
+            onSelectKeyId ? (
+            <select
+              id="playground-api-key"
+              value={selectedKeyId ?? matchingAccountKeys[0].id}
+              onChange={(e) => {
+                if (e.target.value === "__manual__") {
+                  onSelectKeyId(null);
+                } else {
+                  onSelectKeyId(e.target.value);
+                }
+              }}
+              className="w-full bg-[#000000] border border-[#1F1F23] focus:border-[#5B9EC2] focus:outline-none rounded-md px-3 py-2 font-mono text-[12.5px] text-[#F4F4F5]"
+            >
+              {matchingAccountKeys.map((k) => (
+                <option key={k.id} value={k.id}>
+                  {k.name} ({k.keyPreview})
+                </option>
+              ))}
+              <option value="__manual__">Paste a different secret key manually...</option>
+            </select>
+          ) : (
+            <div className="flex items-center gap-1.5">
+              <div className="relative flex-1 min-w-0">
+                <input
+                  id="playground-api-key"
+                  type={showKey ? "text" : "password"}
+                  value={apiKey}
+                  onChange={(e) => onChangeApiKey(e.target.value)}
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder={
+                    endpoint.authType === "session-token"
+                      ? "Paste Gyra session token or gyra_ key..."
+                      : `Paste full ${endpoint.requiredKeyPrefix ?? "gyra_"} key (never masked ••••)`
+                  }
+                  className="w-full bg-[#000000] border border-[#1F1F23] focus:border-[#5B9EC2] focus:outline-none rounded-md pl-3 pr-9 py-2 font-mono text-[12.5px] text-[#F4F4F5] placeholder-[#71717A]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowKey((s) => !s)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#71717A] hover:text-[#D4D4D8]"
+                  aria-label={showKey ? "Hide API key" : "Show API key"}
+                >
+                  {showKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={handlePasteKey}
+                className="px-2.5 py-2 bg-[#121215] hover:bg-[#18181B] border border-[#27272A] rounded-md text-[#D4D4D8] transition-colors shrink-0"
+                aria-label="Paste key from clipboard"
+                title="Paste from clipboard"
+              >
+                <ClipboardPaste className="w-4 h-4" />
+              </button>
+            </div>
+          )}
 
           <p
             className={`text-[11.5px] ${
@@ -473,6 +549,33 @@ export function RequestBuilder({
                         }
                         className="w-32 bg-[#000000] border border-[#1F1F23] focus:border-[#5B9EC2] focus:outline-none rounded-md px-3 py-2 font-mono text-[13px] text-[#F4F4F5] tabular-nums"
                       />
+                    ) : param.type === "audio-file" ? (
+                      <div className="flex flex-wrap items-center gap-3">
+                        <label className="px-3 py-2 bg-[#121215] hover:bg-[#18181B] border border-[#27272A] rounded-md text-[12px] font-medium text-[#D4D4D8] cursor-pointer inline-flex items-center gap-2">
+                          <Upload className="w-3.5 h-3.5" />
+                          <span>
+                            {audioFile ? audioFile.name : "Upload audio file (MP3, WAV, M4A, WEBM)"}
+                          </span>
+                          <input
+                            type="file"
+                            accept="audio/*,.mp3,.wav,.m4a,.ogg,.webm"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0] ?? null;
+                              onChangeAudioFile?.(file);
+                            }}
+                            className="hidden"
+                          />
+                        </label>
+                        {audioFile && (
+                          <button
+                            type="button"
+                            onClick={() => onChangeAudioFile?.(null)}
+                            className="text-[12px] text-[#71717A] hover:text-red-400"
+                          >
+                            Remove ({(audioFile.size / 1024 / 1024).toFixed(2)} MB)
+                          </button>
+                        )}
+                      </div>
                     ) : param.type === "image-data-url" ? (
                       <div className="flex items-center gap-3">
                         <label className="px-3 py-2 bg-[#121215] hover:bg-[#18181B] border border-[#27272A] rounded-md text-[12px] font-medium text-[#D4D4D8] cursor-pointer inline-flex items-center gap-2">
@@ -614,8 +717,11 @@ export function RequestBuilder({
             getChatMessage("user") ||
             (typeof parsed.prompt === "string" ? parsed.prompt : "") ||
             (typeof parsed.text === "string" ? parsed.text : "") ||
+            (typeof parsed.q === "string" ? parsed.q : "") ||
             (typeof parsed.query === "string" ? parsed.query : "") ||
             (typeof parsed.url === "string" ? parsed.url : "") ||
+            (typeof parsed.audioUrl === "string" ? parsed.audioUrl : "") ||
+            (audioFile ? audioFile.name : "") ||
             endpoint.shortDescription
           }
           stream={
@@ -623,7 +729,7 @@ export function RequestBuilder({
               ? parsed.stream
               : endpoint.supportsStreaming
           }
-          includeVoice={Boolean(parsed.includeVoice)}
+          includeVoice={Boolean(parsed.voice)}
           runSignal={runSignal}
           isProcessing={loading}
           liveExecution={liveExecution}

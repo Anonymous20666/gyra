@@ -57,11 +57,13 @@ export default function SharedLinksPage({ onBack }: { onBack: () => void }) {
     if (!revokeId) return;
     const token = await getAccessToken();
     if (!token) return;
-    await fetch(`/api/v1/share/${revokeId}`, {
+    const res = await fetch(`/api/v1/share/${encodeURIComponent(revokeId)}`, {
       method: "DELETE",
       headers: { Authorization: `Bearer ${token}` },
     });
-    setLinks((prev) => prev.filter((l) => l.id !== revokeId));
+    if (res.ok) {
+      setLinks((prev) => prev.filter((l) => l.id !== revokeId));
+    }
     setRevokeId(null);
   };
 

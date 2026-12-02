@@ -23,6 +23,7 @@ import {
 import {
   getCategoryById,
   type ApiCategoryId,
+  type HttpMethod,
 } from "../dev-platform/lib/gyraCatalog";
 import { getAccessToken, isSupabaseConfigured, supabase } from "../supabase";
 
@@ -32,6 +33,16 @@ const EMPTY_WALLETS: WalletBalances = {
   network: 0,
   utilities: 0,
 };
+
+const VALID_SECTIONS: ConsoleSection[] = [
+  "overview",
+  "analytics",
+  "keys",
+  "activity",
+  "billing",
+];
+
+const VALID_MODES: DataSourceMode[] = ["demo", "empty", "live"];
 
 function generateDemoSecret(prefix: string): string {
   const alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
@@ -46,9 +57,12 @@ export default function ConsolePage() {
   const router = useRouter();
   const [section, setSection] = useState<ConsoleSection>("overview");
   const [dataMode, setDataMode] = useState<DataSourceMode>("demo");
+  const [explicitModeSelected, setExplicitModeSelected] = useState(false);
   const [docsOpen, setDocsOpen] = useState(false);
 
+  const [authLoading, setAuthLoading] = useState(isSupabaseConfigured);
   const [authToken, setAuthToken] = useState<string | null>(null);
+  const [userEmail, setUserEmail] = useState<string | null>(null);
   const [liveWallets, setLiveWallets] = useState<WalletBalances>(EMPTY_WALLETS);
   const [liveKeys, setLiveKeys] = useState<ApiKeyRecord[]>([]);
   const [liveActivity, setLiveActivity] = useState<ActivityRecord[]>([]);
@@ -58,6 +72,22 @@ export default function ConsolePage() {
 
   useEffect(() => {
     setDemoActivity(buildDemoActivity());
+
+    // Hydrate section & mode from URL query parameters (e.g. /console?section=keys&mode=live)
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const secParam = params.get("section") as ConsoleSection | null;
+      const modeParam = params.get("mode") as DataSourceMode | null;
+      if (secParam && VALID_SECTIONS.includes(secParam)) {
+        setSection(secParam);
+      }
+      if (modeParam && VALID_MODES.includes(modeParam)) {
+        setDataMode(modeParam);
+        setExplicitModeSelected(true);
+      }
+    } catch {
+      // Ignore query parse errors
+    }
   }, []);
 
   // Connect to real main Gyra backend when authenticated
@@ -65,23 +95,38 @@ export default function ConsolePage() {
     let cancelled = false;
 
     const loadLiveAccount = async () => {
-      if (!isSupabaseConfigured) return;
+      if (!isSupabaseConfigured) {
+        setAuthLoading(false);
+        return;
+      }
+
+      setAuthLoading(true);
       const token = await getAccessToken();
-      if (!token || cancelled) return;
+      if (cancelled) return;
+
+      if (!token) {
+        setAuthToken(null);
+        setUserEmail(null);
+        setAuthLoading(false);
+        return;
+      }
 
       setAuthToken(token);
-      setDataMode("live");
+      setDataMode((prev) => (explicitModeSelected ? prev : "live"));
 
       const headers = { Authorization: `Bearer ${token}` };
 
       try {
-        const [walletsRes, keysRes, actRes] = await Promise.all([
+        const [{ data: userData }, walletsRes, keysRes, actRes] = await Promise.all([
+          supabase.auth.getUser(),
           fetch("/api/me/wallets", { headers }),
           fetch("/api/keys", { headers }),
           fetch("/api/me/activity", { headers }),
         ]);
 
         if (cancelled) return;
+
+        setUserEmail(userData.user?.email ?? null);
 
         if (walletsRes.ok) {
           const w = (await walletsRes.json()) as Partial<WalletBalances>;
@@ -104,10 +149,12 @@ export default function ConsolePage() {
             activity?: Array<{
               id: string;
               endpoint: string;
+              method?: HttpMethod;
               category?: string;
               status_code?: number;
               cost_usd?: number;
-              latency_ms?: number;
+              latency_ms?: number | null;
+              model?: string;
               created_at: string;
             }>;
           };
@@ -115,17 +162,20 @@ export default function ConsolePage() {
             id: item.id,
             request_id: `req_${String(item.id).slice(0, 8)}`,
             endpoint: item.endpoint,
-            method: item.endpoint.includes("/status/") ? "GET" : "POST",
+            method: item.method || (item.endpoint.includes("/status/") ? "GET" : "POST"),
             category: (item.category as ApiCategoryId) || "media",
             status_code: Number(item.status_code ?? 200),
-            latency_ms: Number(item.latency_ms ?? 240),
+            latency_ms: Number(item.latency_ms ?? 0),
             cost_usd: Number(item.cost_usd ?? 0),
+            model: item.model,
             created_at: item.created_at,
           }));
           setLiveActivity(mapped);
         }
       } catch {
         // Keep graceful fallback without crashing UI
+      } finally {
+        if (!cancelled) setAuthLoading(false);
       }
     };
 
@@ -137,6 +187,11 @@ export default function ConsolePage() {
             void loadLiveAccount();
           } else {
             setAuthToken(null);
+            setUserEmail(null);
+            setLiveKeys([]);
+            setLiveActivity([]);
+            setLiveWallets(EMPTY_WALLETS);
+            setAuthLoading(false);
           }
         })
       : { data: { subscription: { unsubscribe: () => {} } } };
@@ -145,7 +200,26 @@ export default function ConsolePage() {
       cancelled = true;
       sub.subscription.unsubscribe();
     };
-  }, []);
+  }, [explicitModeSelected]);
+
+  const handleSelectSection = (nextSection: ConsoleSection) => {
+    setSection(nextSection);
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set("section", nextSection);
+      window.history.replaceState({}, "", url.pathname + url.search);
+    } catch {}
+  };
+
+  const handleChangeDataMode = (nextMode: DataSourceMode) => {
+    setExplicitModeSelected(true);
+    setDataMode(nextMode);
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set("mode", nextMode);
+      window.history.replaceState({}, "", url.pathname + url.search);
+    } catch {}
+  };
 
   const activeWallets = useMemo<WalletBalances>(() => {
     if (dataMode === "demo") return DEMO_WALLETS;
@@ -200,6 +274,10 @@ export default function ConsolePage() {
       return { id: created.id, fullKey, name: created.name, category: created.category };
     }
 
+    if (dataMode === "live" && !authToken) {
+      throw new Error("Sign in to your Gyra account to create live API keys.");
+    }
+
     const meta = getCategoryById(category);
     const fullKey = generateDemoSecret(meta.keyPrefix);
     const newRecord: ApiKeyRecord = {
@@ -213,6 +291,9 @@ export default function ConsolePage() {
       request_count: 0,
     };
     setDemoKeys((prev) => [newRecord, ...prev]);
+    if (dataMode === "empty") {
+      setDataMode("demo");
+    }
     return { id: newRecord.id, fullKey, name, category };
   };
 
@@ -223,9 +304,10 @@ export default function ConsolePage() {
         headers: { Authorization: `Bearer ${authToken}` },
       });
       if (!res.ok) {
-        throw new Error(`Failed to revoke key (HTTP ${res.status})`);
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err?.error?.message || `Failed to revoke key (HTTP ${res.status})`);
       }
-      setLiveKeys((prev) => prev.map((k) => (k.id === id ? { ...k, active: false } : k)));
+      setLiveKeys((prev) => prev.filter((k) => k.id !== id));
       return;
     }
     setDemoKeys((prev) => prev.map((k) => (k.id === id ? { ...k, active: false } : k)));
@@ -236,6 +318,7 @@ export default function ConsolePage() {
     endpointPath?: string;
     requestBody?: string;
     apiKey?: string;
+    keyId?: string;
   }) => {
     if (opts) savePlaygroundHandoff(opts);
     router.push("/playground");
@@ -251,21 +334,24 @@ export default function ConsolePage() {
         onNavigateRoute={(r) => {
           if (r === "playground") router.push("/playground");
         }}
-        onSelectConsoleSection={setSection}
-        onChangeDataMode={setDataMode}
+        onSelectConsoleSection={handleSelectSection}
+        onChangeDataMode={handleChangeDataMode}
         onOpenDocs={() => setDocsOpen(true)}
       >
         <ConsoleWorkspace
           section={section}
           dataMode={dataMode}
+          isAuthenticated={Boolean(authToken)}
+          authLoading={authLoading}
+          userEmail={userEmail}
           wallets={activeWallets}
           keys={activeKeys}
           activity={activeActivity}
-          onSelectSection={setSection}
+          onSelectSection={handleSelectSection}
           onCreateKey={handleCreateKey}
           onRevokeKey={handleRevokeKey}
           onOpenPlayground={handleOpenPlayground}
-          onChangeDataMode={setDataMode}
+          onChangeDataMode={handleChangeDataMode}
         />
       </DevShell>
 

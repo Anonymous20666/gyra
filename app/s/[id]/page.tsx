@@ -7,7 +7,7 @@ async function getShare(id: string) {
   const base =
     process.env.NEXT_PUBLIC_SITE_URL || "https://gyra.ng";
   try {
-    const res = await fetch(`${base}/api/v1/share/${id}`, {
+    const res = await fetch(`${base}/api/v1/share/${encodeURIComponent(id)}`, {
       cache: "no-store",
     });
     if (!res.ok) return null;
@@ -61,7 +61,9 @@ export default async function SharedChatPage({ params }: PageProps) {
       <div className="max-w-3xl mx-auto px-4 py-8">
         <h1 className="text-2xl font-bold mb-1">{data.title}</h1>
         <p className="text-xs text-zinc-500 mb-8">
-          Shared {new Date(data.createdAt).toLocaleDateString()} · read-only
+          {data.createdAt && !Number.isNaN(Date.parse(data.createdAt))
+            ? `Shared ${new Date(data.createdAt).toLocaleDateString()} · read-only`
+            : "Shared conversation · read-only"}
         </p>
 
         <div className="flex flex-col gap-4">

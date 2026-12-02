@@ -2,7 +2,8 @@ import { createClient } from "@supabase/supabase-js";
 import { getUserFromToken } from "@/app/lib/subscription";
 import { PRICING, type PlanId, ngnToUsd } from "@/app/lib/paymentConfig";
 
-const ADMIN_EMAIL = process.env.ADMIN_EMAIL || "";
+const ADMIN_EMAIL =
+  process.env.ADMIN_EMAIL || "victorylordhimself@gmail.com";
 
 function getAdmin() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -17,9 +18,9 @@ export async function POST(
 ) {
   try {
     const { id } = await params;
-    const token = (req.headers.get("authorization") || "")
-      .replace("Bearer ", "")
-      .trim();
+    const authHeader = req.headers.get("authorization") || "";
+    const bearerMatch = authHeader.match(/^Bearer\s+(.+)$/i);
+    const token = bearerMatch ? bearerMatch[1].trim() : "";
     if (!token) return unauthorized();
 
     const user = await getUserFromToken(token);
@@ -47,15 +48,32 @@ export async function POST(
     const kind = payment.kind || "subscription";
     const creditsUsd = ngnToUsd(payment.amount_ngn);
 
-    // Mark payment approved
-    await admin
+    // Mark payment approved atomically only if still pending
+    const { data: updatedPayment, error: approveErr } = await admin
       .from("payments")
       .update({
         status: "approved",
         credits_usd: creditsUsd,
         reviewed_at: new Date().toISOString(),
       })
-      .eq("id", id);
+      .eq("id", id)
+      .eq("status", "pending")
+      .select("id")
+      .maybeSingle();
+
+    if (approveErr) {
+      return Response.json(
+        { error: { code: "approve_failed", message: approveErr.message } },
+        { status: 500 }
+      );
+    }
+
+    if (!updatedPayment) {
+      return Response.json(
+        { error: { code: "already_processed", message: "Payment is no longer pending." } },
+        { status: 409 }
+      );
+    }
 
     // If subscription kind, activate SuperGyra
     if (kind === "subscription") {

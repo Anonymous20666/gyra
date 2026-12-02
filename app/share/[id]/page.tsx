@@ -6,18 +6,24 @@ export default async function SharedChatPage({ params }: { params: Promise<{ id:
   const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://gyra.ng';
   
   try {
-    const res = await fetch(`${baseUrl}/api/v1/share/${id}`, {
+    const res = await fetch(`${baseUrl}/api/v1/share/${encodeURIComponent(id)}`, {
       cache: 'no-store'
     });
     
     const data = await res.json();
 
     if (!res.ok || data.error) {
+      const errorText =
+        typeof data?.error === "string"
+          ? data.error
+          : typeof data?.error?.message === "string"
+            ? data.error.message
+            : "This shared chat could not be found or has been revoked.";
       return (
         <div className="min-h-screen bg-black text-white flex flex-col items-center justify-center p-6">
           <h1 className="text-2xl font-bold mb-4 text-white">Link Unavailable</h1>
           <p className="text-zinc-400 mb-6 text-center">
-            {data.error || "This shared chat could not be found or has been revoked."}
+            {errorText}
           </p>
           <Link 
             href="/" 
@@ -48,7 +54,7 @@ export default async function SharedChatPage({ params }: { params: Promise<{ id:
           <div className="flex flex-col gap-6 mb-12">
             {data.messages.map((msg: any, i: number) => (
               <div key={i} className={`flex flex-col ${msg.role === "user" ? "items-end" : "items-start"}`}>
-                <div className={`px-5 py-3 rounded-3xl max-w-[85%] text-[15px] leading-relaxed ${
+                <div className={`px-5 py-3 rounded-3xl max-w-[85%] text-[15px] leading-relaxed whitespace-pre-wrap ${
                   msg.role === "user" 
                     ? "bg-[#2f2f2f] text-white" 
                     : "bg-transparent text-zinc-100"
