@@ -243,7 +243,7 @@ export function TopBar({
                   {mode === "live"
                     ? `${vpsProjects.length} workspaces`
                     : sandbox.configured
-                      ? "E2B Sandbox"
+                      ? "Cloud Sandbox"
                       : "Single-Chat Demo"}
                 </span>
               </div>
@@ -405,7 +405,7 @@ export function TopBar({
         <div ref={menuRef} className="relative">
           <ActionHint
             title="More options"
-            description="Rename, pin, archive, export ZIP, configure AI engines, or switch between Live and Demo."
+            description="Rename, pin, archive, export ZIP, open workspace settings, or switch between Live and Demo."
             side="bottom"
             align="right"
           >
@@ -520,7 +520,7 @@ export function TopBar({
                 className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-zinc-300 hover:bg-white/[0.06] hover:text-white cursor-pointer"
               >
                 <Cpu className="h-3.5 w-3.5 text-sky-400" />
-                <span>Engines &amp; Auto-Update</span>
+                <span>Workspace Settings</span>
               </button>
 
               <Link

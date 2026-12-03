@@ -167,7 +167,7 @@ export function SimulatedBrowserPane() {
                 }
               : {
                   url: data.url ?? "https://example.com",
-                  title: data.title ?? "Live Chromium",
+                  title: data.title ?? "Gyra Live Browser",
                   frame: data.frame ?? "",
                   elements: [],
                   consoleLogs: [],
@@ -328,7 +328,7 @@ export function SimulatedBrowserPane() {
     const task = taskInput.trim();
     if (!task) return;
     setAgentBusy(true);
-    setStatusNote("Running browser-use task…");
+    setStatusNote("Running live browser task…");
     try {
       const res = await fetch("/api/coding/browser", {
         method: "POST",
@@ -361,7 +361,7 @@ export function SimulatedBrowserPane() {
           subGroups: [
             {
               id: `sg-bu-${Date.now()}`,
-              summary: `browser-use (${json.mode ?? "cdp"}) · ${task.slice(0, 56)}`,
+              summary: `Gyra Browser · ${task.slice(0, 56)}`,
               defaultExpanded: true,
               items: (json.state?.agentSteps ?? []).map((st) => ({
                 id: st.id,
@@ -372,7 +372,7 @@ export function SimulatedBrowserPane() {
             },
           ],
         },
-        text: json.summary || json.error || "Completed browser-use inspection.",
+        text: json.summary || json.error || "Completed live browser inspection.",
       });
       setTaskInput("");
       setStatusNote(null);
@@ -528,7 +528,7 @@ export function SimulatedBrowserPane() {
           type="text"
           value={taskInput}
           onChange={(e) => setTaskInput(e.target.value)}
-          placeholder="Tell browser-use to act on this page…"
+          placeholder="Tell Gyra Browser what to do on this page…"
           className="min-w-0 flex-1 rounded-md border border-white/[0.08] bg-[#09090B] px-2 py-1 text-[11.5px] text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-sky-400/50"
         />
 
@@ -555,7 +555,7 @@ export function SimulatedBrowserPane() {
           <div className="text-center p-6 space-y-2 max-w-xs">
             <Globe className="mx-auto h-6 w-6 text-zinc-500" />
             <div className="text-[13px] font-medium text-zinc-200">
-              {busy ? "Connecting to live Chromium…" : "Live Browser Ready"}
+              {busy ? "Connecting to Gyra Live Browser…" : "Gyra Live Browser Ready"}
             </div>
             <p className="text-[11.5px] text-zinc-500">
               Browse freely, sign in, or navigate anywhere — then click Hand to AI so the agent takes over from your exact state.
@@ -585,7 +585,7 @@ export function SimulatedBrowserPane() {
             <img
               ref={imgRef}
               src={`data:image/jpeg;base64,${live.frame}`}
-              alt={live.title || "Live browser-use viewport"}
+              alt={live.title || "Gyra Live Browser viewport"}
               className="block max-h-full max-w-full object-contain pointer-events-none"
               draggable={false}
             />

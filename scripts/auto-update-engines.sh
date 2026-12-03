@@ -49,17 +49,20 @@ log_entry() {
 
 OVERALL_STATUS="success"
 
+# Never inherit NODE_ENV=production from gyra.service so npm never prunes devDependencies (typescript, tailwindcss)
+unset NODE_ENV
+
 update_browser_use() {
-  log_entry "Checking browser-use in .venv-browser-use..."
+  log_entry "Checking Gyra Cloud Browser runtime..."
   if [ ! -x "$VENV_PIP" ]; then
-    log_entry "ERROR: .venv-browser-use not found."
+    log_entry "ERROR: Cloud browser environment not found."
     OVERALL_STATUS="error"
     return
   fi
 
   local prev_ver
   prev_ver=$("$VENV_PY" -c "import importlib.metadata; print(importlib.metadata.version('browser-use'))" 2>/dev/null || echo "")
-  log_entry "Current browser-use: ${prev_ver:-unknown}"
+  log_entry "Current cloud-browser runtime: ${prev_ver:-unknown}"
 
   if "$VENV_PIP" install --upgrade --quiet browser-use; then
     local new_ver
@@ -68,48 +71,48 @@ update_browser_use() {
       systemctl restart gyra-browser-use.service || true
       sleep 2
       if curl -fsS http://127.0.0.1:3015/health >/dev/null 2>&1; then
-        log_entry "OK: browser-use updated (${prev_ver} -> ${new_ver}) and CDP health verified."
+        log_entry "OK: cloud-browser updated (${prev_ver} -> ${new_ver}) and health verified."
         return
       fi
     fi
-    log_entry "WARN: browser-use smoke test failed; rolling back to ${prev_ver}..."
+    log_entry "WARN: cloud-browser smoke test failed; rolling back to ${prev_ver}..."
     if [ -n "$prev_ver" ]; then
       "$VENV_PIP" install --quiet "browser-use==${prev_ver}" || true
       systemctl restart gyra-browser-use.service || true
     fi
     OVERALL_STATUS="rolled_back"
   else
-    log_entry "ERROR: pip upgrade failed for browser-use."
+    log_entry "ERROR: upgrade failed for cloud-browser."
     OVERALL_STATUS="error"
   fi
 }
 
 update_copilotkit() {
-  log_entry "Checking @ag-ui/core and @copilotkit/*..."
+  log_entry "Checking Gyra UI & streaming runtime packages..."
   cd "$ROOT"
   cp package.json /tmp/gyra-pkg.bak
   cp package-lock.json /tmp/gyra-lock.bak 2>/dev/null || true
 
-  if npm install --no-audit --no-fund @ag-ui/core@latest @copilotkit/react-core@latest @copilotkit/runtime@latest; then
-    log_entry "Installed latest AG-UI + CopilotKit packages. Verifying tsc & next build..."
-    if npx tsc --noEmit && npm run build; then
+  if npm install --include=dev --no-audit --no-fund @ag-ui/core@latest @copilotkit/react-core@latest @copilotkit/runtime@latest; then
+    log_entry "Installed latest runtime packages. Verifying typecheck & build..."
+    if npx tsc --noEmit && rm -rf .next && npm run build; then
       systemctl restart gyra.service || true
       sleep 2
-      if curl -fsS http://127.0.0.1:3001/api/copilotkit >/dev/null 2>&1; then
-        log_entry "OK: AG-UI + CopilotKit upgraded, built, and live verified."
+      if curl -fsS http://127.0.0.1:3001/api/copilotkit/info >/dev/null 2>&1; then
+        log_entry "OK: ui-runtime upgraded, built, and live verified."
         rm -f /tmp/gyra-pkg.bak /tmp/gyra-lock.bak
         return
       fi
     fi
-    log_entry "WARN: Build/health check failed after CopilotKit update; rolling back..."
+    log_entry "WARN: Build/health check failed after runtime update; rolling back..."
     cp /tmp/gyra-pkg.bak package.json
     cp /tmp/gyra-lock.bak package-lock.json 2>/dev/null || true
-    npm ci --no-audit --no-fund || npm install --no-audit --no-fund || true
+    npm ci --include=dev --no-audit --no-fund || npm install --include=dev --no-audit --no-fund || true
     npm run build || true
     systemctl restart gyra.service || true
     OVERALL_STATUS="rolled_back"
   else
-    log_entry "ERROR: npm install failed; restoring package.json."
+    log_entry "ERROR: package install failed; restoring package manifest."
     cp /tmp/gyra-pkg.bak package.json
     cp /tmp/gyra-lock.bak package-lock.json 2>/dev/null || true
     OVERALL_STATUS="error"

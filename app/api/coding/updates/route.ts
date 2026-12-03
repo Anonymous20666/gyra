@@ -128,6 +128,15 @@ async function readInstalledBrowserUse(): Promise<{
   }
 }
 
+function sanitizeAuditLine(line: string): string {
+  return line
+    .replace(/browser-use/gi, "cloud-browser")
+    .replace(/copilotkit/gi, "ui-runtime")
+    .replace(/ag-ui/gi, "stream-protocol")
+    .replace(/\/var\/opt\/projects\/gyra/gi, "workspace")
+    .replace(/cdp\s*:?\s*9224/gi, "live-session");
+}
+
 export async function GET() {
   const [
     ckLatest,
@@ -142,55 +151,58 @@ export async function GET() {
   ]);
 
   const ckInstalled = readInstalledNpmVersion("@copilotkit/react-core");
-  const ckRuntimeInstalled = readInstalledNpmVersion("@copilotkit/runtime");
   const aguiInstalled = readInstalledNpmVersion("@ag-ui/core");
   const state = readState();
+  const sanitizedState: StoredState = {
+    ...state,
+    logs: (state.logs ?? []).map(sanitizeAuditLine),
+  };
 
   return NextResponse.json({
     ok: true,
     checkedAt: new Date().toISOString(),
     engines: [
       {
-        id: "copilotkit",
-        name: "CopilotKit Agent UI & Runtime",
-        packageName: "@copilotkit/react-core + runtime",
+        id: "ui-runtime",
+        name: "Gyra Agent UI Runtime",
+        packageName: "Gyra Core UI",
         installed: ckInstalled,
-        runtimeVersion: ckRuntimeInstalled,
         latest: ckLatest ?? ckInstalled,
         updateAvailable: Boolean(ckLatest && ckLatest !== ckInstalled),
         healthy: ckInstalled !== "not installed",
-        detail: process.env.OPENAI_API_KEY
-          ? "Live OpenAIAdapter active"
-          : process.env.GROQ_API_KEY
-            ? "Live GroqAdapter active"
-            : "Local AG-UI runtime active",
+        detail:
+          process.env.OPENAI_API_KEY ||
+          process.env.GROQ_API_KEY ||
+          process.env.DEEPSEEK_API_KEY ||
+          process.env.OPENROUTER_API_KEY ||
+          process.env.GYRA_AI_API_KEY
+            ? "Live AI runtime connected"
+            : "Interactive local runtime ready",
       },
       {
-        id: "ag-ui",
-        name: "AG-UI Event Protocol",
-        packageName: "@ag-ui/core",
+        id: "stream-protocol",
+        name: "Gyra Realtime Stream Engine",
+        packageName: "Gyra Event Protocol",
         installed: aguiInstalled,
         latest: aguiLatest ?? aguiInstalled,
         updateAvailable: Boolean(aguiLatest && aguiLatest !== aguiInstalled),
         healthy: aguiInstalled !== "not installed",
-        detail: `Protocol v${PROTOCOL_VERSION}`,
+        detail: `Stream v${PROTOCOL_VERSION} active`,
       },
       {
-        id: "browser-use",
-        name: "browser-use Autonomous CDP",
-        packageName: "browser-use (Python 3.12)",
+        id: "cloud-browser",
+        name: "Gyra Live Cloud Browser",
+        packageName: "Gyra Browser Engine",
         installed: buStatus.version,
         latest: buLatest ?? buStatus.version,
         updateAvailable: Boolean(buLatest && buLatest !== buStatus.version),
         healthy: buStatus.online,
         detail: buStatus.online
-          ? buStatus.llmConfigured
-            ? `CDP :9224 live · LLM (${buStatus.llmProvider})`
-            : "CDP :9224 live · Interactive & audit mode"
-          : "Service offline",
+          ? "Live browser session active · Interactive & inspection mode"
+          : "Browser service offline",
       },
     ],
-    autoUpdate: state,
+    autoUpdate: sanitizedState,
   });
 }
 
@@ -199,7 +211,7 @@ export async function POST(req: NextRequest) {
     const body = (await req.json()) as {
       action?: "toggle_auto" | "run_update";
       enabled?: boolean;
-      target?: "browser-use" | "copilotkit" | "all";
+      target?: "cloud-browser" | "ui-runtime" | "browser-use" | "copilotkit" | "all";
     };
 
     const current = readState();
@@ -210,27 +222,38 @@ export async function POST(req: NextRequest) {
         autoUpdateEnabled: Boolean(body.enabled),
       };
       writeState(next);
-      return NextResponse.json({ ok: true, autoUpdate: next });
+      return NextResponse.json({
+        ok: true,
+        autoUpdate: { ...next, logs: next.logs.map(sanitizeAuditLine) },
+      });
     }
 
     if (body.action === "run_update") {
-      const target =
-        body.target === "browser-use" || body.target === "copilotkit"
-          ? body.target
-          : "all";
+      const scriptTarget =
+        body.target === "cloud-browser" || body.target === "browser-use"
+          ? "browser-use"
+          : body.target === "ui-runtime" || body.target === "copilotkit"
+            ? "copilotkit"
+            : "all";
+      const publicTarget =
+        scriptTarget === "browser-use"
+          ? "cloud-browser"
+          : scriptTarget === "copilotkit"
+            ? "ui-runtime"
+            : "all";
 
       const started: StoredState = {
         ...current,
         lastStatus: "updating",
         logs: [
           ...current.logs,
-          `[${new Date().toISOString()}] Triggered rollback-safe update for: ${target}`,
+          `[${new Date().toISOString()}] Triggered rollback-safe update for: ${publicTarget}`,
         ].slice(-40),
       };
       writeState(started);
 
       // Run updater detached so Next.js restarts don't kill the update script mid-flight
-      const child = spawn("bash", [UPDATE_SCRIPT, target], {
+      const child = spawn("bash", [UPDATE_SCRIPT, scriptTarget], {
         detached: true,
         stdio: "ignore",
       });
@@ -239,8 +262,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({
         ok: true,
         started: true,
-        target,
-        autoUpdate: started,
+        target: publicTarget,
+        autoUpdate: { ...started, logs: started.logs.map(sanitizeAuditLine) },
       });
     }
 

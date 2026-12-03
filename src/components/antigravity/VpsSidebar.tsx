@@ -601,7 +601,7 @@ export function VpsSidebar({
 
         <ActionHint
           title="Settings & AI Engines"
-          description="Manage AI provider keys, auto-updates for CopilotKit & browser-use, and workspace preferences."
+          description="Manage your model API key, workspace runtime updates, and preferences."
           side="top"
           align="left"
           className="w-full"

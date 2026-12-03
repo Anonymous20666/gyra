@@ -22,7 +22,7 @@ export async function GET(req: NextRequest) {
       {
         ok: false,
         offline: true,
-        error: err instanceof Error ? err.message : "browser-use daemon unreachable",
+        error: err instanceof Error ? err.message : "Live browser service unavailable",
       },
       { status: 503 },
     );
@@ -102,7 +102,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       {
         ok: false,
-        error: err instanceof Error ? err.message : "browser-use proxy error",
+        error: err instanceof Error ? err.message : "Live browser request failed",
       },
       { status: 502 },
     );

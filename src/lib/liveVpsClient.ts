@@ -286,7 +286,7 @@ export async function runLiveAgUiAgentTurn(params: {
         isStreaming: false,
         text:
           info.error ||
-          "No AI provider key is configured. Add `GROQ_API_KEY`, `OPENAI_API_KEY`, or `DEEPSEEK_API_KEY` in `.env.local` (or set a session key in the top bar) to run live AI tool execution. You can still run real shell commands with `!command` (for example `!ls -la` or `!node src/index.js`) or browse live in the Browser tab.",
+          "Live AI execution is not connected yet. Open Settings to add a session API key, or run workspace commands with `!command` and use the Live Browser tab directly.",
       }));
       return { ok: false, needsKey: true };
     }
@@ -366,7 +366,7 @@ export async function runLiveAgUiAgentTurn(params: {
               label: `${toolName.replace("browser_", "Browser: ")} ${String(args.url ?? "")}`.trim(),
               status: "running",
             });
-            summaryLabel = "Driving live browser-use session";
+            summaryLabel = "Inspecting live browser session";
           } else {
             items.push({
               id: toolCallId,

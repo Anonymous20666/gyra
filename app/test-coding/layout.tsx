@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import { CopilotAgentProvider } from "@/src/components/copilot/CopilotAgentBridge";
 
 export const metadata: Metadata = {
-  title: "Gyra /test-coding — Interactive Coding Agent Showcase",
+  title: "Gyra /test-coding — Interactive Coding Workspace Showcase",
   description:
-    "Interactive capability demo of Gyra's unified single-chat coding agent, Dual Option A/B arena, VPS file explorer, and live browser-use CDP.",
+    "Interactive capability showcase of Gyra's unified single-chat coding agent, Dual Option A/B arena, project file explorer, and live cloud browser.",
 };
 
 export default function TestCodingLayout({

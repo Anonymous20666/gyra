@@ -10,7 +10,7 @@ export async function GET(req: Request) {
       signal: req.signal,
     });
     if (!upstream.ok || !upstream.body) {
-      return new Response("browser-use stream unavailable", { status: 503 });
+      return new Response("Live browser stream unavailable", { status: 503 });
     }
     return new Response(upstream.body, {
       status: 200,
@@ -21,6 +21,6 @@ export async function GET(req: Request) {
       },
     });
   } catch {
-    return new Response("browser-use daemon offline", { status: 503 });
+    return new Response("Live browser session offline", { status: 503 });
   }
 }

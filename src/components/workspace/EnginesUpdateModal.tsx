@@ -85,7 +85,7 @@ export function EnginesUpdateModal({
     }
   };
 
-  const triggerUpdate = async (target: "browser-use" | "copilotkit" | "all") => {
+  const triggerUpdate = async (target: "cloud-browser" | "ui-runtime" | "all") => {
     setUpdatingTarget(target);
     try {
       await fetch("/api/coding/updates", {
@@ -116,10 +116,10 @@ export function EnginesUpdateModal({
             <Cpu className="h-4 w-4 text-sky-400" />
             <div>
               <h3 className="text-[13.5px] font-semibold text-zinc-100">
-                Agent Engines &amp; Auto-Update
+                Gyra Workspace Settings
               </h3>
               <p className="font-mono text-[10px] text-zinc-500">
-                AG-UI · CopilotKit · browser-use CDP (rollback-protected)
+                Runtime health · Model API key · Rollback-protected updates
               </p>
             </div>
           </div>
@@ -192,7 +192,7 @@ export function EnginesUpdateModal({
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-zinc-100">
                   <KeyRound className="h-3.5 w-3.5 text-amber-400" />
-                  Live AI Provider Key (Session Memory Only)
+                  Custom Model API Key (Session Only)
                 </span>
                 {sessionApiKey ? (
                   <span className="font-mono text-[10px] text-emerald-400">Active</span>
@@ -220,7 +220,7 @@ export function EnginesUpdateModal({
                 type="password"
                 value={sessionApiKey}
                 onChange={(e) => onChangeSessionApiKey(e.target.value)}
-                placeholder={`Paste ${sessionProvider.toUpperCase()}_API_KEY for this session (or configure .env.local)`}
+                placeholder="Paste your API key for this browser session"
                 className="w-full rounded-lg border border-white/10 bg-[#09090B] px-2.5 py-1.5 font-mono text-[11px] text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-sky-400/50"
               />
             </div>
@@ -275,18 +275,18 @@ export function EnginesUpdateModal({
             <button
               type="button"
               disabled={updatingTarget !== null}
-              onClick={() => void triggerUpdate("browser-use")}
+              onClick={() => void triggerUpdate("cloud-browser")}
               className="rounded-lg border border-white/10 bg-[#18181C] px-2.5 py-1.5 font-mono text-[11px] text-zinc-300 hover:bg-[#202026] disabled:opacity-40 cursor-pointer"
             >
-              Update browser-use
+              Update Browser
             </button>
             <button
               type="button"
               disabled={updatingTarget !== null}
-              onClick={() => void triggerUpdate("copilotkit")}
+              onClick={() => void triggerUpdate("ui-runtime")}
               className="rounded-lg border border-white/10 bg-[#18181C] px-2.5 py-1.5 font-mono text-[11px] text-zinc-300 hover:bg-[#202026] disabled:opacity-40 cursor-pointer"
             >
-              Update CopilotKit
+              Update Runtime
             </button>
           </div>
 

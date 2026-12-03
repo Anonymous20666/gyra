@@ -40,7 +40,7 @@ const SLASH_COMMANDS: ContextTag[] = [
   { id: "sl-diff", kind: "slash", label: "/diff", detail: "Inspect Last Turn vs Full Branch changes & PR gate" },
   { id: "sl-canvas", kind: "slash", label: "/canvas", detail: "Open visual click-to-edit element inspector" },
   { id: "sl-checkpoint", kind: "slash", label: "/checkpoint", detail: "Time-travel & restore code + Postgres snapshot" },
-  { id: "sl-takeover", kind: "slash", label: "/takeover", detail: "Pause AI and edit directly in CodeMirror & Shell" },
+  { id: "sl-takeover", kind: "slash", label: "/takeover", detail: "Pause AI and edit directly in Code Editor & Shell" },
   { id: "sl-mcp", kind: "slash", label: "/mcp", detail: "Dispatch Linear, Neon Postgres, GitHub & Vercel MCP" },
 ];
 

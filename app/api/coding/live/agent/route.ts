@@ -121,7 +121,7 @@ export async function POST(req: Request) {
           ok: false,
           configured: false,
           error:
-            "No AI provider key is configured yet. Add GROQ_API_KEY, OPENAI_API_KEY, or DEEPSEEK_API_KEY in /var/opt/projects/gyra/.env.local (or enter a session key in Settings) to run live AI tool execution.",
+            "Live AI execution requires an active model API key. Open Workspace Settings to connect a session key and start building.",
         },
         { status: 503 },
       );
@@ -270,7 +270,7 @@ export async function POST(req: Request) {
             }),
 
             browser_inspect: tool({
-              description: "Inspect the live browser-use Chromium session (current URL, page title, interactive DOM elements, and console/network errors). Use this to take over directly from where the user is browsing.",
+              description: "Inspect the live Gyra cloud browser session (current URL, page title, interactive DOM elements, and console/network errors). Use this to take over directly from where the user is browsing.",
               parameters: z.object({}),
               execute: async () => {
                 const callId = `tc-bi-${Date.now()}`;
@@ -300,7 +300,7 @@ export async function POST(req: Request) {
             }),
 
             browser_navigate: tool({
-              description: "Navigate the live browser-use Chromium browser to a URL.",
+              description: "Navigate the live Gyra cloud browser to a URL.",
               parameters: z.object({ url: z.string() }),
               execute: async ({ url }) => {
                 const callId = `tc-bn-${Date.now()}`;
@@ -326,7 +326,7 @@ export async function POST(req: Request) {
           const result = streamText({
             model: resolved.client(resolved.modelName),
             system: `You are Gyra, a senior autonomous coding agent working inside the real isolated VPS project /srv/workspaces/${slug}${folderPrefix ? `/${folderPrefix}` : ""}.
-Use your real filesystem, shell, and live browser-use tools directly. Always inspect files before editing, verify your changes with real commands when appropriate, and give concise, factual engineering summaries. Never invent tool outputs or claim edits you did not execute.`,
+Use your real filesystem, shell, and live cloud browser tools directly. Always inspect files before editing, verify your changes with real commands when appropriate, and give concise, factual engineering summaries. Never invent tool outputs or claim edits you did not execute.`,
             messages: coreMessages,
             tools,
             maxSteps: 10,

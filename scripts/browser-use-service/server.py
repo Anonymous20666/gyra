@@ -421,7 +421,7 @@ async def run_browser_use_agent(req: AgentRunReq) -> dict[str, Any]:
             manager.agent_steps.append(
                 {
                     "id": "step-1",
-                    "action": f"Attached browser-use {_browser_use_version()} ({provider}) to CDP :{CDP_PORT}",
+                    "action": "Connected Gyra Cloud Browser agent to active session",
                     "status": "done",
                     "timestamp": time.strftime("%H:%M:%S"),
                 }
@@ -455,18 +455,18 @@ async def run_browser_use_agent(req: AgentRunReq) -> dict[str, Any]:
                 },
                 {
                     "id": "step-2",
-                    "action": "Audited CDP Console & Network telemetry",
+                    "action": "Audited Console & Network telemetry",
                     "detail": f"{len(err_logs)} console errors · {len(failed_reqs)} HTTP >=400 responses",
                     "status": "done",
                     "timestamp": time.strftime("%H:%M:%S"),
                 },
             ]
             summary = (
-                f'Audited "{title}" ({page.url}) via live Chromium CDP: indexed {len(elements)} '
+                f'Audited "{title}" ({page.url}) in Gyra Live Browser: indexed {len(elements)} '
                 f"interactive DOM targets, {len(err_logs)} console errors, and {len(failed_reqs)} failed network requests. "
                 "Add OPENAI_API_KEY, GEMINI_API_KEY, or ANTHROPIC_API_KEY in .env.local to unlock open-ended browser-use Agent reasoning."
             )
-            mode = "cdp-live-audit"
+            mode = "live-audit"
 
         await manager.capture_frame(force=True)
         state = await manager.get_state()

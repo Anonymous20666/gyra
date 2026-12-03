@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import { CopilotAgentProvider } from "@/src/components/copilot/CopilotAgentBridge";
 
 export const metadata: Metadata = {
-  title: "Gyra /coding — Autonomous AI Coding Agent Workspace",
+  title: "Gyra /coding — Autonomous AI Coding Workspace",
   description:
-    "Unified AI coding agent workspace powered by AG-UI, CopilotKit, and live browser-use CDP.",
+    "Gyra Autonomous AI Coding Workspace — build, preview, browse, and ship full-stack apps in real time.",
 };
 
 export default function CodingLayout({

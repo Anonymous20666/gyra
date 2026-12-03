@@ -24,7 +24,7 @@ interface PaletteItem {
 
 const ALL_TABS: Array<{ id: WorkspaceTab; label: string; subtitle: string }> = [
   { id: "preview", label: "Preview Tab", subtitle: "Live interactive rendered application" },
-  { id: "code", label: "Code Editor Tab", subtitle: "CodeMirror 6 editor & file tree" },
+  { id: "code", label: "Code Editor Tab", subtitle: "Code editor & project file explorer" },
   { id: "diff", label: "Diff Workspace Tab", subtitle: "Last Turn / Full Branch syntax diffs" },
   { id: "terminal", label: "Terminal Tab", subtitle: "ANSI streaming logs & interactive shell" },
   { id: "browser", label: "Live Browser Tab", subtitle: "Autonomous QA browser & DevTools" },
@@ -124,7 +124,7 @@ export function CommandPalette({
         id: "act-takeover",
         group: "Quick Actions",
         title: humanTakeover ? "Hand Control Back to AI" : "Take Over Control (IDE Mode)",
-        subtitle: "Pause AI agent and unlock direct CodeMirror & Terminal input",
+        subtitle: "Pause AI agent and unlock direct Code Editor & Terminal input",
         run: () => {
           setHumanTakeover(!humanTakeover);
           setOpen(false);
