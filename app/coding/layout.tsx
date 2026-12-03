@@ -1,0 +1,20 @@
+import type { Metadata } from "next";
+import { CopilotAgentProvider } from "@/src/components/copilot/CopilotAgentBridge";
+
+export const metadata: Metadata = {
+  title: "Gyra /coding — Autonomous AI Coding Workspace",
+  description:
+    "Gyra Autonomous AI Coding Workspace — build, preview, browse, and ship full-stack apps in real time.",
+};
+
+export default function CodingLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="dark bg-[#09090B] text-zinc-100">
+      <CopilotAgentProvider>{children}</CopilotAgentProvider>
+    </div>
+  );
+}
