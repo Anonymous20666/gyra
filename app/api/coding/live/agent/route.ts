@@ -11,6 +11,20 @@ import {
   sanitizeProjectSlug,
   writeWorkspaceFileOnDisk,
 } from "@/app/lib/coding/vpsFs";
+import {
+  callMcpConnectorTool,
+  cloneGitHubRepoToWorkspace,
+  commitAndPushWorkspace,
+  createGitHubPullRequest,
+  getWorkspaceGitStatus,
+  installWorkspacePackages,
+  listGitHubRepositories,
+  listPublicMcpConnectors,
+  readWorkspacePackages,
+  removeWorkspacePackages,
+  resolveGitHubToken,
+  searchNpmRegistry,
+} from "@/app/lib/coding/devPack";
 import fs from "node:fs";
 
 export const dynamic = "force-dynamic";
@@ -114,6 +128,7 @@ export async function POST(req: Request) {
     const slug = sanitizeProjectSlug(body.project || "gyra-starter");
     const folderPrefix = body.folderPrefix ? body.folderPrefix.replace(/^\/+|\/+$/g, "") : "";
     const resolved = resolveModelClient(req);
+    const { token: githubToken } = resolveGitHubToken(req);
 
     if (!resolved) {
       return Response.json(
@@ -321,15 +336,190 @@ export async function POST(req: Request) {
                 return res.ok ? `Navigated to ${data.url} (${data.title})` : `Failed: ${data.detail}`;
               },
             }),
+
+            manage_packages: tool({
+              description: "Search npm, list installed packages, or install/remove npm dependencies inside the active project workspace.",
+              parameters: z.object({
+                action: z.enum(["list", "search", "install", "remove"]),
+                query: z.string().optional(),
+                packages: z.array(z.string()).optional(),
+                dev: z.boolean().optional(),
+              }),
+              execute: async ({ action, query, packages, dev }) => {
+                const callId = `tc-pkg-${Date.now()}`;
+                send({
+                  type: EventType.TOOL_CALL_START,
+                  toolCallId: callId,
+                  toolName: "manage_packages",
+                  args: { action, query, packages },
+                });
+                try {
+                  let out: unknown;
+                  if (action === "list") {
+                    out = readWorkspacePackages(slug);
+                  } else if (action === "search") {
+                    out = await searchNpmRegistry(query || "");
+                  } else if (action === "install") {
+                    out = await installWorkspacePackages(slug, packages ?? [], Boolean(dev));
+                  } else {
+                    out = await removeWorkspacePackages(slug, packages ?? []);
+                  }
+                  send({ type: EventType.TOOL_CALL_RESULT, toolCallId: callId, toolName: "manage_packages", result: { ok: true, action } });
+                  send({ type: EventType.TOOL_CALL_END, toolCallId: callId });
+                  return JSON.stringify(out).slice(0, 12_000);
+                } catch (err) {
+                  const msg = err instanceof Error ? err.message : "Package operation failed";
+                  send({ type: EventType.TOOL_CALL_RESULT, toolCallId: callId, toolName: "manage_packages", result: { ok: false, error: msg } });
+                  send({ type: EventType.TOOL_CALL_END, toolCallId: callId });
+                  return `Error: ${msg}`;
+                }
+              },
+            }),
+
+            github_status_and_repos: tool({
+              description: "Inspect the active workspace's git status/branch and list the user's connected GitHub repositories.",
+              parameters: z.object({ query: z.string().optional() }),
+              execute: async ({ query }) => {
+                const callId = `tc-gh-list-${Date.now()}`;
+                send({ type: EventType.TOOL_CALL_START, toolCallId: callId, toolName: "github_status_and_repos", args: { query } });
+                const gitStatus = await getWorkspaceGitStatus(slug);
+                let repos: unknown[] = [];
+                if (githubToken) {
+                  try {
+                    repos = (await listGitHubRepositories(githubToken, query)).slice(0, 15);
+                  } catch {
+                    repos = [];
+                  }
+                }
+                const payload = { connected: Boolean(githubToken), gitStatus, repos };
+                send({ type: EventType.TOOL_CALL_RESULT, toolCallId: callId, toolName: "github_status_and_repos", result: { connected: Boolean(githubToken), branch: gitStatus.branch } });
+                send({ type: EventType.TOOL_CALL_END, toolCallId: callId });
+                return JSON.stringify(payload).slice(0, 12_000);
+              },
+            }),
+
+            github_clone_repo: tool({
+              description: "Clone a GitHub repository (owner/repo) into an isolated project workspace.",
+              parameters: z.object({ repo: z.string(), targetSlug: z.string().optional() }),
+              execute: async ({ repo, targetSlug }) => {
+                const callId = `tc-gh-clone-${Date.now()}`;
+                send({ type: EventType.TOOL_CALL_START, toolCallId: callId, toolName: "github_clone_repo", args: { repo } });
+                try {
+                  const cloned = await cloneGitHubRepoToWorkspace(githubToken, repo, targetSlug);
+                  send({ type: EventType.TOOL_CALL_RESULT, toolCallId: callId, toolName: "github_clone_repo", result: { ok: true, slug: cloned.slug, fileCount: cloned.fileCount } });
+                  send({ type: EventType.TOOL_CALL_END, toolCallId: callId });
+                  return `Cloned ${cloned.fullName} into workspace "${cloned.slug}" (${cloned.fileCount} files).`;
+                } catch (err) {
+                  const msg = err instanceof Error ? err.message : "Clone failed";
+                  send({ type: EventType.TOOL_CALL_RESULT, toolCallId: callId, toolName: "github_clone_repo", result: { ok: false, error: msg } });
+                  send({ type: EventType.TOOL_CALL_END, toolCallId: callId });
+                  return `Error: ${msg}`;
+                }
+              },
+            }),
+
+            github_commit_push: tool({
+              description: "Stage, commit, and push the active workspace changes to its connected GitHub repository.",
+              parameters: z.object({ message: z.string(), branch: z.string().optional() }),
+              execute: async ({ message, branch }) => {
+                const callId = `tc-gh-push-${Date.now()}`;
+                send({ type: EventType.TOOL_CALL_START, toolCallId: callId, toolName: "github_commit_push", args: { message, branch } });
+                if (!githubToken) {
+                  send({ type: EventType.TOOL_CALL_RESULT, toolCallId: callId, toolName: "github_commit_push", result: { ok: false, error: "GitHub not connected" } });
+                  send({ type: EventType.TOOL_CALL_END, toolCallId: callId });
+                  return "GitHub is not connected yet. Ask the user to connect GitHub inside Dev Pack.";
+                }
+                try {
+                  const pushed = await commitAndPushWorkspace(githubToken, slug, message, branch);
+                  send({ type: EventType.TOOL_CALL_RESULT, toolCallId: callId, toolName: "github_commit_push", result: { ok: true, ...pushed } });
+                  send({ type: EventType.TOOL_CALL_END, toolCallId: callId });
+                  return `Pushed commit ${pushed.commitSha} to branch ${pushed.branch}.`;
+                } catch (err) {
+                  const msg = err instanceof Error ? err.message : "Push failed";
+                  send({ type: EventType.TOOL_CALL_RESULT, toolCallId: callId, toolName: "github_commit_push", result: { ok: false, error: msg } });
+                  send({ type: EventType.TOOL_CALL_END, toolCallId: callId });
+                  return `Error: ${msg}`;
+                }
+              },
+            }),
+
+            github_create_pr: tool({
+              description: "Open a GitHub Pull Request from the active workspace's current feature branch.",
+              parameters: z.object({ title: z.string(), body: z.string().optional(), base: z.string().optional() }),
+              execute: async ({ title, body: prBody, base }) => {
+                const callId = `tc-gh-pr-${Date.now()}`;
+                send({ type: EventType.TOOL_CALL_START, toolCallId: callId, toolName: "github_create_pr", args: { title } });
+                if (!githubToken) {
+                  send({ type: EventType.TOOL_CALL_RESULT, toolCallId: callId, toolName: "github_create_pr", result: { ok: false, error: "GitHub not connected" } });
+                  send({ type: EventType.TOOL_CALL_END, toolCallId: callId });
+                  return "GitHub is not connected yet. Ask the user to connect GitHub inside Dev Pack.";
+                }
+                try {
+                  const pr = await createGitHubPullRequest(githubToken, slug, title, prBody, base);
+                  send({ type: EventType.TOOL_CALL_RESULT, toolCallId: callId, toolName: "github_create_pr", result: { ok: true, ...pr } });
+                  send({ type: EventType.TOOL_CALL_END, toolCallId: callId });
+                  return `Opened Pull Request #${pr.number}: ${pr.url}`;
+                } catch (err) {
+                  const msg = err instanceof Error ? err.message : "PR creation failed";
+                  send({ type: EventType.TOOL_CALL_RESULT, toolCallId: callId, toolName: "github_create_pr", result: { ok: false, error: msg } });
+                  send({ type: EventType.TOOL_CALL_END, toolCallId: callId });
+                  return `Error: ${msg}`;
+                }
+              },
+            }),
+
+            mcp_list_tools: tool({
+              description: "List all enabled MCP connectors and their discovered tools available in the user's Dev Pack.",
+              parameters: z.object({}),
+              execute: async () => {
+                const callId = `tc-mcp-list-${Date.now()}`;
+                send({ type: EventType.TOOL_CALL_START, toolCallId: callId, toolName: "mcp_list_tools", args: {} });
+                const enabled = listPublicMcpConnectors()
+                  .filter((c) => c.enabled)
+                  .map((c) => ({
+                    id: c.id,
+                    name: c.name,
+                    status: c.lastStatus,
+                    tools: c.tools.map((t) => ({ name: t.name, description: t.description })),
+                  }));
+                send({ type: EventType.TOOL_CALL_RESULT, toolCallId: callId, toolName: "mcp_list_tools", result: { count: enabled.length } });
+                send({ type: EventType.TOOL_CALL_END, toolCallId: callId });
+                return JSON.stringify(enabled);
+              },
+            }),
+
+            mcp_call_tool: tool({
+              description: "Execute a live tool on an enabled MCP connector discovered via mcp_list_tools.",
+              parameters: z.object({
+                connector: z.string().describe("Connector ID or name"),
+                toolName: z.string().describe("Exact MCP tool name"),
+                arguments: z.record(z.unknown()).optional(),
+              }),
+              execute: async ({ connector, toolName, arguments: toolArgs }) => {
+                const callId = `tc-mcp-call-${Date.now()}`;
+                send({ type: EventType.TOOL_CALL_START, toolCallId: callId, toolName: "mcp_call_tool", args: { connector, toolName } });
+                const res = await callMcpConnectorTool(connector, toolName, toolArgs ?? {});
+                send({ type: EventType.TOOL_CALL_RESULT, toolCallId: callId, toolName: "mcp_call_tool", result: { ok: res.ok, connector, toolName } });
+                send({ type: EventType.TOOL_CALL_END, toolCallId: callId });
+                return res.output;
+              },
+            }),
           };
+
+          const enabledMcpSummary = listPublicMcpConnectors()
+            .filter((c) => c.enabled)
+            .map((c) => `${c.name} (${c.tools.length} tools)`)
+            .join(", ");
 
           const result = streamText({
             model: resolved.client(resolved.modelName),
-            system: `You are Gyra, a senior autonomous coding agent working inside the real isolated VPS project /srv/workspaces/${slug}${folderPrefix ? `/${folderPrefix}` : ""}.
-Use your real filesystem, shell, and live cloud browser tools directly. Always inspect files before editing, verify your changes with real commands when appropriate, and give concise, factual engineering summaries. Never invent tool outputs or claim edits you did not execute.`,
+            system: `You are Gyra, a senior autonomous coding agent working inside the isolated project workspace "${slug}"${folderPrefix ? ` (subfolder ${folderPrefix})` : ""}.
+You have real tools for filesystem editing, shell execution, live cloud browser inspection, npm package management (manage_packages), GitHub repository workflows (github_status_and_repos, github_clone_repo, github_commit_push, github_create_pr), and live MCP connectors (mcp_list_tools, mcp_call_tool).
+Active Dev Pack status: GitHub=${githubToken ? "connected" : "not connected"}; Enabled MCP Connectors=${enabledMcpSummary || "none"}.
+Always inspect files before editing, verify your changes with real commands when appropriate, and give concise, factual engineering summaries. Never invent tool outputs or claim edits you did not execute.`,
             messages: coreMessages,
             tools,
-            maxSteps: 10,
+            maxSteps: 12,
           });
 
           const messageId = `msg-${Date.now()}`;

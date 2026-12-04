@@ -17,6 +17,7 @@ import {
   MoreHorizontal,
   PanelLeftClose,
   Pin,
+  Plug,
   Plus,
   Power,
   Rocket,
@@ -72,6 +73,7 @@ export function VpsSidebar({
   const archiveChatSession = useCodingStore((s) => s.archiveChatSession);
   const deleteChatSession = useCodingStore((s) => s.deleteChatSession);
   const setEnginesModalOpen = useCodingStore((s) => s.setEnginesModalOpen);
+  const openDevPack = useCodingStore((s) => s.openDevPack);
   const pushMessage = useCodingStore((s) => s.pushMessage);
 
   const [creatingProj, setCreatingProj] = useState(false);
@@ -598,6 +600,28 @@ export function VpsSidebar({
             <span className="truncate">{toast}</span>
           </div>
         )}
+
+        <ActionHint
+          title="Dev Pack & Connectors"
+          description="Connect MCP servers, link GitHub repos & PRs, install npm packages, and manage isolated project secrets."
+          side="top"
+          align="left"
+          className="w-full"
+        >
+          <button
+            type="button"
+            onClick={() => openDevPack("mcp")}
+            className="flex w-full items-center justify-between gap-2 rounded-lg border border-transparent px-2.5 py-1.5 text-[12px] text-zinc-300 hover:border-white/[0.08] hover:bg-white/[0.05] hover:text-white transition-all cursor-pointer"
+          >
+            <span className="inline-flex items-center gap-2">
+              <Plug className="h-3.5 w-3.5 text-sky-400" />
+              <span>Dev Pack &amp; MCP</span>
+            </span>
+            <span className="rounded border border-white/10 bg-white/[0.05] px-1.5 py-0.5 font-mono text-[9.5px] text-zinc-400">
+              Git · MCP
+            </span>
+          </button>
+        </ActionHint>
 
         <ActionHint
           title="Settings & AI Engines"

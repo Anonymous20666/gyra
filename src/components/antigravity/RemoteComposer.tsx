@@ -12,6 +12,7 @@ import {
   Mic,
   MicOff,
   Paperclip,
+  Plug,
   Plus,
   Slash,
   Sparkles,
@@ -68,6 +69,7 @@ export function RemoteComposer({
   const abortRun = useCodingStore((s) => s.abortRun);
   const activeQuestionFlow = useCodingStore((s) => s.activeQuestionFlow);
   const experienceMode = useCodingStore((s) => s.experienceMode);
+  const openDevPack = useCodingStore((s) => s.openDevPack);
   const isPro = experienceMode === "pro";
 
   const [draft, setDraft] = useState("");
@@ -94,11 +96,13 @@ export function RemoteComposer({
         { id: "mentions" as const, label: "Mentions", Icon: AtSign },
         { id: "actions" as const, label: "Actions", Icon: SquareSlash },
         { id: "browser" as const, label: "Browser", Icon: Globe },
+        { id: "devpack" as const, label: "Dev Pack (MCP · GitHub · Pkg)", Icon: Plug },
       ]
     : [
         { id: "files" as const, label: "Upload Files or Images", Icon: Paperclip },
         { id: "folder" as const, label: "Upload Folder", Icon: Folder },
         { id: "browser" as const, label: "Reference Live Browser", Icon: Globe },
+        { id: "devpack" as const, label: "Connectors & GitHub", Icon: Plug },
       ];
 
   return () => mql.removeEventListener("change", sync);
@@ -127,11 +131,13 @@ export function RemoteComposer({
         { id: "mentions" as const, label: "Mentions", Icon: AtSign },
         { id: "actions" as const, label: "Actions", Icon: SquareSlash },
         { id: "browser" as const, label: "Browser", Icon: Globe },
+        { id: "devpack" as const, label: "Dev Pack (MCP · GitHub · Pkg)", Icon: Plug },
       ]
     : [
         { id: "files" as const, label: "Upload Files or Images", Icon: Paperclip },
         { id: "folder" as const, label: "Upload Folder", Icon: Folder },
         { id: "browser" as const, label: "Reference Live Browser", Icon: Globe },
+        { id: "devpack" as const, label: "Connectors & GitHub", Icon: Plug },
       ];
 
   return () => window.removeEventListener("mousedown", onDown);
@@ -285,8 +291,12 @@ export function RemoteComposer({
     e.target.value = "";
   };
 
-  const triggerAddContextAction = (action: "files" | "folder" | "mentions" | "actions" | "browser") => {
+  const triggerAddContextAction = (action: "files" | "folder" | "mentions" | "actions" | "browser" | "devpack") => {
     setAddContextOpen(false);
+    if (action === "devpack") {
+      openDevPack("mcp");
+      return;
+    }
     if (action === "files") {
       fileInputRef.current?.click();
       return;
@@ -382,11 +392,13 @@ export function RemoteComposer({
         { id: "mentions" as const, label: "Mentions", Icon: AtSign },
         { id: "actions" as const, label: "Actions", Icon: SquareSlash },
         { id: "browser" as const, label: "Browser", Icon: Globe },
+        { id: "devpack" as const, label: "Dev Pack (MCP · GitHub · Pkg)", Icon: Plug },
       ]
     : [
         { id: "files" as const, label: "Upload Files or Images", Icon: Paperclip },
         { id: "folder" as const, label: "Upload Folder", Icon: Folder },
         { id: "browser" as const, label: "Reference Live Browser", Icon: Globe },
+        { id: "devpack" as const, label: "Connectors & GitHub", Icon: Plug },
       ];
 
   return (

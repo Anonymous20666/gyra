@@ -188,6 +188,7 @@ export async function runLiveAgUiAgentTurn(params: {
   folderPrefix?: string;
   provider?: string;
   providerKey?: string;
+  githubToken?: string;
   signal?: AbortSignal;
 }): Promise<{ ok: boolean; needsKey?: boolean }> {
   const store = useCodingStore.getState();
@@ -211,6 +212,9 @@ export async function runLiveAgUiAgentTurn(params: {
   if (params.providerKey?.trim()) {
     headers["x-gyra-provider-key"] = params.providerKey.trim();
     if (params.provider) headers["x-gyra-provider"] = params.provider;
+  }
+  if (params.githubToken?.trim()) {
+    headers["x-gyra-github-token"] = params.githubToken.trim();
   }
 
   const astId = `live-ast-${Date.now()}`;
@@ -367,6 +371,32 @@ export async function runLiveAgUiAgentTurn(params: {
               status: "running",
             });
             summaryLabel = "Inspecting live browser session";
+          } else if (toolName === "manage_packages") {
+            const act = String(args.action ?? "install");
+            const pkgs = Array.isArray(args.packages) ? args.packages.join(", ") : String(args.query ?? "");
+            items.push({
+              id: toolCallId,
+              kind: "command",
+              label: `Packages (${act}) ${pkgs}`.trim(),
+              status: "running",
+            });
+            summaryLabel = `Managing packages (${act})`;
+          } else if (toolName.startsWith("github_")) {
+            items.push({
+              id: toolCallId,
+              kind: "command",
+              label: `GitHub: ${toolName.replace("github_", "").replace(/_/g, " ")}`,
+              status: "running",
+            });
+            summaryLabel = "Running GitHub workflow";
+          } else if (toolName.startsWith("mcp_")) {
+            items.push({
+              id: toolCallId,
+              kind: "command",
+              label: toolName === "mcp_call_tool" ? `MCP: ${String(args.toolName ?? "tool")}` : "MCP: discover tools",
+              status: "running",
+            });
+            summaryLabel = "Calling MCP connector";
           } else {
             items.push({
               id: toolCallId,

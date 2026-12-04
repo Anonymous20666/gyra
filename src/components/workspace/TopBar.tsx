@@ -98,6 +98,7 @@ export function TopBar({
   const setShowScrubber = useCodingStore((s) => s.setShowScrubber);
   const setCommandPaletteOpen = useCodingStore((s) => s.setCommandPaletteOpen);
   const setEnginesModalOpen = useCodingStore((s) => s.setEnginesModalOpen);
+  const openDevPack = useCodingStore((s) => s.openDevPack);
   const createNewChatSession = useCodingStore((s) => s.createNewChatSession);
   const renameChatSession = useCodingStore((s) => s.renameChatSession);
   const togglePinChatSession = useCodingStore((s) => s.togglePinChatSession);
@@ -510,6 +511,18 @@ export function TopBar({
                   </div>
                 </div>
               )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  openDevPack("mcp");
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-zinc-300 hover:bg-white/[0.06] hover:text-white cursor-pointer"
+              >
+                <Plug className="h-3.5 w-3.5 text-sky-400" />
+                <span>Dev Pack (MCP · GitHub · Pkg)</span>
+              </button>
 
               <button
                 type="button"

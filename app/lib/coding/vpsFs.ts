@@ -251,12 +251,31 @@ export async function runVpsShellCommand(
   }
 
   const started = Date.now();
+  // Load project-scoped isolated .env variables (if present) without leaking host env secrets
+  const projectEnv: Record<string, string> = {};
+  const projectEnvPath = path.join(root, ".env");
+  if (fs.existsSync(projectEnvPath)) {
+    try {
+      for (const line of fs.readFileSync(projectEnvPath, "utf8").split(/\r?\n/)) {
+        const t = line.trim();
+        if (!t || t.startsWith("#")) continue;
+        const eq = t.indexOf("=");
+        if (eq > 0) {
+          const k = t.slice(0, eq).trim();
+          const v = t.slice(eq + 1).trim().replace(/^["']|["']$/g, "");
+          if (/^[A-Z][A-Z0-9_]{0,63}$/.test(k)) projectEnv[k] = v;
+        }
+      }
+    } catch {
+      // ignore malformed project .env
+    }
+  }
   try {
     const { stdout, stderr } = await execAsync(trimmed, {
       cwd: root,
       timeout: 30_000,
       maxBuffer: 512_000,
-      env: { ...process.env, HOME: root },
+      env: { ...process.env, ...projectEnv, HOME: root },
     });
     return {
       stdout: (stdout || "").slice(0, 32_000),
