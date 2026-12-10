@@ -17,6 +17,9 @@ export interface VirtualFile {
   path: string;
   language: "tsx" | "ts" | "sql" | "css" | "json" | "md";
   content: string;
+  isBinary?: boolean;
+  byteSize?: number;
+  mediaKind?: "image" | "video" | "audio" | "pdf";
   activeLine?: number;
   isStreaming?: boolean;
   modified?: boolean;

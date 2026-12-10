@@ -3,6 +3,7 @@
 //   POST /api/coding/approvals { id, approved, note? } -> answer a request
 
 import { NextResponse } from "next/server";
+import { guardCodingRoute } from "@/app/lib/coding/authGuard";
 import {
   getApproval,
   listApprovals,
@@ -15,6 +16,9 @@ export const runtime = "nodejs";
 const STATUSES: ApprovalStatus[] = ["pending", "approved", "denied", "expired"];
 
 export async function GET(request: Request): Promise<Response> {
+  const guard = await guardCodingRoute(request, { bucket: "approvals-read", limitPerMin: 120 });
+  if (!guard.ok) return guard.response;
+
   const url = new URL(request.url);
   const raw = url.searchParams.get("status");
   const status = STATUSES.find((entry) => entry === raw);
@@ -26,6 +30,13 @@ export async function GET(request: Request): Promise<Response> {
 }
 
 export async function POST(request: Request): Promise<Response> {
+  const guard = await guardCodingRoute(request, {
+    bucket: "approvals-resolve",
+    limitPerMin: 60,
+    requireMutation: true,
+  });
+  if (!guard.ok) return guard.response;
+
   let body: { id?: string; approved?: boolean; note?: string } = {};
   try {
     body = (await request.json()) as {

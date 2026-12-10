@@ -26,7 +26,8 @@ type ApiChatMessage = {
 function streamResponse(stream: ReadableStream) {
   return new Response(stream, {
     headers: {
-      "Content-Type": "text/event-stream",
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Content-Encoding": "identity",
       "Cache-Control": "no-cache, no-transform",
       Connection: "keep-alive",
       "X-Accel-Buffering": "no",
@@ -58,24 +59,71 @@ function buildConversationMessages(
   return [{ role: "system", content: fullSystem }, ...recent];
 }
 
-// --- HELPER: CALL GROQ (Standard Gyra 1.0) ---
+// --- HELPER: CALL GROQ / CONFIGURED OPENAI-COMPATIBLE GATEWAY (Standard Gyra 1.0) ---
 async function callGroqMessages(messages: ApiChatMessage[], stream = false) {
-  const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${process.env.GROQ_API_KEY}`,
-    },
-    body: JSON.stringify({
+  const groqKey = process.env.GROQ_API_KEY?.trim();
+  const gyraUrl = process.env.GYRA_API_URL?.trim();
+  const gyraKey = process.env.GYRA_API_KEY?.trim();
+  const aiBase = process.env.GYRA_AI_BASE_URL?.trim()?.replace(/\/+$/, "");
+  const aiKey = process.env.GYRA_AI_API_KEY?.trim();
+  const aiModel = process.env.GYRA_AI_MODEL?.trim() || "gpt-6-luna:free";
+
+  const candidates: Array<{ endpoint: string; authKey: string; model: string }> = [];
+  if (groqKey) {
+    candidates.push({
+      endpoint: "https://api.groq.com/openai/v1/chat/completions",
+      authKey: groqKey,
       model: "openai/gpt-oss-120b",
-      messages,
-      temperature: 0.3,
-      stream,
-    }),
-  });
-  if (stream) return res;
-  const data = await res.json();
-  return data.choices?.[0]?.message?.content || "";
+    });
+  }
+  if (gyraUrl && gyraKey) {
+    candidates.push({
+      endpoint: gyraUrl,
+      authKey: gyraKey,
+      model: "gyra-1.0",
+    });
+  }
+  if (aiBase && aiKey) {
+    candidates.push({
+      endpoint: `${aiBase}/chat/completions`,
+      authKey: aiKey,
+      model: aiModel,
+    });
+  }
+
+  let lastRes: Response | null = null;
+  for (const candidate of candidates) {
+    try {
+      const res = await fetch(candidate.endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${candidate.authKey}`,
+        },
+        body: JSON.stringify({
+          model: candidate.model,
+          messages,
+          temperature: 0.3,
+          stream,
+        }),
+      });
+      lastRes = res;
+      if (res.ok) {
+        if (stream) return res;
+        const data = await res.json();
+        return data.choices?.[0]?.message?.content || data.reply || "";
+      }
+    } catch {
+      // Try next configured upstream gateway
+    }
+  }
+
+  if (stream && lastRes) return lastRes;
+  if (lastRes) {
+    const data = await lastRes.json().catch(() => ({}));
+    return data.choices?.[0]?.message?.content || data.reply || "";
+  }
+  return "";
 }
 
 // --- HELPER: CALL DEEPSEEK (SuperGyra 2.0) ---
@@ -447,9 +495,15 @@ If a user asks you to MODIFY an image, you MUST end your response with this exac
                 try {
                   const parsed = JSON.parse(dataStr);
                   const delta = parsed.choices?.[0]?.delta;
-                  if (delta?.reasoning_content) {
+                  const reasoningDelta =
+                    typeof delta?.reasoning === "string"
+                      ? delta.reasoning
+                      : typeof delta?.reasoning_content === "string"
+                        ? delta.reasoning_content
+                        : "";
+                  if (reasoningDelta) {
                     controller.enqueue(
-                      encodeEvent({ type: "reasoning", reasoning: delta.reasoning_content })
+                      encodeEvent({ type: "reasoning", reasoning: reasoningDelta })
                     );
                   }
                   if (delta?.content) {
@@ -571,10 +625,22 @@ If a user asks you to MODIFY an image, you MUST end your response with this exac
               if (dataStr === "[DONE]") break;
               try {
                 const parsed = JSON.parse(dataStr);
-                if (parsed.choices?.[0]?.delta?.content) {
-                  fullReply += parsed.choices[0].delta.content;
+                const fDelta = parsed.choices?.[0]?.delta;
+                const fReasoning =
+                  typeof fDelta?.reasoning === "string"
+                    ? fDelta.reasoning
+                    : typeof fDelta?.reasoning_content === "string"
+                      ? fDelta.reasoning_content
+                      : "";
+                if (fReasoning) {
                   controller.enqueue(
-                    encodeEvent({ type: "content", text: parsed.choices[0].delta.content })
+                    encodeEvent({ type: "reasoning", reasoning: fReasoning })
+                  );
+                }
+                if (fDelta?.content) {
+                  fullReply += fDelta.content;
+                  controller.enqueue(
+                    encodeEvent({ type: "content", text: fDelta.content })
                   );
                 }
               } catch {

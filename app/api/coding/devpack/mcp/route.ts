@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { guardCodingRoute } from "@/app/lib/coding/authGuard";
 import {
   callMcpConnectorTool,
   deleteMcpConnector,
@@ -11,7 +12,9 @@ import {
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const guard = await guardCodingRoute(req, { bucket: "devpack-mcp-read", limitPerMin: 90 });
+  if (!guard.ok) return guard.response;
   return NextResponse.json({
     ok: true,
     connectors: listPublicMcpConnectors(),
@@ -19,6 +22,12 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const guard = await guardCodingRoute(req, {
+    bucket: "devpack-mcp-mutate",
+    limitPerMin: 45,
+    requireMutation: true,
+  });
+  if (!guard.ok) return guard.response;
   try {
     const body = (await req.json()) as {
       action?: "upsert" | "test" | "toggle" | "delete" | "call";

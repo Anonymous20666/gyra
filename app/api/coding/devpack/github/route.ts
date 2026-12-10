@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { guardCodingRoute } from "@/app/lib/coding/authGuard";
 import {
   cloneGitHubRepoToWorkspace,
   commitAndPushWorkspace,
@@ -13,6 +14,8 @@ import { listVpsProjectsOnDisk, sanitizeProjectSlug } from "@/app/lib/coding/vps
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
+  const guard = await guardCodingRoute(req, { bucket: "devpack-gh-read", limitPerMin: 60 });
+  if (!guard.ok) return guard.response;
   try {
     const project = sanitizeProjectSlug(req.nextUrl.searchParams.get("project") || "gyra-starter");
     const query = req.nextUrl.searchParams.get("q") || "";
@@ -69,6 +72,12 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const guard = await guardCodingRoute(req, {
+    bucket: "devpack-gh-mutate",
+    limitPerMin: 25,
+    requireMutation: true,
+  });
+  if (!guard.ok) return guard.response;
   try {
     const body = (await req.json()) as {
       action?: "clone" | "commit_push" | "create_pr";

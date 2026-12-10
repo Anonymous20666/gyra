@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { guardCodingRoute } from "@/app/lib/coding/authGuard";
 import {
   installWorkspacePackages,
   readWorkspacePackages,
@@ -10,6 +11,8 @@ import { sanitizeProjectSlug } from "@/app/lib/coding/vpsFs";
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
+  const guard = await guardCodingRoute(req, { bucket: "devpack-pkg-read", limitPerMin: 60 });
+  if (!guard.ok) return guard.response;
   try {
     const project = sanitizeProjectSlug(req.nextUrl.searchParams.get("project") || "gyra-starter");
     const q = req.nextUrl.searchParams.get("q") || "";
@@ -34,6 +37,12 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const guard = await guardCodingRoute(req, {
+    bucket: "devpack-pkg-mutate",
+    limitPerMin: 30,
+    requireMutation: true,
+  });
+  if (!guard.ok) return guard.response;
   try {
     const body = (await req.json()) as {
       action?: "install" | "remove";

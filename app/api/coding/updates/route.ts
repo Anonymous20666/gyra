@@ -4,6 +4,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { NextRequest, NextResponse } from "next/server";
 import { PROTOCOL_VERSION } from "@ag-ui/core";
+import { guardCodingRoute } from "@/app/lib/coding/authGuard";
 
 export const dynamic = "force-dynamic";
 
@@ -207,6 +208,13 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const guard = await guardCodingRoute(req, {
+    bucket: "engine-updates",
+    limitPerMin: 5,
+    requireMutation: true,
+  });
+  if (!guard.ok) return guard.response;
+
   try {
     const body = (await req.json()) as {
       action?: "toggle_auto" | "run_update";

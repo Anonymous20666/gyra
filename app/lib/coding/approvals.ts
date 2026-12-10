@@ -1,20 +1,26 @@
 // app/lib/coding/approvals.ts
-// Approval queue for actions that touch the user's code or machines.
-// The agent asks; the cockpit answers; nothing destructive runs in between.
+// Disk-synchronized approval queue for actions that modify sensitive project state,
+// execute high-risk shell commands, or require supervised operator sign-off.
 
 import { randomUUID } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { DANGEROUS_PATTERNS } from "./types";
 
 export type ApprovalKind =
   | "write_file"
+  | "delete_file"
   | "run_command"
   | "git_commit"
   | "git_discard"
-  | "install";
+  | "install"
+  | "env_secret";
 
 export type ApprovalStatus = "pending" | "approved" | "denied" | "expired";
 
 export interface ApprovalRequest {
   id: string;
+  projectSlug?: string;
   kind: ApprovalKind;
   title: string;
   detail: string;
@@ -27,9 +33,38 @@ export interface ApprovalRequest {
 }
 
 const MAX_HISTORY = 200;
+const APPROVALS_FILE = "/srv/workspaces/.gyra-devpack/approvals.json";
 const queue = new Map<string, ApprovalRequest>();
 
+function syncFromDisk(): void {
+  try {
+    if (!fs.existsSync(APPROVALS_FILE)) return;
+    const parsed = JSON.parse(fs.readFileSync(APPROVALS_FILE, "utf8")) as ApprovalRequest[];
+    if (!Array.isArray(parsed)) return;
+    for (const item of parsed) {
+      if (item && typeof item.id === "string") {
+        queue.set(item.id, item);
+      }
+    }
+  } catch {
+    // ignore corrupt disk cache
+  }
+}
+
+function syncToDisk(): void {
+  try {
+    fs.mkdirSync(path.dirname(APPROVALS_FILE), { recursive: true });
+    const items = [...queue.values()]
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, MAX_HISTORY);
+    fs.writeFileSync(APPROVALS_FILE, JSON.stringify(items, null, 2), { mode: 0o600 });
+  } catch {
+    // non-fatal on read-only FS
+  }
+}
+
 export interface RequestApprovalInput {
+  projectSlug?: string;
   kind: ApprovalKind;
   title: string;
   detail?: string;
@@ -37,9 +72,69 @@ export interface RequestApprovalInput {
   command?: string | null;
 }
 
+export function classifyCommandRisk(
+  command: string,
+  autonomy: "supervised" | "balanced" | "autonomous" = "balanced",
+): { blocked: boolean; requiresApproval: boolean; reason?: string } {
+  const trimmed = command.trim();
+  if (!trimmed) return { blocked: true, requiresApproval: false, reason: "Empty command." };
+
+  // Hard host-level blocklist (never permitted even with approval)
+  if (
+    /\b(shutdown|reboot|poweroff|mkfs|fdisk|dd\s+if=|:\(\)\s*\{)\b/i.test(trimmed) ||
+    /(?:^|\s)rm\s+-[a-zA-Z]*r[a-zA-Z]*f?[a-zA-Z]*\s+\/(?:\s|$|\*)/i.test(trimmed) ||
+    /\b(cat|less|head|tail|grep|env|printenv)\b[^\n]*(\/var\/opt\/projects\/gyra\/\.env|\/etc\/shadow|\/proc\/1\/environ)/i.test(trimmed)
+  ) {
+    return {
+      blocked: true,
+      requiresApproval: false,
+      reason: "Command targets restricted host system resources outside the isolated workspace.",
+    };
+  }
+
+  for (const pattern of DANGEROUS_PATTERNS) {
+    if (pattern.test(trimmed)) {
+      return {
+        blocked: false,
+        requiresApproval: true,
+        reason: `High-impact command matches safety gate (${pattern.source}).`,
+      };
+    }
+  }
+
+  if (
+    /\b(rm\s+-rf|git\s+push\s+--force|git\s+reset\s+--hard|git\s+clean\s+-fd|drop\s+table|truncate\s+table)\b/i.test(
+      trimmed,
+    )
+  ) {
+    return {
+      blocked: false,
+      requiresApproval: true,
+      reason: "Destructive workspace or git history modification requires operator approval.",
+    };
+  }
+
+  if (autonomy === "supervised") {
+    const isPureReadOnly = /^(ls|pwd|cat|head|tail|wc|find|rg|grep|git\s+(status|diff|log|branch)|node\s+-v|npm\s+-v|python3?\s+--version)(\s|$)/.test(
+      trimmed,
+    );
+    if (!isPureReadOnly) {
+      return {
+        blocked: false,
+        requiresApproval: true,
+        reason: "Supervised autonomy mode gates non-read-only shell commands.",
+      };
+    }
+  }
+
+  return { blocked: false, requiresApproval: false };
+}
+
 export function requestApproval(input: RequestApprovalInput): ApprovalRequest {
+  syncFromDisk();
   const request: ApprovalRequest = {
     id: randomUUID(),
+    projectSlug: input.projectSlug,
     kind: input.kind,
     title: input.title,
     detail: input.detail ?? "",
@@ -60,10 +155,12 @@ export function requestApproval(input: RequestApprovalInput): ApprovalRequest {
     for (const entry of oldest) queue.delete(entry.id);
   }
 
+  syncToDisk();
   return request;
 }
 
 export function listApprovals(status?: ApprovalStatus): ApprovalRequest[] {
+  syncFromDisk();
   const all = [...queue.values()].sort((a, b) =>
     b.createdAt.localeCompare(a.createdAt),
   );
@@ -71,6 +168,7 @@ export function listApprovals(status?: ApprovalStatus): ApprovalRequest[] {
 }
 
 export function getApproval(id: string): ApprovalRequest | null {
+  syncFromDisk();
   return queue.get(id) ?? null;
 }
 
@@ -79,6 +177,7 @@ export function resolveApproval(
   approved: boolean,
   note?: string,
 ): ApprovalRequest | null {
+  syncFromDisk();
   const existing = queue.get(id);
   if (!existing) return null;
 
@@ -90,19 +189,29 @@ export function resolveApproval(
   };
 
   queue.set(id, resolved);
+  syncToDisk();
   return resolved;
 }
 
-/** Blocks until the user answers, or expires. Never throws. */
+/** Blocks until the user answers, abortSignal cancels, or timeout expires. Never throws. */
 export function waitForApproval(
   id: string,
   timeoutMs = 120_000,
+  abortSignal?: AbortSignal,
 ): Promise<ApprovalRequest | null> {
   const startedAt = Date.now();
 
   return new Promise((resolve) => {
     const tick = () => {
-      const current = queue.get(id);
+      if (abortSignal?.aborted) {
+        const current = getApproval(id);
+        if (current && current.status === "pending") {
+          resolveApproval(id, false, "Run cancelled by user.");
+        }
+        resolve(getApproval(id));
+        return;
+      }
+      const current = getApproval(id);
       if (!current) {
         resolve(null);
         return;
@@ -116,13 +225,14 @@ export function waitForApproval(
           ...current,
           status: "expired",
           resolvedAt: new Date().toISOString(),
-          note: "No answer before the approval timeout.",
+          note: "Approval timed out after 120s.",
         };
         queue.set(id, expired);
+        syncToDisk();
         resolve(expired);
         return;
       }
-      setTimeout(tick, 400);
+      setTimeout(tick, 350);
     };
 
     tick();
@@ -131,4 +241,5 @@ export function waitForApproval(
 
 export function clearApprovals(): void {
   queue.clear();
+  syncToDisk();
 }

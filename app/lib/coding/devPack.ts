@@ -8,6 +8,12 @@ import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { Octokit } from "@octokit/rest";
 import {
+  decryptWorkspaceSecretsMap,
+  deleteVaultSecret,
+  listMaskedVaultSecrets,
+  setVaultSecret,
+} from "./secretsVault";
+import {
   readWorkspaceFilesOnDisk,
   resolveProjectRoot,
   sanitizeProjectSlug,
@@ -636,61 +642,29 @@ export async function removeWorkspacePackages(
 }
 
 // ============================================================================
-// Project-Scoped Isolated .env Manager (/srv/workspaces/<slug>/.env)
+// Project-Scoped Encrypted Secrets Vault + Legacy .env Bridge
 // ============================================================================
 
 export function parseWorkspaceEnvMap(slug: string): Record<string, string> {
-  const root = resolveProjectRoot(slug);
-  const envPath = path.join(root, ".env");
-  if (!fs.existsSync(envPath)) return {};
-  const map: Record<string, string> = {};
-  const lines = fs.readFileSync(envPath, "utf8").split(/\r?\n/);
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith("#")) continue;
-    const eq = trimmed.indexOf("=");
-    if (eq <= 0) continue;
-    const key = trimmed.slice(0, eq).trim();
-    const val = trimmed.slice(eq + 1).trim().replace(/^["']|["']$/g, "");
-    if (ENV_KEY_REGEX.test(key)) {
-      map[key] = val;
-    }
-  }
-  return map;
+  return decryptWorkspaceSecretsMap(slug);
 }
 
 export function listMaskedWorkspaceEnv(slug: string) {
-  const map = parseWorkspaceEnvMap(slug);
-  return Object.entries(map).map(([key, val]) => ({
-    key,
-    masked: val.length <= 4 ? "••••" : `${val.slice(0, 2)}${"•".repeat(Math.min(10, val.length - 4))}${val.slice(-2)}`,
-    length: val.length,
+  return listMaskedVaultSecrets(slug).map((s) => ({
+    key: s.name,
+    masked: s.masked,
+    length: s.length,
+    storage: s.storage,
+    description: s.description,
   }));
 }
 
-export function upsertWorkspaceEnvVar(slug: string, rawKey: string, value: string) {
-  const key = rawKey.trim().toUpperCase();
-  if (!ENV_KEY_REGEX.test(key)) {
-    throw new Error("Environment variable name must use uppercase letters, digits, and underscores (e.g. API_URL).");
-  }
-  const map = parseWorkspaceEnvMap(slug);
-  map[key] = value.replace(/\r?\n/g, "");
-  const root = resolveProjectRoot(slug);
-  const out = Object.entries(map)
-    .map(([k, v]) => `${k}=${JSON.stringify(v)}`)
-    .join("\n");
-  fs.writeFileSync(path.join(root, ".env"), out ? `${out}\n` : "", { mode: 0o600 });
+export function upsertWorkspaceEnvVar(slug: string, rawKey: string, value: string, description?: string) {
+  setVaultSecret(slug, rawKey, value, description);
   return listMaskedWorkspaceEnv(slug);
 }
 
 export function deleteWorkspaceEnvVar(slug: string, rawKey: string) {
-  const key = rawKey.trim().toUpperCase();
-  const map = parseWorkspaceEnvMap(slug);
-  delete map[key];
-  const root = resolveProjectRoot(slug);
-  const out = Object.entries(map)
-    .map(([k, v]) => `${k}=${JSON.stringify(v)}`)
-    .join("\n");
-  fs.writeFileSync(path.join(root, ".env"), out ? `${out}\n` : "", { mode: 0o600 });
+  deleteVaultSecret(slug, rawKey);
   return listMaskedWorkspaceEnv(slug);
 }
