@@ -142,6 +142,8 @@ const INITIAL_VPS_PROJECTS: VpsProjectSummary[] = [
   },
 ];
 
+export type DevPackTab = "mcp" | "github" | "packages" | "env";
+
 export interface WorkspaceStore {
   activeDemoId: string;
   modelTier: ModelTier;
@@ -158,6 +160,8 @@ export interface WorkspaceStore {
   demoSwitcherOpen: boolean;
   dualMode: boolean;
   enginesModalOpen: boolean;
+  devPackOpen: boolean;
+  devPackTab: DevPackTab;
   sandbox: SandboxConnection;
 
   vpsProjects: VpsProjectSummary[];
@@ -188,6 +192,8 @@ export interface WorkspaceStore {
   setDemoSwitcherOpen: (open: boolean) => void;
   setDualMode: (enabled: boolean) => void;
   setEnginesModalOpen: (open: boolean) => void;
+  setDevPackOpen: (open: boolean) => void;
+  openDevPack: (tab?: DevPackTab) => void;
   setHumanTakeover: (enabled: boolean) => void;
   undoLastChange: () => boolean;
 
@@ -301,6 +307,8 @@ export const useCodingStore = create<WorkspaceStore>((set, get) => {
     demoSwitcherOpen: false,
     dualMode: false,
     enginesModalOpen: false,
+    devPackOpen: false,
+    devPackTab: "mcp",
     sandbox: {
       checked: false,
       configured: false,
@@ -711,6 +719,9 @@ export const useCodingStore = create<WorkspaceStore>((set, get) => {
         modelTier: dualMode ? "arena-dual" : state.modelTier === "arena-dual" ? "gyra-max" : state.modelTier,
       })),
     setEnginesModalOpen: (enginesModalOpen) => set({ enginesModalOpen }),
+    setDevPackOpen: (devPackOpen) => set({ devPackOpen }),
+    openDevPack: (tab) =>
+      set((s) => ({ devPackOpen: true, devPackTab: tab ?? s.devPackTab })),
 
     openFileInEditor: (filePath) =>
       set((state) => ({

@@ -144,8 +144,21 @@ export function extractDomainLabel(rawUrl: string): string {
 
 export function sanitizeExternalUrl(rawUrl: string): string | null {
   try {
-    const parsed = new URL(rawUrl);
-    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+    const cleaned = rawUrl.trim();
+    const check = cleaned.replace(/[\u0000-\u0020]+/g, "").toLowerCase();
+    if (
+      check.startsWith("javascript:") ||
+      check.startsWith("data:") ||
+      check.startsWith("vbscript:")
+    ) {
+      return null;
+    }
+    const parsed = new URL(cleaned);
+    if (
+      parsed.protocol === "http:" ||
+      parsed.protocol === "https:" ||
+      parsed.protocol === "mailto:"
+    ) {
       return parsed.toString();
     }
     return null;

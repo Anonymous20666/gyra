@@ -1,0 +1,2178 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  Activity,
+  ArrowLeft,
+  Blocks,
+  Bot,
+  Bug,
+  ChevronDown,
+  ChevronRight,
+  Code2,
+  Columns2,
+  Eye,
+  FileDiff,
+  Folder,
+  FolderKanban,
+  FolderOpen,
+  FolderPlus,
+  GitPullRequest,
+  Globe,
+  Home,
+  LayoutGrid,
+  Maximize2,
+  MessageSquare,
+  Minimize2,
+  Moon,
+  Paintbrush,
+  PanelLeft,
+  PanelRight,
+  Plus,
+  Rocket,
+  Search,
+  Settings,
+  Share2,
+  ShieldCheck,
+  SlidersHorizontal,
+  Sparkles,
+  Sun,
+  Terminal,
+  X,
+} from "lucide-react";
+import GyraMark from "@/app/components/GyraMark";
+import { FileTypeIcon } from "../components/BrandFileIcons";
+import { BrowserStageView } from "../components/BrowserStageView";
+import { EditableCodeStage } from "../components/EditableCodeStage";
+import { EvalLabStageView } from "../components/EvalLabStageView";
+import { GenUiAnalyzingFlow } from "../components/GenUiAnalyzingFlow";
+import { GyraSelect } from "../components/GyraSelect";
+import { InteractivePreviewApp } from "../components/InteractivePreviewApp";
+import { ModernPromptComposer } from "../components/ModernPromptComposer";
+import {
+  ObsidianCommandPalette,
+  ObsidianWorkspaceHub,
+  type PaletteScope,
+} from "../components/ObsidianWorkspaceHub";
+import { ResizableSplitDivider } from "../components/ResizableSplitDivider";
+import { TerminalStageView } from "../components/TerminalStageView";
+import { UserMessageBubble } from "../components/UserMessageBubble";
+import { WebCrawlerStageView } from "../components/WebCrawlerStageView";
+import {
+  DASHBOARD_LAUNCHERS,
+  buildSandboxNamespaceOverview,
+  clampEdgeSplit,
+  getChangedFiles,
+  getSmartSuggestionsForRun,
+  isTerminalMcpConnected,
+  resolveLeftSidebarSlide,
+  resolveWorkspaceSlide,
+  type ExecutionMode,
+  type IsolatedProjectTemplate,
+  type SandboxRuntimeStatus,
+  type StageTab,
+} from "../data/prototypeEngine";
+import type { DirectionSharedProps } from "./directionTypes";
+
+type ForgeStageView = "hub" | StageTab;
+type DesktopWorkspaceLayout = "chat" | "stage" | "split";
+
+/**
+ * Direction 2 — FORGE (Obsidian Agent Studio)
+ * Pure matte obsidian minimalist workspace: clean left Agent stream + right Workspace Hub
+ * (Search tabs/files, Customize Sections, Review/Open File/Terminal, Artifacts, Subagents,
+ * Background Tasks) + scoped Cmd+K File/Command Palette + collapsible File Explorer & Shell.
+ */
+export function ForgeDirection(props: DirectionSharedProps) {
+  const {
+    surface,
+    onChangeSurface,
+    projects,
+    conversationProjects,
+    activeProject,
+    projectRootFolder,
+    onSelectProject,
+    onCreateIsolatedProject,
+    onAddProjectToConversation,
+    conversations = [],
+    activeConversationId,
+    onSelectConversation,
+    onNewConversation,
+    files,
+    directories,
+    gitStatus,
+    openTabs,
+    onCloseTab,
+    activeFilePath,
+    onSelectFile,
+    onUpdateFile,
+    onCreateFile,
+    onCreateFolder,
+    onRenamePath,
+    onDeletePath,
+    onSaveCrawledFile,
+    onRevertFile,
+    onUploadFiles,
+    onRefreshWorkspace,
+    activeTab,
+    onChangeTab,
+    runs,
+    onSubmitPrompt,
+    onApprovePlan,
+    onStopRun,
+    appliedDiffIds,
+    onApplyDiffSuggestion,
+    onRevertDiffSuggestion,
+    onApplyAllDiffSuggestions,
+    onRevertAllDiffSuggestions,
+    browserUrl,
+    onNavigateBrowser,
+    terminalEntries,
+    onRunTerminalCommand,
+    onClearTerminal,
+    connectors,
+    onToggleConnector,
+    onOpenConnectors,
+    onOpenShip,
+    onOpenSharePreview,
+    models,
+    activeModelId,
+    onSelectModel,
+    onOpenModelManager,
+    questionFlow,
+    onAnswerQuestion,
+    onChangeQuestionPage,
+    onDismissQuestionFlow,
+    onTriggerQuestionFlow,
+    checkpoints,
+    activeCheckpointId,
+    onRestoreCheckpoint,
+    settings,
+    onChangeSettings,
+    onOpenSettings,
+    onNotify,
+  } = props;
+
+  // Chat-first default for vibe coders: left Conversations & Settings sidebar + right extendable Workspace panel
+  const [workspaceLayout, setWorkspaceLayout] = useState<DesktopWorkspaceLayout>("chat");
+  const [showHub, setShowHub] = useState(true);
+  const [explorerOpen, setExplorerOpen] = useState(false);
+  const [paletteState, setPaletteState] = useState<{ open: boolean; scope: PaletteScope }>({
+    open: false,
+    scope: "files",
+  });
+  const [execMode, setExecMode] = useState<ExecutionMode>("build");
+  const [composerInsert, setComposerInsert] = useState<{ text: string; nonce: number } | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [convFilterOpen, setConvFilterOpen] = useState(false);
+  const [convFilterText, setConvFilterText] = useState("");
+  const [projectsExpanded, setProjectsExpanded] = useState(true);
+  const [expandedProjectIds, setExpandedProjectIds] = useState<Record<string, boolean>>({});
+  const [showAllConvs, setShowAllConvs] = useState(false);
+  const [creatingProject, setCreatingProject] = useState(false);
+  const [newProjectName, setNewProjectName] = useState("");
+  const [newProjectTemplate, setNewProjectTemplate] = useState<IsolatedProjectTemplate>("web_app");
+  const [focusedFolderPath, setFocusedFolderPath] = useState<string | null>(null);
+  const [browsingFolderPath, setBrowsingFolderPath] = useState<string | null>(null);
+  const [addingConvProject, setAddingConvProject] = useState(false);
+  const [newConvProjName, setNewConvProjName] = useState("");
+  const [mobilePane, setMobilePane] = useState<
+    "agent" | "hub" | "code" | "changes" | "preview" | "browser" | "crawler" | "terminal" | "eval"
+  >("agent");
+  const chatScrollRef = useRef<HTMLDivElement | null>(null);
+  const prevRunCountRef = useRef<number>(runs.length);
+
+  const activeRun = runs[0];
+  const streamSignature = `${runs.length}:${activeRun?.steps.length ?? 0}:${Math.floor((activeRun?.thoughtTrace.text.length ?? 0) / 40)}:${Math.floor((activeRun?.summary.length ?? 0) / 60)}`;
+
+  useEffect(() => {
+    const autoScroll = settings.autoScrollChat ?? true;
+    const scroller = chatScrollRef.current;
+    if (!autoScroll || !scroller) return;
+    if (runs.length > prevRunCountRef.current || activeRun?.status === "running") {
+      scroller.scrollTo({
+        top: scroller.scrollHeight,
+        behavior: runs.length > prevRunCountRef.current ? "smooth" : "auto",
+      });
+    }
+    prevRunCountRef.current = runs.length;
+  }, [activeRun?.status, runs.length, settings.autoScrollChat, streamSignature]);
+
+  // Keep viewport smoothly pinned to bottom during 60fps lazy token streaming unless user scrolled up
+  useEffect(() => {
+    const autoScroll = settings.autoScrollChat ?? true;
+    const scroller = chatScrollRef.current;
+    const content = scroller?.firstElementChild as HTMLElement | null;
+    if (!autoScroll || !scroller || !content || typeof ResizeObserver === "undefined") return;
+
+    const ro = new ResizeObserver(() => {
+      const distanceFromBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
+      if (distanceFromBottom < 140) {
+        scroller.scrollTop = scroller.scrollHeight;
+      }
+    });
+    ro.observe(content);
+    return () => ro.disconnect();
+  }, [runs.length, settings.autoScrollChat]);
+
+  // Extendable slide-to-close dimensions: Left Conversations sidebar + Right Workspace panel
+  const [explorerWidth, setExplorerWidth] = useState(258);
+  const lastOpenExplorerWidthRef = useRef(258);
+  const [workspacePct, setWorkspacePct] = useState(48);
+  const lastOpenWorkspacePctRef = useRef(48);
+  const [stageSplitOpen, setStageSplitOpen] = useState(false);
+  const [stageSplitPct, setStageSplitPct] = useState(55);
+  const workspaceRowRef = useRef<HTMLDivElement | null>(null);
+  const splitStageRef = useRef<HTMLDivElement | null>(null);
+
+  const dark = settings.theme === "dark";
+  const changedFiles = getChangedFiles(files);
+  const terminalMcpConnected = isTerminalMcpConnected(connectors);
+  const smartSuggestions = getSmartSuggestionsForRun(activeRun);
+
+  const [sandboxStatusOverrides, setSandboxStatusOverrides] = useState<
+    Record<string, SandboxRuntimeStatus>
+  >({});
+  const [codeFolderScope, setCodeFolderScope] = useState<"workspace" | "conversation">(
+    "workspace",
+  );
+
+  const activeConversation = useMemo(
+    () => conversations.find((c) => c.id === activeConversationId) ?? conversations[0],
+    [activeConversationId, conversations],
+  );
+
+  const sandboxOverview = useMemo(
+    () =>
+      buildSandboxNamespaceOverview(
+        activeProject,
+        files,
+        conversations,
+        activeConversation?.id ?? "",
+        sandboxStatusOverrides[activeProject.id],
+      ),
+    [activeConversation?.id, activeProject, conversations, files, sandboxStatusOverrides],
+  );
+
+  const handleRestartSandbox = () => {
+    const projId = activeProject.id;
+    setSandboxStatusOverrides((prev) => ({ ...prev, [projId]: "warm" }));
+    onNotify(`Restarting sandbox ${sandboxOverview.sandbox.id}…`);
+    window.setTimeout(() => {
+      setSandboxStatusOverrides((prev) => ({ ...prev, [projId]: "running" }));
+      onNotify(`Sandbox ${sandboxOverview.sandbox.id} is running`);
+    }, 850);
+  };
+
+  const handleOpenConversationFolder = () => {
+    setCodeFolderScope("conversation");
+    setBrowsingFolderPath(null);
+    openStageTab("code");
+  };
+
+  const toggleLeftSidebar = () => {
+    setExplorerOpen((prev) => {
+      if (!prev) {
+        setExplorerWidth(lastOpenExplorerWidthRef.current || 258);
+        return true;
+      }
+      return false;
+    });
+  };
+
+  const toggleRightWorkspace = () => {
+    if (workspaceLayout === "chat") {
+      const targetPct = Math.max(36, Math.min(68, lastOpenWorkspacePctRef.current || 48));
+      setWorkspacePct(targetPct);
+      setShowHub(true);
+      setBrowsingFolderPath(null);
+      setWorkspaceLayout("split");
+      setMobilePane("hub");
+    } else {
+      setWorkspaceLayout("chat");
+      setMobilePane("agent");
+    }
+  };
+
+  const returnToChat = () => {
+    setWorkspaceLayout("chat");
+    setMobilePane("agent");
+  };
+
+  const openStageTab = (tab: StageTab, targetLayout?: DesktopWorkspaceLayout) => {
+    setShowHub(false);
+    if (tab !== "code") {
+      setBrowsingFolderPath(null);
+    }
+    onChangeTab(tab);
+    setWorkspaceLayout((prev) => {
+      if (targetLayout) return targetLayout;
+      if (prev === "stage") return "stage";
+      setWorkspacePct(lastOpenWorkspacePctRef.current || 48);
+      return "split";
+    });
+    if (tab === "preview") setMobilePane("preview");
+    else if (tab === "browser") setMobilePane("browser");
+    else if (tab === "crawler") setMobilePane("crawler");
+    else if (tab === "changes") setMobilePane("changes");
+    else if (tab === "eval") setMobilePane("eval");
+    else if (tab === "terminal") {
+      setMobilePane("terminal");
+    } else {
+      setMobilePane("code");
+    }
+  };
+
+  const openWorkspaceHub = (targetLayout?: DesktopWorkspaceLayout) => {
+    setShowHub(true);
+    setBrowsingFolderPath(null);
+    setWorkspacePct(lastOpenWorkspacePctRef.current || 48);
+    setWorkspaceLayout((prev) => targetLayout ?? (prev === "stage" ? "stage" : "split"));
+    setMobilePane("hub");
+  };
+
+  const handleOpenFile = (path: string) => {
+    setBrowsingFolderPath(null);
+    setFocusedFolderPath(null);
+    onSelectFile(path);
+    openStageTab("code");
+  };
+
+  const handleOpenFolder = (folderPath: string) => {
+    const clean = folderPath.replace(/^\/+|\/+$/g, "");
+    setFocusedFolderPath(clean);
+    setBrowsingFolderPath(clean);
+    setShowHub(false);
+    onChangeTab("code");
+    setWorkspacePct(lastOpenWorkspacePctRef.current || 48);
+    setWorkspaceLayout((prev) => (prev === "stage" ? "stage" : "split"));
+    setMobilePane("code");
+  };
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPaletteState((prev) => ({ open: !prev.open, scope: "files" }));
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "b") {
+        e.preventDefault();
+        setExplorerOpen((prev) => {
+          if (!prev) {
+            setExplorerWidth(lastOpenExplorerWidthRef.current || 258);
+            return true;
+          }
+          return false;
+        });
+      } else if ((e.metaKey || e.ctrlKey) && e.key === ".") {
+        e.preventDefault();
+        setWorkspaceLayout((prev) => {
+          if (prev === "chat") {
+            setWorkspacePct(lastOpenWorkspacePctRef.current || 48);
+            setShowHub(true);
+            return "split";
+          }
+          return "chat";
+        });
+      } else if ((e.metaKey || e.ctrlKey) && e.key === ",") {
+        e.preventDefault();
+        onOpenSettings();
+      } else if (e.key === "Escape") {
+        setPaletteState((prev) => (prev.open ? { ...prev, open: false } : prev));
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onOpenSettings]);
+
+  // Pure matte obsidian dark palette & crisp editorial light palette (wall-free subtle hairlines)
+  const bgMain = dark ? "bg-[#0B0B0D] text-[#F4F4F6]" : "bg-[#F7F7F8] text-[#0C0E12]";
+  const bgHeader = dark ? "bg-[#0D0D10] border-white/[0.06]" : "bg-white border-black/[0.06]";
+  const bgPanel = dark ? "bg-[#0E0E11] border-white/[0.06]" : "bg-white border-black/[0.06]";
+  const border = dark ? "border-white/[0.06]" : "border-black/[0.06]";
+  const muted = dark ? "text-[#8E939F]" : "text-[#4D5462]";
+  const ghostBtn = dark
+    ? "text-[#9A9FA9] hover:bg-white/[0.07] hover:text-white"
+    : "text-[#4D5462] hover:bg-black/[0.05] hover:text-[#0C0E12]";
+  const accentBtn = dark
+    ? "bg-[#F4F4F6] text-[#0B0B0D] hover:bg-white"
+    : "bg-[#111216] text-white hover:bg-[#23252C]";
+
+  const submitFromComposer = (prompt: string, mode: ExecutionMode) => {
+    onSubmitPrompt(prompt, mode);
+    if (surface !== "workspace") onChangeSurface("workspace");
+  };
+
+  const stageTabs: Array<{ id: ForgeStageView; label: string; Icon: typeof Code2; badge?: number }> = [
+    { id: "hub", label: "Overview", Icon: LayoutGrid },
+    { id: "preview", label: "Preview", Icon: Eye },
+    { id: "browser", label: "Browser", Icon: Globe },
+    { id: "terminal", label: "Terminal", Icon: Terminal },
+    {
+      id: "code",
+      label:
+        browsingFolderPath !== null
+          ? browsingFolderPath.split("/").pop() || activeProject.slug
+          : activeFilePath.split("/").pop() ?? "Code",
+      Icon: browsingFolderPath !== null ? FolderOpen : Code2,
+    },
+    { id: "changes", label: "Review", Icon: FileDiff, badge: changedFiles.length || undefined },
+    { id: "crawler", label: "Crawler", Icon: Bug },
+    { id: "eval", label: "Eval Lab", Icon: Activity },
+  ];
+
+  const currentStageId: ForgeStageView = showHub
+    ? "hub"
+    : activeTab === "files"
+      ? "code"
+      : activeTab;
+
+  return (
+    <div
+      className={`flex h-full min-h-0 w-full max-w-[100vw] flex-col overflow-hidden overflow-x-hidden ${bgMain} ${
+        settings.fontScale === "compact"
+          ? "text-[13px]"
+          : settings.fontScale === "large"
+            ? "text-[15px]"
+            : "text-[14px]"
+      }`}
+    >
+      {/* Slim Razor-Clean Top Bar (matching reference screenshots: Brand + Sidebar Toggle + Breadcrumb — Workspace Toggle + Minimal Actions) */}
+      <header className={`flex h-11 w-full max-w-[100vw] shrink-0 items-center justify-between gap-2 overflow-hidden border-b px-3 ${bgHeader}`}>
+        <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
+          <button
+            type="button"
+            onClick={() => onChangeSurface("workspace")}
+            className="inline-flex items-center gap-2 cursor-pointer shrink-0"
+          >
+            <GyraMark size={17} />
+            <span className="text-[13.5px] font-semibold tracking-tight whitespace-nowrap">
+              Gyra
+            </span>
+          </button>
+
+          {surface === "workspace" && (
+            <button
+              type="button"
+              onClick={toggleLeftSidebar}
+              title={explorerOpen ? "Collapse conversations sidebar (⌘B)" : "Expand conversations sidebar (⌘B)"}
+              aria-label={explorerOpen ? "Collapse conversations sidebar" : "Expand conversations sidebar"}
+              aria-expanded={explorerOpen}
+              className={`flex h-7 w-7 items-center justify-center rounded-md cursor-pointer transition-colors ${
+                explorerOpen
+                  ? dark
+                    ? "bg-white/[0.12] text-white"
+                    : "bg-black/[0.08] text-zinc-950"
+                  : ghostBtn
+              }`}
+            >
+              <PanelLeft className="h-3.5 w-3.5" />
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setPaletteState({ open: true, scope: "projects" })}
+            title="Switch isolated project folder"
+            className={`hidden sm:inline-flex min-w-0 items-center gap-1 rounded-md px-1.5 py-1 text-[12.5px] font-medium cursor-pointer transition-colors ${ghostBtn}`}
+          >
+            <span className={`truncate max-w-[160px] ${muted}`}>
+              {surface === "dashboard"
+                ? "Dashboard"
+                : surface === "projects"
+                  ? "Projects"
+                  : activeProject.name}
+            </span>
+          </button>
+
+          {surface === "workspace" && activeConversation && (
+            <>
+              <span className={`hidden md:inline text-[12px] opacity-35 ${muted}`}>/</span>
+              <span
+                className={`hidden md:inline truncate max-w-[260px] text-[12.5px] font-medium ${
+                  dark ? "text-[#E4E4E7]" : "text-[#0C0E12]"
+                }`}
+              >
+                {activeConversation.title}
+              </span>
+            </>
+          )}
+        </div>
+
+        {/* Right Minimalist Action Controls (Workspace Sec Bar Toggle + Expand + Quick Tools) */}
+        <div className="flex shrink-0 items-center gap-1">
+          {surface === "workspace" && (
+            <>
+              {workspaceLayout !== "chat" && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setWorkspaceLayout((prev) => (prev === "stage" ? "split" : "stage"))
+                  }
+                  title={workspaceLayout === "stage" ? "Show split view with chat" : "Expand workspace full screen"}
+                  aria-label={workspaceLayout === "stage" ? "Exit full workspace" : "Expand workspace full screen"}
+                  className={`hidden md:flex h-7 w-7 items-center justify-center rounded-md cursor-pointer transition-colors ${ghostBtn}`}
+                >
+                  {workspaceLayout === "stage" ? (
+                    <Minimize2 className="h-3.5 w-3.5" />
+                  ) : (
+                    <Maximize2 className="h-3.5 w-3.5" />
+                  )}
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={toggleRightWorkspace}
+                title={workspaceLayout === "chat" ? "Open workspace panel (⌘.)" : "Close workspace panel (⌘.)"}
+                aria-label={workspaceLayout === "chat" ? "Open Workspace" : "Close Workspace"}
+                aria-pressed={workspaceLayout !== "chat"}
+                className={`hidden md:inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[11.5px] font-medium cursor-pointer transition-colors whitespace-nowrap ${
+                  workspaceLayout !== "chat"
+                    ? dark
+                      ? "border-sky-400/40 bg-sky-500/12 text-sky-300 hover:bg-sky-500/20"
+                      : "border-[#2563EB]/35 bg-[#2563EB]/8 text-[#1D4ED8] hover:bg-[#2563EB]/14"
+                    : `${border} ${ghostBtn}`
+                }`}
+              >
+                <PanelRight className="h-3.5 w-3.5" />
+                <span>Workspace</span>
+              </button>
+            </>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setPaletteState({ open: true, scope: "files" })}
+            title="Search files and commands (⌘K)"
+            aria-label="Search files and commands"
+            className={`flex h-7 w-7 items-center justify-center rounded-md cursor-pointer transition-colors ${ghostBtn}`}
+          >
+            <Search className="h-3.5 w-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onChangeSurface(surface === "workspace" ? "dashboard" : "workspace")}
+            title={surface === "workspace" ? "All workspaces" : "Back to studio"}
+            aria-label={surface === "workspace" ? "All workspaces" : "Back to studio"}
+            className={`flex h-7 w-7 items-center justify-center rounded-md cursor-pointer transition-colors ${ghostBtn}`}
+          >
+            {surface === "workspace" ? (
+              <Home className="h-3.5 w-3.5" />
+            ) : (
+              <FolderKanban className="h-3.5 w-3.5" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onOpenConnectors("overview")}
+            title="Connectors & MCP"
+            aria-label="Open Connectors"
+            className={`flex h-7 w-7 items-center justify-center rounded-md cursor-pointer transition-colors ${ghostBtn}`}
+          >
+            <Blocks className="h-3.5 w-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenSharePreview}
+            title="Share workspace by email"
+            aria-label="Share workspace by email"
+            className={`inline-flex h-7 items-center gap-1.5 rounded-md border px-2 text-[11.5px] font-medium cursor-pointer transition-colors whitespace-nowrap ${
+              dark
+                ? "border-sky-400/35 bg-sky-500/10 text-sky-300 hover:bg-sky-500/18"
+                : "border-[#2563EB]/30 bg-[#2563EB]/8 text-[#1D4ED8] hover:bg-[#2563EB]/14"
+            }`}
+          >
+            <Share2 className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Share</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onOpenShip("git")}
+            title="Push branch, PR, or deploy"
+            aria-label="Push branch or deploy"
+            className={`hidden sm:inline-flex h-7 items-center gap-1.5 rounded-md border px-2 text-[11.5px] font-medium cursor-pointer transition-colors whitespace-nowrap ${border} ${ghostBtn}`}
+          >
+            <GitPullRequest className="h-3.5 w-3.5" />
+            <span>Push / PR</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onChangeSettings({ theme: dark ? "light" : "dark" })}
+            title="Switch theme"
+            aria-label="Switch theme"
+            className={`flex h-7 w-7 items-center justify-center rounded-md cursor-pointer transition-colors ${ghostBtn}`}
+          >
+            {dark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+          </button>
+        </div>
+      </header>
+
+      {/* Surface 1 & 2: Operational Dashboard / Projects Directory */}
+      {(surface === "dashboard" || surface === "projects") && (
+        <main className="flex-1 overflow-y-auto p-4 sm:p-8">
+          <div className="mx-auto max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div className="lg:col-span-5 space-y-4">
+              <div className={`rounded-2xl border p-4 space-y-3 ${bgPanel}`}>
+                <div className="flex items-center justify-between">
+                  <h1 className="text-[15px] font-semibold tracking-tight">
+                    Start an Agent Run
+                  </h1>
+                  <span className={`font-mono text-[11px] ${muted}`}>{activeProject.slug}</span>
+                </div>
+                <ModernPromptComposer
+                  hero
+                  dark={dark}
+                  variant="forge"
+                  files={files}
+                  projects={projects}
+                  activeProject={activeProject}
+                  onSelectProject={onSelectProject}
+                  connectors={connectors}
+                  webSearchEnabled={settings.webSearchEnabled}
+                  memoryEnabled={settings.memoryEnabled}
+                  onToggleWebSearch={(v) => onChangeSettings({ webSearchEnabled: v })}
+                  onToggleMemory={(v) => onChangeSettings({ memoryEnabled: v })}
+                  onOpenConnectors={onOpenConnectors}
+                  onOpenShip={onOpenShip}
+                  onOpenCrawler={() => {
+                    openStageTab("crawler");
+                    onChangeSurface("workspace");
+                  }}
+                  onUploadFiles={onUploadFiles}
+                  models={models}
+                  activeModelId={activeModelId}
+                  onSelectModel={onSelectModel}
+                  onOpenModelManager={onOpenModelManager}
+                  runs={runs}
+                  onTriggerQuestionFlow={() => {
+                    onTriggerQuestionFlow();
+                    onChangeSurface("workspace");
+                    setMobilePane("agent");
+                  }}
+                  placeholder="Ask anything, @ to mention, / for actions"
+                  execMode={execMode}
+                  onChangeExecMode={setExecMode}
+                  onSubmit={submitFromComposer}
+                  onOpenPalette={() => setPaletteState({ open: true, scope: "files" })}
+                  ariaLabel="Gyra task launcher"
+                  onNotify={onNotify}
+                />
+              </div>
+
+              <div className={`rounded-2xl border p-4 space-y-2 ${bgPanel}`}>
+                <div className={`text-[11.5px] font-medium ${muted}`}>
+                  Starter Workflows
+                </div>
+                <div className="space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onTriggerQuestionFlow();
+                      onChangeSurface("workspace");
+                      setMobilePane("agent");
+                    }}
+                    className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left transition-colors cursor-pointer ${
+                      dark ? "bg-sky-500/10 hover:bg-sky-500/16 text-sky-200" : "bg-sky-50 hover:bg-sky-100 text-[#1D4ED8]"
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="text-[12.5px] font-semibold truncate">Guide me with Quick Q&amp;A</div>
+                      <div className={`text-[11.5px] truncate ${muted}`}>Answer 2–3 simple choices and let Gyra build it cleanly</div>
+                    </div>
+                    <span className="font-mono text-[11px] shrink-0">Start →</span>
+                  </button>
+                  {DASHBOARD_LAUNCHERS.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        openStageTab(item.targetTab);
+                        onSubmitPrompt(item.prompt, item.mode);
+                        onChangeSurface("workspace");
+                      }}
+                      className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left transition-colors cursor-pointer ${
+                        dark ? "hover:bg-white/[0.05]" : "hover:bg-zinc-100"
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="text-[12.5px] font-medium truncate">{item.title}</div>
+                        <div className={`text-[11.5px] truncate ${muted}`}>{item.subtitle}</div>
+                      </div>
+                      <span className={`font-mono text-[11px] shrink-0 ${muted}`}>Run →</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className={`lg:col-span-7 rounded-2xl border flex flex-col overflow-hidden ${bgPanel}`}>
+              <div className={`flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3 ${border}`}>
+                <div>
+                  <h2 className="text-[14.5px] font-semibold">Isolated Workspaces</h2>
+                  <p className={`text-[12px] ${muted}`}>
+                    Each project stays in its own isolated folder inside this chat.
+                  </p>
+                </div>
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Filter projects..."
+                  className={`rounded-lg border px-2.5 py-1.5 text-xs outline-none ${border} ${
+                    dark ? "bg-[#0B0B0D] text-white" : "bg-zinc-50 text-zinc-900"
+                  }`}
+                />
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className={`border-b text-[11px] font-medium ${border} ${muted}`}>
+                    <tr>
+                      <th className="px-4 py-2.5">Workspace</th>
+                      <th className="px-3 py-2.5">Runtime</th>
+                      <th className="px-3 py-2.5 text-right">Files</th>
+                      <th className="px-3 py-2.5 text-right">Updated</th>
+                      <th className="px-4 py-2.5 text-right">Open</th>
+                    </tr>
+                  </thead>
+                  <tbody className={`divide-y ${dark ? "divide-white/[0.06]" : "divide-zinc-200"}`}>
+                    {projects
+                      .filter((p) => p.name.toLowerCase().includes(searchQuery.toLowerCase()))
+                      .map((p) => (
+                        <tr key={p.id} className={dark ? "hover:bg-white/[0.03]" : "hover:bg-zinc-50"}>
+                          <td className="px-4 py-3">
+                            <div className="font-medium">{p.name}</div>
+                            <div className={`font-mono text-[11px] ${muted}`}>{p.slug}</div>
+                          </td>
+                          <td className={`px-3 py-3 font-mono text-[11px] ${muted}`}>{p.runtime}</td>
+                          <td className="px-3 py-3 text-right font-mono tabular-nums">{p.fileCount}</td>
+                          <td className={`px-3 py-3 text-right font-mono tabular-nums ${muted}`}>{p.updatedAt}</td>
+                          <td className="px-4 py-3 text-right">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onSelectProject(p.id);
+                                onChangeSurface("workspace");
+                              }}
+                              className={`rounded-lg px-2.5 py-1 text-[11.5px] font-medium cursor-pointer ${accentBtn}`}
+                            >
+                              Open
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </main>
+      )}
+
+      {/* Surface 3: Chat-First Obsidian Studio with Left Conversations/Settings Sidebar & Right Extendable Slide-to-Close Workspace Panel */}
+      {surface === "workspace" && (
+        <div
+          ref={workspaceRowRef}
+          style={
+            {
+              "--explorer-w": `${explorerWidth}px`,
+              "--workspace-w": `${workspacePct}%`,
+            } as React.CSSProperties
+          }
+          className="relative flex min-h-0 flex-1 flex-col md:flex-row overflow-hidden"
+        >
+          {/* Left Sidebar: + New Conversation, Projects & Conversation List, Bottom-Left Settings & Environment */}
+          {explorerOpen && (
+            <>
+              {/* Mobile Backdrop */}
+              <button
+                type="button"
+                aria-label="Close conversations sidebar"
+                onClick={() => setExplorerOpen(false)}
+                className="fixed inset-0 z-40 bg-black/55 backdrop-blur-[1px] md:hidden"
+              />
+
+              <aside
+                aria-label="Conversations and settings sidebar"
+                className={`fixed inset-y-0 left-0 z-50 flex w-[272px] max-w-[84vw] flex-col overflow-hidden border-r shadow-2xl md:static md:z-auto md:w-[var(--explorer-w)] md:max-w-none md:border-r-0 md:shadow-none shrink-0 ${
+                  dark ? "bg-[#0B0C0F] border-white/[0.08]" : "bg-[#FAF9F7] border-black/[0.08]"
+                }`}
+              >
+                {/* Top: + New Conversation CTA (matching reference screenshots) */}
+                <div className="shrink-0 p-2.5 pb-2 flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onNewConversation?.(activeProject.id);
+                      returnToChat();
+                      if (window.innerWidth < 768) setExplorerOpen(false);
+                    }}
+                    className={`flex flex-1 items-center gap-2 rounded-lg border px-3 py-2 text-[12.5px] font-medium cursor-pointer transition-colors ${
+                      dark
+                        ? "border-white/[0.1] bg-white/[0.04] text-[#F4F4F6] hover:bg-white/[0.08]"
+                        : "border-black/[0.1] bg-white text-[#0C0E12] hover:bg-black/[0.04]"
+                    }`}
+                  >
+                    <Plus className="h-3.5 w-3.5 shrink-0" />
+                    <span>New Conversation</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setExplorerOpen(false)}
+                    title="Close sidebar"
+                    aria-label="Close sidebar"
+                    className={`md:hidden flex h-8 w-8 shrink-0 items-center justify-center rounded-lg cursor-pointer ${ghostBtn}`}
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                {/* Middle Scrollable Projects & Conversation History List */}
+                <div className="min-h-0 flex-1 overflow-y-auto px-2 py-1 space-y-2">
+                  {/* Projects Header Row */}
+                  <div className="flex items-center justify-between px-1.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setProjectsExpanded((v) => !v)}
+                      className={`inline-flex items-center gap-1 text-[11.5px] font-medium cursor-pointer transition-colors ${muted} hover:text-current`}
+                    >
+                      <span>Projects</span>
+                      {projectsExpanded ? (
+                        <ChevronDown className="h-3 w-3 opacity-75" />
+                      ) : (
+                        <ChevronRight className="h-3 w-3 opacity-75" />
+                      )}
+                    </button>
+                    <div className="flex items-center gap-0.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setConvFilterOpen((v) => !v);
+                          if (convFilterOpen) setConvFilterText("");
+                        }}
+                        title="Filter conversations"
+                        aria-label="Filter conversations"
+                        className={`flex h-6 w-6 items-center justify-center rounded cursor-pointer transition-colors ${
+                          convFilterOpen
+                            ? dark
+                              ? "bg-white/[0.1] text-white"
+                              : "bg-black/[0.08] text-zinc-950"
+                            : ghostBtn
+                        }`}
+                      >
+                        <SlidersHorizontal className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCreatingProject((v) => !v)}
+                        title="Create new isolated project"
+                        aria-label="Create new isolated project"
+                        className={`flex h-6 w-6 items-center justify-center rounded cursor-pointer transition-colors ${ghostBtn}`}
+                      >
+                        <FolderPlus className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {convFilterOpen && (
+                    <div className="px-1">
+                      <input
+                        type="text"
+                        value={convFilterText}
+                        onChange={(e) => setConvFilterText(e.target.value)}
+                        placeholder="Filter conversations…"
+                        autoFocus
+                        className={`w-full rounded-lg border px-2.5 py-1.5 text-[11.5px] outline-none ${
+                          dark
+                            ? "border-white/[0.1] bg-white/[0.04] text-white placeholder:text-zinc-500"
+                            : "border-black/[0.1] bg-white text-zinc-900 placeholder:text-zinc-400"
+                        }`}
+                      />
+                    </div>
+                  )}
+
+                  {creatingProject && (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        if (!newProjectName.trim()) return;
+                        onCreateIsolatedProject(newProjectName.trim(), newProjectTemplate);
+                        setNewProjectName("");
+                        setCreatingProject(false);
+                      }}
+                      className={`mx-1 rounded-xl border p-2.5 space-y-1.5 ${border} ${
+                        dark ? "bg-white/[0.03]" : "bg-white"
+                      }`}
+                    >
+                      <input
+                        type="text"
+                        value={newProjectName}
+                        onChange={(e) => setNewProjectName(e.target.value)}
+                        placeholder="New project name…"
+                        autoFocus
+                        className={`w-full rounded-lg px-2 py-1 text-[11.5px] outline-none ${
+                          dark ? "bg-white/[0.06] text-white" : "bg-black/[0.05] text-zinc-900"
+                        }`}
+                      />
+                      <div className="flex items-center gap-1.5">
+                        <div className="min-w-0 flex-1">
+                          <GyraSelect
+                            dark={dark}
+                            size="xs"
+                            ariaLabel="Project sandbox runtime"
+                            value={newProjectTemplate}
+                            onChange={(next) =>
+                              setNewProjectTemplate(next as IsolatedProjectTemplate)
+                            }
+                            options={[
+                              { value: "web_app", label: "Web App", subtitle: "Node 22 · Next.js" },
+                              { value: "api_service", label: "API Service", subtitle: "Node 22 · Edge" },
+                              { value: "crawler_bot", label: "Crawler Bot", subtitle: "Python 3.12" },
+                            ]}
+                          />
+                        </div>
+                        <button
+                          type="submit"
+                          className="shrink-0 rounded-lg bg-[#2563EB] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#1D4ED8] cursor-pointer"
+                        >
+                          Create
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
+                  {/* Project Groups + Nested Conversation Threads */}
+                  {projectsExpanded && (
+                    <div className="space-y-1.5">
+                      {projects.map((proj) => {
+                        const isActiveProject = proj.id === activeProject.id;
+                        const isExpanded = expandedProjectIds[proj.id] ?? isActiveProject;
+                        const projConvs = conversations.filter((c) => {
+                          if (c.projectId !== proj.id) return false;
+                          if (!convFilterText.trim()) return true;
+                          return c.title.toLowerCase().includes(convFilterText.trim().toLowerCase());
+                        });
+                        const visibleConvs =
+                          showAllConvs || convFilterText.trim()
+                            ? projConvs
+                            : projConvs.slice(0, 6);
+
+                        return (
+                          <div key={proj.id} className="space-y-0.5">
+                            <div className="group flex items-center justify-between gap-1 rounded-lg px-1.5 py-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setExpandedProjectIds((prev) => ({
+                                    ...prev,
+                                    [proj.id]: !isExpanded,
+                                  }));
+                                  if (!isActiveProject) {
+                                    onSelectProject(proj.id);
+                                  }
+                                }}
+                                className={`flex min-w-0 flex-1 items-center gap-2 text-left text-[12px] font-medium cursor-pointer transition-colors ${
+                                  isActiveProject
+                                    ? dark
+                                      ? "text-[#E4E4E7]"
+                                      : "text-[#0C0E12]"
+                                    : `${muted} hover:text-current`
+                                }`}
+                              >
+                                <Folder className="h-3.5 w-3.5 shrink-0 opacity-75" />
+                                <span className="truncate">{proj.name}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onNewConversation?.(proj.id);
+                                  returnToChat();
+                                  if (window.innerWidth < 768) setExplorerOpen(false);
+                                }}
+                                title={`New conversation in ${proj.name}`}
+                                aria-label={`New conversation in ${proj.name}`}
+                                className={`flex h-5 w-5 shrink-0 items-center justify-center rounded opacity-70 hover:opacity-100 cursor-pointer transition-opacity ${ghostBtn}`}
+                              >
+                                <Plus className="h-3 w-3" />
+                              </button>
+                            </div>
+
+                            {isExpanded && (
+                              <div className="space-y-0.5 pl-2">
+                                {visibleConvs.map((conv) => {
+                                  const isSelected = conv.id === activeConversation?.id;
+                                  return (
+                                    <button
+                                      key={conv.id}
+                                      type="button"
+                                      onClick={() => {
+                                        onSelectConversation?.(conv.id);
+                                        if (window.innerWidth < 768) setExplorerOpen(false);
+                                      }}
+                                      className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12.5px] cursor-pointer transition-colors ${
+                                        isSelected
+                                          ? dark
+                                            ? "bg-white/[0.1] text-white font-medium"
+                                            : "bg-black/[0.07] text-[#0C0E12] font-medium"
+                                          : dark
+                                            ? "text-[#A1A6B2] hover:bg-white/[0.04] hover:text-[#F4F4F6]"
+                                            : "text-[#4D5462] hover:bg-black/[0.04] hover:text-[#0C0E12]"
+                                      }`}
+                                    >
+                                      <span className="truncate">{conv.title}</span>
+                                      <span className="shrink-0 flex items-center gap-1.5">
+                                        {conv.unread ? (
+                                          <span
+                                            aria-label="Unread reply"
+                                            className="h-1.5 w-1.5 rounded-full bg-sky-400"
+                                          />
+                                        ) : (
+                                          <span className={`font-mono text-[10.5px] tabular-nums ${muted}`}>
+                                            {conv.updatedLabel}
+                                          </span>
+                                        )}
+                                      </span>
+                                    </button>
+                                  );
+                                })}
+
+                                {projConvs.length > 6 && !convFilterText.trim() && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setShowAllConvs((v) => !v)}
+                                    className={`px-2.5 py-1 text-[11.5px] cursor-pointer transition-colors ${muted} hover:text-current`}
+                                  >
+                                    {showAllConvs ? "See less" : `See more (${projConvs.length - 6})`}
+                                  </button>
+                                )}
+
+                                {projConvs.length === 0 && (
+                                  <div className={`px-2.5 py-1 text-[11px] ${muted}`}>
+                                    No matching conversations
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Bottom-Left Pinned Footer: Settings & Custom Cloud Sandbox Switcher (no native <select>) */}
+                <div className={`shrink-0 border-t p-2 space-y-1.5 ${border}`}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onOpenSettings();
+                      if (window.innerWidth < 768) setExplorerOpen(false);
+                    }}
+                    className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-[12.5px] font-medium cursor-pointer transition-colors ${ghostBtn}`}
+                  >
+                    <Settings className="h-3.5 w-3.5 shrink-0" />
+                    <span>Settings</span>
+                  </button>
+
+                  <GyraSelect
+                    dark={dark}
+                    size="sm"
+                    placement="up"
+                    ariaLabel="Active project sandbox environment"
+                    value={activeProject.id}
+                    leadingDot={
+                      sandboxOverview.sandbox.status === "running" ? "emerald" : "amber"
+                    }
+                    onChange={(nextId) => {
+                      onSelectProject(nextId);
+                      setBrowsingFolderPath(null);
+                      setCodeFolderScope("workspace");
+                    }}
+                    options={projects.map((p) => {
+                      const pStatus =
+                        sandboxStatusOverrides[p.id] ??
+                        (p.status === "active" ? "running" : "warm");
+                      const convCount = conversations.filter((c) => c.projectId === p.id).length;
+                      return {
+                        value: p.id,
+                        label: p.slug,
+                        subtitle: `${p.name} · ${convCount} ${convCount === 1 ? "thread" : "threads"}`,
+                        badge: pStatus === "running" ? "Live" : "Warm",
+                        statusDot: pStatus === "running" ? "emerald" : "amber",
+                        mono: true,
+                      };
+                    })}
+                    footerAction={{
+                      label: "New Sandbox Project",
+                      onClick: () => setCreatingProject(true),
+                    }}
+                  />
+                </div>
+              </aside>
+
+              {/* Extendable Left Sidebar Slide Handle (dragging past left edge auto-closes sidebar cleanly) */}
+              <ResizableSplitDivider
+                orientation="vertical"
+                dark={dark}
+                ariaLabel="Resize conversations sidebar"
+                onDelta={(dx) => {
+                  const res = resolveLeftSidebarSlide(explorerWidth + dx);
+                  if (res.shouldClose) {
+                    setExplorerOpen(false);
+                    setExplorerWidth(
+                      Math.max(220, Math.min(360, lastOpenExplorerWidthRef.current || 258)),
+                    );
+                    onNotify("Sidebar closed — click the sidebar button to reopen");
+                  } else {
+                    if (res.widthPx >= 210 && res.widthPx <= 380) {
+                      lastOpenExplorerWidthRef.current = res.widthPx;
+                    }
+                    setExplorerWidth(res.widthPx);
+                  }
+                }}
+                onReset={() => {
+                  lastOpenExplorerWidthRef.current = 258;
+                  setExplorerWidth(258);
+                }}
+                className="hidden md:block"
+              />
+            </>
+          )}
+
+          {/* Pane 1: Fluid Chat-First Agent Stream (automatically reflows prose & cards to exact remaining space) */}
+          <aside
+            className={`${
+              mobilePane === "agent" ? "flex" : "hidden"
+            } ${
+              workspaceLayout === "stage" ? "md:hidden" : "md:flex md:flex-1"
+            } w-full max-w-[100vw] min-w-0 flex-1 min-h-0 flex-col overflow-hidden overflow-x-hidden ${bgMain}`}
+          >
+            <div ref={chatScrollRef} className="w-full max-w-full min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-3.5 py-5 sm:px-6 sm:py-6">
+              {runs.length === 0 ? (
+                /* Live Action-Triggering Gyra Launch Canvas */
+                <div className="mx-auto flex min-h-full w-full max-w-[680px] flex-col items-center justify-center py-8 sm:py-12">
+                  {/* Live Sandbox Signal Strip (clicks straight into Workspace Hub) */}
+                  <button
+                    type="button"
+                    onClick={toggleRightWorkspace}
+                    className={`mb-5 inline-flex items-center gap-2 rounded-full border px-3 py-1 text-[11.5px] font-medium cursor-pointer transition-colors ${
+                      dark
+                        ? "border-white/[0.1] bg-[#121318] text-zinc-300 hover:border-emerald-400/40 hover:text-white"
+                        : "border-black/[0.1] bg-white text-zinc-700 hover:border-emerald-600/40 hover:text-zinc-950"
+                    }`}
+                  >
+                    <span className="relative flex h-2 w-2 shrink-0">
+                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                      <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+                    </span>
+                    <span className={dark ? "text-emerald-400" : "text-emerald-700"}>
+                      Sandbox Live
+                    </span>
+                    <span className="opacity-35">·</span>
+                    <span className="font-mono text-[11px]">{activeProject.slug}</span>
+                    <span className="opacity-35">·</span>
+                    <span className={`font-mono text-[11px] tabular-nums ${muted}`}>
+                      {Object.keys(files).length} {Object.keys(files).length === 1 ? "file" : "files"}
+                    </span>
+                  </button>
+
+                  {/* Brand Mark & High-Conviction Headline */}
+                  <div className="mb-3 flex items-center justify-center">
+                    <GyraMark size={36} />
+                  </div>
+                  <h1 className="text-center text-[25px] sm:text-[31px] font-semibold tracking-[-0.03em] leading-tight">
+                    What are we shipping today?
+                  </h1>
+                  <p className={`mt-2 max-w-[500px] text-center text-[13.5px] leading-relaxed ${muted}`}>
+                    Describe what you want to build, paste a bug, or open a live URL. Gyra writes real files, runs sandbox commands, and verifies results live.
+                  </p>
+
+                  {/* 4 Live Action Triggers */}
+                  <div className="mt-7 grid w-full grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => onTriggerQuestionFlow()}
+                      className={`group flex items-start gap-3 rounded-xl border p-3.5 text-left cursor-pointer transition-all ${
+                        dark
+                          ? "border-white/[0.09] bg-[#111216] hover:border-sky-400/40 hover:bg-[#151821]"
+                          : "border-black/[0.09] bg-white hover:border-[#2563EB]/40 hover:bg-[#F7F9FC]"
+                      }`}
+                    >
+                      <span
+                        className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${
+                          dark
+                            ? "border-sky-400/25 bg-sky-500/12 text-sky-300"
+                            : "border-sky-200 bg-sky-50 text-[#2563EB]"
+                        }`}
+                      >
+                        <Sparkles className="h-4 w-4" />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2 text-[13px] font-semibold">
+                          <span>Build something new</span>
+                          <ChevronRight className={`h-3.5 w-3.5 shrink-0 transition-transform group-hover:translate-x-0.5 ${muted}`} />
+                        </div>
+                        <p className={`mt-0.5 text-[12px] leading-snug ${muted}`}>
+                          Answer 3 quick choices and watch Gyra scaffold &amp; preview live
+                        </p>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        submitFromComposer(
+                          `Inspect all files inside ${activeProject.slug}, explain how it works, and suggest the cleanest next improvement.`,
+                          "build",
+                        )
+                      }
+                      className={`group flex items-start gap-3 rounded-xl border p-3.5 text-left cursor-pointer transition-all ${
+                        dark
+                          ? "border-white/[0.09] bg-[#111216] hover:border-white/[0.22] hover:bg-[#161820]"
+                          : "border-black/[0.09] bg-white hover:border-black/[0.22] hover:bg-zinc-50"
+                      }`}
+                    >
+                      <span
+                        className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${
+                          dark
+                            ? "border-white/[0.1] bg-white/[0.04] text-zinc-200"
+                            : "border-zinc-200 bg-zinc-50 text-zinc-800"
+                        }`}
+                      >
+                        <Code2 className="h-4 w-4" />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2 text-[13px] font-semibold">
+                          <span>Audit this codebase</span>
+                          <ChevronRight className={`h-3.5 w-3.5 shrink-0 transition-transform group-hover:translate-x-0.5 ${muted}`} />
+                        </div>
+                        <p className={`mt-0.5 text-[12px] leading-snug ${muted}`}>
+                          Read real files in <span className="font-mono text-[11px]">{activeProject.slug}</span> and map out architecture
+                        </p>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => openStageTab("browser")}
+                      className={`group flex items-start gap-3 rounded-xl border p-3.5 text-left cursor-pointer transition-all ${
+                        dark
+                          ? "border-white/[0.09] bg-[#111216] hover:border-emerald-400/35 hover:bg-[#131919]"
+                          : "border-black/[0.09] bg-white hover:border-emerald-600/35 hover:bg-emerald-50/40"
+                      }`}
+                    >
+                      <span
+                        className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${
+                          dark
+                            ? "border-emerald-400/25 bg-emerald-500/10 text-emerald-300"
+                            : "border-emerald-200 bg-emerald-50 text-emerald-700"
+                        }`}
+                      >
+                        <Globe className="h-4 w-4" />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2 text-[13px] font-semibold">
+                          <span>Open Cloud Browser</span>
+                          <ChevronRight className={`h-3.5 w-3.5 shrink-0 transition-transform group-hover:translate-x-0.5 ${muted}`} />
+                        </div>
+                        <p className={`mt-0.5 text-[12px] leading-snug ${muted}`}>
+                          Launch Gyra Cloud Browser, take control, or inspect DOM &amp; console
+                        </p>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => submitFromComposer("!npm test", "build")}
+                      className={`group flex items-start gap-3 rounded-xl border p-3.5 text-left cursor-pointer transition-all ${
+                        dark
+                          ? "border-white/[0.09] bg-[#111216] hover:border-amber-400/35 hover:bg-[#181612]"
+                          : "border-black/[0.09] bg-white hover:border-amber-600/35 hover:bg-amber-50/40"
+                      }`}
+                    >
+                      <span
+                        className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${
+                          dark
+                            ? "border-amber-400/25 bg-amber-500/10 text-amber-300"
+                            : "border-amber-200 bg-amber-50 text-amber-700"
+                        }`}
+                      >
+                        <Terminal className="h-4 w-4" />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2 text-[13px] font-semibold">
+                          <span>Run live sandbox check</span>
+                          <ChevronRight className={`h-3.5 w-3.5 shrink-0 transition-transform group-hover:translate-x-0.5 ${muted}`} />
+                        </div>
+                        <p className={`mt-0.5 text-[12px] leading-snug ${muted}`}>
+                          Execute <span className="font-mono text-[11px]">npm test</span> directly in the container shell
+                        </p>
+                      </div>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div
+                  className={`space-y-7 min-w-0 max-w-full overflow-x-hidden break-words ${
+                    workspaceLayout === "chat" ? "mx-auto w-full max-w-[780px]" : "w-full"
+                  }`}
+                >
+                  {[...runs].reverse().map((run) => (
+                    <div key={run.id} className="space-y-4 w-full max-w-full min-w-0 overflow-x-hidden">
+                      <UserMessageBubble
+                        prompt={run.prompt}
+                        startedAt={run.startedAt}
+                        mode={run.mode}
+                        projectFolder={projectRootFolder}
+                        dark={dark}
+                        variant="forge"
+                        onEditResubmit={submitFromComposer}
+                        onClickFileMention={(fileToken) => {
+                          const match = Object.keys(files).find(
+                            (p) => p === fileToken || p.endsWith(`/${fileToken}`),
+                          );
+                          if (match) {
+                            onSelectFile(match);
+                            openStageTab("code");
+                          } else {
+                            onNotify(`${fileToken} is outside isolated folder ${projectRootFolder}/`);
+                          }
+                        }}
+                      />
+
+                      <GenUiAnalyzingFlow
+                        key={run.id}
+                        run={run}
+                        files={files}
+                        dark={dark}
+                        variant="forge"
+                        appliedDiffIds={appliedDiffIds}
+                        onApplyDiffSuggestion={onApplyDiffSuggestion}
+                        onRevertDiffSuggestion={onRevertDiffSuggestion}
+                        onApplyAllDiffSuggestions={onApplyAllDiffSuggestions}
+                        onRevertAllDiffSuggestions={onRevertAllDiffSuggestions}
+                        onOpenFile={(path) => {
+                          onSelectFile(path);
+                          openStageTab("code");
+                        }}
+                        onOpenDiff={(path) => {
+                          if (path) onSelectFile(path);
+                          openStageTab("changes");
+                        }}
+                        onOpenBrowser={(url) => {
+                          onNavigateBrowser(url);
+                          openStageTab("browser");
+                        }}
+                        onOpenTerminal={(cmd) => {
+                          if (cmd) onRunTerminalCommand(cmd);
+                          openStageTab("terminal");
+                        }}
+                        onOpenDeploy={() => onOpenShip("deploy")}
+                        onOpenConnectors={onOpenConnectors}
+                        onToggleConnector={onToggleConnector}
+                        onOpenCrawler={() => openStageTab("crawler")}
+                        onRunTerminalCommand={onRunTerminalCommand}
+                        onOpenTab={(tab) => {
+                          openStageTab(tab);
+                        }}
+                        onApprovePlan={onApprovePlan}
+                        onStopRun={onStopRun}
+                        checkpoints={checkpoints}
+                        activeCheckpointId={activeCheckpointId}
+                        onRestoreCheckpoint={onRestoreCheckpoint}
+                        defaultClarity={settings.responseClarity ?? "plain"}
+                        showInlinePreviews={settings.streamPreviewCards ?? true}
+                        projectSlug={activeProject.slug}
+                        onRetryPrompt={(prompt, mode) => submitFromComposer(prompt, mode)}
+                        onOpenModelManager={onOpenModelManager}
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Smart Context-Aware Suggestions + Guided Q&A + Fluid Obsidian Prompt Composer */}
+            <div className="shrink-0 w-full max-w-full overflow-x-hidden px-3 pb-3 pt-1 sm:px-5 sm:pb-4 min-w-0">
+              <div
+                className={`space-y-2.5 min-w-0 max-w-full ${
+                  workspaceLayout === "chat" ? "mx-auto w-full max-w-[780px]" : "w-full"
+                }`}
+              >
+                {/* Horizontally Swipeable Quick-Action Dock (mobile-safe comfortable touch targets) */}
+                {!questionFlow && activeRun?.status !== "running" && (
+                  <div
+                    role="group"
+                    aria-label="Smart next-step suggestions"
+                    data-quick-action-dock="true"
+                    className="flex w-full max-w-full items-center gap-2 overflow-x-auto overscroll-x-contain py-1 [-webkit-overflow-scrolling:touch] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                  >
+                    {smartSuggestions.map((sug) => {
+                      const SugIcon =
+                        sug.kind === "qa"
+                          ? Sparkles
+                          : sug.kind === "security"
+                            ? ShieldCheck
+                            : sug.kind === "visual"
+                              ? Paintbrush
+                              : sug.kind === "terminal"
+                                ? Terminal
+                                : sug.kind === "deploy"
+                                  ? Rocket
+                                  : Globe;
+                      return (
+                        <button
+                          key={sug.id}
+                          type="button"
+                          onClick={() => {
+                            if (sug.action === "trigger_qa") {
+                              onTriggerQuestionFlow();
+                            } else {
+                              submitFromComposer(sug.prompt, "build");
+                            }
+                          }}
+                          className={`inline-flex min-h-[36px] sm:min-h-[32px] shrink-0 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-[12px] font-medium cursor-pointer transition-all whitespace-nowrap touch-manipulation active:scale-[0.98] ${
+                            dark
+                              ? "border-white/[0.09] bg-[#111216] text-[#D1D6E0] hover:border-white/[0.18] hover:bg-[#171920] hover:text-white"
+                              : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"
+                          }`}
+                        >
+                          <SugIcon className={`h-3.5 w-3.5 shrink-0 ${dark ? "text-[#8C93A3]" : "text-slate-500"}`} />
+                          <span>{sug.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <ModernPromptComposer
+                  dark={dark}
+                  variant="forge"
+                  files={files}
+                  projects={projects}
+                  activeProject={activeProject}
+                  onSelectProject={onSelectProject}
+                  connectors={connectors}
+                  webSearchEnabled={settings.webSearchEnabled}
+                  memoryEnabled={settings.memoryEnabled}
+                  onToggleWebSearch={(v) => onChangeSettings({ webSearchEnabled: v })}
+                  onToggleMemory={(v) => onChangeSettings({ memoryEnabled: v })}
+                  onOpenConnectors={onOpenConnectors}
+                  onOpenShip={onOpenShip}
+                  onOpenCrawler={() => openStageTab("crawler")}
+                  onUploadFiles={onUploadFiles}
+                  models={models}
+                  activeModelId={activeModelId}
+                  onSelectModel={onSelectModel}
+                  onOpenModelManager={onOpenModelManager}
+                  runs={runs}
+                  questionFlow={questionFlow}
+                  onAnswerQuestion={onAnswerQuestion}
+                  onChangeQuestionPage={onChangeQuestionPage}
+                  onDismissQuestionFlow={onDismissQuestionFlow}
+                  onTriggerQuestionFlow={onTriggerQuestionFlow}
+                  placeholder="Ask anything, @ to mention, / for actions"
+                  execMode={execMode}
+                  onChangeExecMode={setExecMode}
+                  onSubmit={submitFromComposer}
+                  isRunning={activeRun?.status === "running"}
+                  onStop={activeRun ? () => onStopRun(activeRun.id) : undefined}
+                  onOpenPalette={() => setPaletteState({ open: true, scope: "files" })}
+                  ariaLabel="Gyra agent prompt"
+                  onNotify={onNotify}
+                  externalInsert={composerInsert}
+                />
+              </div>
+            </div>
+          </aside>
+
+          {/* Extendable Right Workspace Slide Handle: smoothly resizes workspace, reflows chat text, and auto-closes when slid to right edge */}
+          {workspaceLayout === "split" && (
+            <ResizableSplitDivider
+              orientation="vertical"
+              dark={dark}
+              ariaLabel="Resize workspace panel"
+              onDelta={(dx) => {
+                const total = workspaceRowRef.current?.clientWidth || 1200;
+                const avail = explorerOpen ? Math.max(360, total - explorerWidth) : total;
+                const currentWsPx = (workspacePct / 100) * avail;
+                // Dragging right (dx > 0) shrinks Workspace; dragging left (dx < 0) widens Workspace
+                const res = resolveWorkspaceSlide(currentWsPx - dx, avail);
+                if (res.shouldClose) {
+                  setWorkspaceLayout("chat");
+                  setMobilePane("agent");
+                  const restorePct = Math.max(36, Math.min(68, lastOpenWorkspacePctRef.current || 48));
+                  setWorkspacePct(restorePct);
+                  onNotify("Workspace closed — click Workspace to reopen");
+                } else if (res.fullStage) {
+                  setWorkspaceLayout("stage");
+                  const restorePct = Math.max(36, Math.min(68, lastOpenWorkspacePctRef.current || 48));
+                  setWorkspacePct(restorePct);
+                } else {
+                  if (res.ratioPct >= 30 && res.ratioPct <= 72) {
+                    lastOpenWorkspacePctRef.current = res.ratioPct;
+                  }
+                  setWorkspacePct(res.ratioPct);
+                }
+              }}
+              onReset={() => {
+                lastOpenWorkspacePctRef.current = 48;
+                setWorkspacePct(48);
+              }}
+              className="hidden md:block"
+            />
+          )}
+
+          {/* Pane 2: Right Secondary Workspace Panel (Search, Overview, Preview, Browser, Terminal, Files, Diff, Crawler) */}
+          <section
+            aria-label="Workspace secondary panel"
+            className={`${
+              mobilePane !== "agent" ? "flex flex-1" : "hidden"
+            } ${
+              workspaceLayout === "chat"
+                ? "md:hidden"
+                : workspaceLayout === "split"
+                  ? "md:flex md:flex-none md:w-[var(--workspace-w)]"
+                  : "md:flex md:flex-1"
+            } min-w-0 min-h-0 flex-col overflow-hidden ${bgMain}`}
+          >
+            {/* Mobile Return-to-Chat Header Bar */}
+            <div className={`flex md:hidden h-10 shrink-0 items-center justify-between border-b px-3 ${border} ${bgHeader}`}>
+              <button
+                type="button"
+                onClick={returnToChat}
+                className={`inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[12.5px] font-semibold cursor-pointer ${
+                  dark ? "text-sky-400 hover:bg-white/[0.06]" : "text-[#2563EB] hover:bg-black/[0.05]"
+                }`}
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                <span>Back to Chat</span>
+              </button>
+              <span className={`font-mono text-[11.5px] font-medium capitalize ${muted}`}>
+                {mobilePane === "hub" ? "Workspace Hub" : mobilePane}
+              </span>
+            </div>
+
+            {/* Conversation Multi-Project Sandbox Switcher Strip */}
+            <div
+              className={`flex shrink-0 items-center justify-between gap-2 border-b px-2.5 py-1.5 ${border} ${
+                dark ? "bg-[#0C0D11]" : "bg-[#F4F5F7]"
+              }`}
+            >
+              <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none]">
+                <span className={`shrink-0 font-mono text-[10.5px] uppercase tracking-wider pr-1 ${muted}`}>
+                  Projects ({(conversationProjects ?? [activeProject]).length}):
+                </span>
+                {(conversationProjects ?? [activeProject]).map((cp) => {
+                  const isCurrent = cp.id === activeProject.id;
+                  return (
+                    <button
+                      key={cp.id}
+                      type="button"
+                      onClick={() => onSelectProject(cp.id)}
+                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-0.5 font-mono text-[11px] cursor-pointer transition-colors ${
+                        isCurrent
+                          ? dark
+                            ? "border-sky-400/40 bg-sky-500/15 text-white font-semibold"
+                            : "border-[#2563EB]/40 bg-white text-[#1D4ED8] font-semibold shadow-2xs"
+                          : dark
+                            ? "border-white/[0.07] bg-white/[0.03] text-[#9DA3B0] hover:text-white"
+                            : "border-black/[0.08] bg-white/70 text-zinc-600 hover:text-zinc-950"
+                      }`}
+                    >
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          cp.status === "active" ? "bg-emerald-400" : "bg-zinc-500"
+                        }`}
+                      />
+                      <span>{cp.slug}</span>
+                      {cp.port && cp.status === "active" && (
+                        <span className={`text-[10px] ${muted}`}>:{cp.port}</span>
+                      )}
+                    </button>
+                  );
+                })}
+
+                {onAddProjectToConversation && !addingConvProject && (
+                  <button
+                    type="button"
+                    onClick={() => setAddingConvProject(true)}
+                    title="Add another isolated project inside this conversation"
+                    className={`inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium cursor-pointer ${ghostBtn}`}
+                  >
+                    <Plus className="h-3 w-3" />
+                    <span>Add Project</span>
+                  </button>
+                )}
+
+                {onAddProjectToConversation && addingConvProject && (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (newConvProjName.trim()) {
+                        onAddProjectToConversation(newConvProjName.trim(), "web_app");
+                        setNewConvProjName("");
+                        setAddingConvProject(false);
+                      }
+                    }}
+                    className="inline-flex shrink-0 items-center gap-1"
+                  >
+                    <input
+                      type="text"
+                      value={newConvProjName}
+                      onChange={(e) => setNewConvProjName(e.target.value)}
+                      placeholder="project-slug…"
+                      autoFocus
+                      className={`w-28 rounded border px-1.5 py-0.5 font-mono text-[11px] outline-none ${border} ${
+                        dark ? "bg-[#090A0D] text-white" : "bg-white text-zinc-900"
+                      }`}
+                    />
+                    <button
+                      type="submit"
+                      className="rounded bg-[#2563EB] px-2 py-0.5 text-[10.5px] font-semibold text-white cursor-pointer"
+                    >
+                      Add
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAddingConvProject(false)}
+                      className={`px-1 text-[10.5px] cursor-pointer ${muted}`}
+                    >
+                      ✕
+                    </button>
+                  </form>
+                )}
+              </div>
+            </div>
+
+            {/* Desktop Workspace Tab Strip (with Back-to-Chat when full screen) */}
+            <div className={`hidden md:flex h-10 shrink-0 items-center justify-between gap-2 border-b px-2.5 ${border}`}>
+              <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]">
+                {workspaceLayout === "stage" && (
+                  <button
+                    type="button"
+                    onClick={returnToChat}
+                    className={`mr-1 inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-1 text-[12px] font-semibold cursor-pointer transition-colors whitespace-nowrap ${
+                      dark
+                        ? "border-white/[0.12] bg-white/[0.05] text-white hover:bg-white/[0.1]"
+                        : "border-black/[0.12] bg-white text-[#0C0E12] hover:bg-black/[0.05]"
+                    }`}
+                  >
+                    <ArrowLeft className="h-3.5 w-3.5" />
+                    <span>Back to Chat</span>
+                  </button>
+                )}
+
+                {stageTabs.map(({ id, label, Icon, badge }) => {
+                  const active = currentStageId === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => {
+                        if (id === "hub") {
+                          openWorkspaceHub();
+                        } else {
+                          openStageTab(id);
+                        }
+                      }}
+                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-[12px] cursor-pointer transition-colors whitespace-nowrap ${
+                        active
+                          ? dark
+                            ? "bg-white/[0.09] text-white font-medium"
+                            : "bg-black/[0.07] text-zinc-950 font-medium"
+                          : ghostBtn
+                      }`}
+                    >
+                      {id === "code" && browsingFolderPath === null ? (
+                        <FileTypeIcon path={activeFilePath} size={13} dark={dark} />
+                      ) : (
+                        <Icon className="h-3.5 w-3.5" strokeWidth={1.7} />
+                      )}
+                      <span>{label}</span>
+                      {badge ? (
+                        <span className={`font-mono text-[10.5px] ${dark ? "text-amber-300" : "text-amber-700"}`}>
+                          {badge}
+                        </span>
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex shrink-0 items-center gap-1 pl-1">
+                {workspaceLayout === "stage" && (
+                  <button
+                    type="button"
+                    onClick={() => setWorkspaceLayout("split")}
+                    title="Show chat side-by-side"
+                    aria-label="Show chat side-by-side"
+                    className={`inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[11.5px] cursor-pointer transition-colors whitespace-nowrap ${ghostBtn}`}
+                  >
+                    <MessageSquare className="h-3.5 w-3.5" strokeWidth={1.7} />
+                    <span>Pin Chat</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (showHub) {
+                      setShowHub(false);
+                      onChangeTab("code");
+                    }
+                    setStageSplitOpen((prev) => {
+                      const next = !prev;
+                      if (next) {
+                        setWorkspacePct((curr) => Math.max(curr, 66));
+                      }
+                      return next;
+                    });
+                  }}
+                  title={stageSplitOpen ? "Close split stage" : "Split view (Code + Live Preview)"}
+                  aria-label={stageSplitOpen ? "Close split stage" : "Toggle split workspace view"}
+                  aria-pressed={stageSplitOpen}
+                  className={`inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[11.5px] cursor-pointer transition-colors whitespace-nowrap ${
+                    stageSplitOpen
+                      ? dark
+                        ? "bg-white/[0.09] text-white font-medium"
+                        : "bg-black/[0.07] text-zinc-950 font-medium"
+                      : ghostBtn
+                  }`}
+                >
+                  <Columns2 className="h-3.5 w-3.5" strokeWidth={1.7} />
+                  <span>Split</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Active Right Stage (supports extendable Side-by-Side Split on Desktop) */}
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+              {/* Desktop */}
+              <div ref={splitStageRef} className="hidden md:flex flex-1 min-h-0 overflow-hidden">
+                <div
+                  style={
+                    stageSplitOpen && !showHub
+                      ? { width: stageSplitPct === 100 ? "calc(100% - 10px)" : `${stageSplitPct}%` }
+                      : undefined
+                  }
+                  className={`min-w-0 h-full overflow-hidden ${stageSplitOpen && !showHub ? "shrink-0" : "flex-1"}`}
+                >
+                  {showHub ? (
+                    <ObsidianWorkspaceHub
+                      dark={dark}
+                      files={files}
+                      projects={projects}
+                      activeProject={activeProject}
+                      projectRootFolder={projectRootFolder}
+                      runs={runs}
+                      terminalEntries={terminalEntries}
+                      terminalMcpConnected={true}
+                      onSelectFile={handleOpenFile}
+                      onOpenFolder={handleOpenFolder}
+                      onSelectProject={onSelectProject}
+                      onCreateIsolatedProject={onCreateIsolatedProject}
+                      onOpenTab={openStageTab}
+                      onOpenTerminal={() => openStageTab("terminal")}
+                      onOpenConnectors={() => onOpenConnectors("browse")}
+                      onOpenPalette={(scope = "files") => setPaletteState({ open: true, scope })}
+                      onOpenShip={() => onOpenShip("git")}
+                      onNotify={onNotify}
+                      sandboxOverview={sandboxOverview}
+                      onRestartSandbox={handleRestartSandbox}
+                      onOpenConversationFolder={handleOpenConversationFolder}
+                    />
+                  ) : activeTab === "preview" && !stageSplitOpen ? (
+                    <InteractivePreviewApp
+                      dark={dark}
+                      accentClass="bg-[#2563EB]"
+                      onNotify={onNotify}
+                      projectName={activeProject.name}
+                      projectSlug={activeProject.slug}
+                      projectRootFolder={projectRootFolder}
+                      files={files}
+                      onOpenFile={handleOpenFile}
+                      onRunCommand={(cmd) => {
+                        onRunTerminalCommand(cmd);
+                        openStageTab("terminal");
+                      }}
+                    />
+                  ) : activeTab === "terminal" ? (
+                    <TerminalStageView
+                      dark={dark}
+                      entries={terminalEntries}
+                      onRunCommand={onRunTerminalCommand}
+                      onClear={onClearTerminal}
+                      onJumpToFile={handleOpenFile}
+                      projectSlug={activeProject.slug}
+                    />
+                  ) : activeTab === "crawler" ? (
+                    <WebCrawlerStageView
+                      dark={dark}
+                      onSaveCrawledFile={onSaveCrawledFile}
+                      onSendContextToAgent={(prompt) => {
+                        onSubmitPrompt(prompt, "build");
+                        returnToChat();
+                      }}
+                      onNotify={onNotify}
+                    />
+                  ) : activeTab === "eval" ? (
+                    <EvalLabStageView
+                      dark={dark}
+                      activeProject={activeProject}
+                      projects={projects}
+                      conversationId={activeConversationId}
+                      isAgentRunning={activeRun?.status === "running"}
+                      onSelectProject={onSelectProject}
+                      onOpenTab={openStageTab}
+                      onLaunchAssignment={(prompt, mode) => {
+                        onSubmitPrompt(prompt, mode);
+                      }}
+                    />
+                  ) : activeTab === "browser" ? (
+                    <BrowserStageView
+                      dark={dark}
+                      activeUrl={browserUrl}
+                      projectSlug={activeProject.slug}
+                      onNavigate={onNavigateBrowser}
+                      onSendErrorToAgent={(msg) => {
+                        onSubmitPrompt(msg, "build");
+                        returnToChat();
+                      }}
+                      onNotify={onNotify}
+                    />
+                  ) : (
+                    <EditableCodeStage
+                      dark={dark}
+                      files={files}
+                      directories={directories}
+                      gitStatus={gitStatus}
+                      openTabs={openTabs}
+                      onCloseTab={onCloseTab}
+                      activeFilePath={activeFilePath}
+                      focusedFolderPath={focusedFolderPath}
+                      browsingFolderPath={browsingFolderPath}
+                      onBrowseFolder={setBrowsingFolderPath}
+                      onFocusFolder={setFocusedFolderPath}
+                      onSelectFile={handleOpenFile}
+                      onUpdateFile={onUpdateFile}
+                      onCreateFile={onCreateFile}
+                      onCreateFolder={onCreateFolder}
+                      onRenamePath={onRenamePath}
+                      onDeletePath={onDeletePath}
+                      onRevertFile={onRevertFile}
+                      onNotify={onNotify}
+                      showSidebarTree={true}
+                      defaultDiffView={activeTab === "changes"}
+                      projects={projects}
+                      activeProject={activeProject}
+                      projectRootFolder={projectRootFolder}
+                      onSelectProject={onSelectProject}
+                      onCreateIsolatedProject={onCreateIsolatedProject}
+                      conversationFolder={sandboxOverview.conversationFolder}
+                      folderScope={codeFolderScope}
+                      onChangeFolderScope={setCodeFolderScope}
+                      onRunAgentPrompt={(promptText) => {
+                        onSubmitPrompt(promptText, "build");
+                      }}
+                      onInsertToComposer={(snippet) => {
+                        setComposerInsert({ text: snippet, nonce: Date.now() });
+                      }}
+                      onRefreshWorkspace={onRefreshWorkspace}
+                    />
+                  )}
+                </div>
+
+                {stageSplitOpen && !showHub && (
+                  <>
+                    <ResizableSplitDivider
+                      orientation="vertical"
+                      dark={dark}
+                      ariaLabel="Resize split code and preview panes"
+                      collapsedEdge={stageSplitPct === 0 ? "start" : stageSplitPct === 100 ? "end" : null}
+                      onDelta={(dx) => {
+                        const total = splitStageRef.current?.clientWidth || 800;
+                        setStageSplitPct((prev) => {
+                          const nextPx = (prev / 100) * total + dx;
+                          const snappedPx = clampEdgeSplit(nextPx, total, 28);
+                          return Math.round((snappedPx / total) * 1000) / 10;
+                        });
+                      }}
+                      onReset={() => setStageSplitPct(55)}
+                    />
+                    <div className="min-w-0 flex-1 h-full overflow-hidden">
+                      <InteractivePreviewApp
+                        dark={dark}
+                        accentClass="bg-[#2563EB]"
+                        onNotify={onNotify}
+                        projectName={activeProject.name}
+                        projectSlug={activeProject.slug}
+                        projectRootFolder={projectRootFolder}
+                        files={files}
+                        onOpenFile={handleOpenFile}
+                        onRunCommand={(cmd) => {
+                          onRunTerminalCommand(cmd);
+                          openStageTab("terminal");
+                        }}
+                      />
+                    </div>
+                  </>
+                )}
+              </div>
+
+              {/* Mobile */}
+              <div className="flex flex-1 flex-col md:hidden min-h-0 overflow-hidden">
+                <div className={`flex items-center justify-between gap-1 overflow-x-auto border-b px-2 py-1.5 shrink-0 ${bgHeader}`}>
+                  <div className="flex items-center gap-1">
+                    {(
+                      [
+                        ["hub", "Overview"],
+                        ["code", "Files"],
+                        ["changes", `Review${changedFiles.length ? ` (${changedFiles.length})` : ""}`],
+                        ["crawler", "Crawler"],
+                        ["eval", "Eval Lab"],
+                      ] as const
+                    ).map(([paneId, lbl]) => (
+                      <button
+                        key={paneId}
+                        type="button"
+                        onClick={() => setMobilePane(paneId)}
+                        className={`rounded-md px-2 py-1 text-[11px] font-medium whitespace-nowrap cursor-pointer ${
+                          mobilePane === paneId
+                            ? dark
+                              ? "bg-white/12 text-white"
+                              : "bg-black/10 text-zinc-950"
+                            : muted
+                        }`}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onOpenShip("git")}
+                    className="rounded-md bg-[#2563EB] px-2 py-1 text-[11px] font-semibold text-white whitespace-nowrap cursor-pointer"
+                  >
+                    Push / PR
+                  </button>
+                </div>
+
+                {mobilePane === "hub" ? (
+                  <ObsidianWorkspaceHub
+                    dark={dark}
+                    files={files}
+                    projects={projects}
+                    activeProject={activeProject}
+                    projectRootFolder={projectRootFolder}
+                    runs={runs}
+                    terminalEntries={terminalEntries}
+                    terminalMcpConnected={true}
+                    onSelectFile={handleOpenFile}
+                    onOpenFolder={handleOpenFolder}
+                    onSelectProject={onSelectProject}
+                    onCreateIsolatedProject={onCreateIsolatedProject}
+                    onOpenTab={openStageTab}
+                    onOpenTerminal={() => setMobilePane("terminal")}
+                    onOpenConnectors={() => onOpenConnectors("browse")}
+                    onOpenPalette={(scope = "files") => setPaletteState({ open: true, scope })}
+                    onOpenShip={() => onOpenShip("git")}
+                    onNotify={onNotify}
+                    sandboxOverview={sandboxOverview}
+                    onRestartSandbox={handleRestartSandbox}
+                    onOpenConversationFolder={handleOpenConversationFolder}
+                  />
+                ) : mobilePane === "preview" ? (
+                  <InteractivePreviewApp
+                    dark={dark}
+                    accentClass="bg-[#2563EB]"
+                    onNotify={onNotify}
+                    projectName={activeProject.name}
+                    projectSlug={activeProject.slug}
+                    projectRootFolder={projectRootFolder}
+                    files={files}
+                    onOpenFile={handleOpenFile}
+                    onRunCommand={(cmd) => {
+                      onRunTerminalCommand(cmd);
+                      setMobilePane("terminal");
+                    }}
+                  />
+                ) : mobilePane === "crawler" ? (
+                  <WebCrawlerStageView
+                    dark={dark}
+                    onSaveCrawledFile={(path, content) => {
+                      onSaveCrawledFile(path, content);
+                      setMobilePane("code");
+                    }}
+                    onSendContextToAgent={(prompt) => {
+                      onSubmitPrompt(prompt, "build");
+                      setMobilePane("agent");
+                    }}
+                    onNotify={onNotify}
+                  />
+                ) : mobilePane === "browser" ? (
+                  <BrowserStageView
+                    dark={dark}
+                    activeUrl={browserUrl}
+                    projectSlug={activeProject.slug}
+                    onNavigate={onNavigateBrowser}
+                    onSendErrorToAgent={(msg) => {
+                      onSubmitPrompt(msg, "build");
+                      setMobilePane("agent");
+                    }}
+                    onNotify={onNotify}
+                  />
+                ) : mobilePane === "eval" ? (
+                  <EvalLabStageView
+                    dark={dark}
+                    activeProject={activeProject}
+                    projects={projects}
+                    conversationId={activeConversationId}
+                    isAgentRunning={activeRun?.status === "running"}
+                    onSelectProject={onSelectProject}
+                    onOpenTab={openStageTab}
+                    onLaunchAssignment={(prompt, mode) => {
+                      onSubmitPrompt(prompt, mode);
+                      setMobilePane("agent");
+                    }}
+                  />
+                ) : mobilePane === "terminal" ? (
+                  <TerminalStageView
+                    dark={dark}
+                    entries={terminalEntries}
+                    onRunCommand={onRunTerminalCommand}
+                    onClear={onClearTerminal}
+                    onJumpToFile={handleOpenFile}
+                    projectSlug={activeProject.slug}
+                  />
+                ) : (
+                  <EditableCodeStage
+                    dark={dark}
+                    files={files}
+                    directories={directories}
+                    gitStatus={gitStatus}
+                    openTabs={openTabs}
+                    onCloseTab={onCloseTab}
+                    activeFilePath={activeFilePath}
+                    focusedFolderPath={focusedFolderPath}
+                    browsingFolderPath={browsingFolderPath}
+                    onBrowseFolder={setBrowsingFolderPath}
+                    onFocusFolder={setFocusedFolderPath}
+                    onSelectFile={handleOpenFile}
+                    onUpdateFile={onUpdateFile}
+                    onCreateFile={onCreateFile}
+                    onCreateFolder={onCreateFolder}
+                    onRenamePath={onRenamePath}
+                    onDeletePath={onDeletePath}
+                    onRevertFile={onRevertFile}
+                    onNotify={onNotify}
+                    defaultDiffView={mobilePane === "changes"}
+                    projects={projects}
+                    activeProject={activeProject}
+                    projectRootFolder={projectRootFolder}
+                    onSelectProject={onSelectProject}
+                    onCreateIsolatedProject={onCreateIsolatedProject}
+                    conversationFolder={sandboxOverview.conversationFolder}
+                    folderScope={codeFolderScope}
+                    onChangeFolderScope={setCodeFolderScope}
+                    onRunAgentPrompt={(promptText) => {
+                      onSubmitPrompt(promptText, "build");
+                      returnToChat();
+                    }}
+                    onInsertToComposer={(snippet) => {
+                      setComposerInsert({ text: snippet, nonce: Date.now() });
+                      returnToChat();
+                    }}
+                    onRefreshWorkspace={onRefreshWorkspace}
+                  />
+                )}
+              </div>
+            </div>
+          </section>
+
+          {/* Mobile 5-Tab Bottom Bar — always anchored at bottom of viewport */}
+          <nav
+            aria-label="Mobile Obsidian Studio tabs"
+            className={`grid grid-cols-5 border-t md:hidden shrink-0 pb-[env(safe-area-inset-bottom)] ${bgHeader}`}
+          >
+            {(
+              [
+                { id: "agent", label: "Chat", Icon: Bot },
+                { id: "preview", label: "Preview", Icon: Eye },
+                { id: "browser", label: "Browser", Icon: Globe },
+                { id: "terminal", label: "Terminal", Icon: Terminal },
+                { id: "code", label: "Files", Icon: Code2 },
+              ] as Array<{
+                id: "agent" | "preview" | "browser" | "terminal" | "code";
+                label: string;
+                Icon: typeof Bot;
+              }>
+            ).map(({ id, label, Icon }) => {
+              const isActive =
+                mobilePane === id ||
+                (id === "code" &&
+                  (mobilePane === "hub" || mobilePane === "changes" || mobilePane === "crawler" || mobilePane === "eval"));
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setMobilePane(id)}
+                  className={`relative flex min-h-[52px] flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium cursor-pointer transition-colors ${
+                    isActive
+                      ? dark
+                        ? "text-white"
+                        : "text-zinc-950"
+                      : muted
+                  }`}
+                >
+                  {isActive && (
+                    <span
+                      aria-hidden="true"
+                      className={`absolute top-0 left-1/2 h-[2px] w-7 -translate-x-1/2 rounded-full ${
+                        dark ? "bg-sky-400" : "bg-[#2563EB]"
+                      }`}
+                    />
+                  )}
+                  <Icon className="h-4 w-4" strokeWidth={isActive ? 2 : 1.7} />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+      )}
+
+      {/* Scoped Floating File & Command Palette (⌘K) */}
+      <ObsidianCommandPalette
+        open={paletteState.open}
+        scope={paletteState.scope}
+        onChangeScope={(scope) => setPaletteState((prev) => ({ ...prev, scope }))}
+        dark={dark}
+        files={files}
+        projects={projects}
+        activeProject={activeProject}
+        projectRootFolder={projectRootFolder}
+        runs={runs}
+        terminalMcpConnected={terminalMcpConnected || true}
+        onClose={() => setPaletteState((prev) => ({ ...prev, open: false }))}
+        onSelectFile={handleOpenFile}
+        onOpenFolder={handleOpenFolder}
+        onSelectProject={onSelectProject}
+        onOpenTab={openStageTab}
+        onOpenTerminal={() => {
+          openStageTab("terminal");
+        }}
+        onRunTerminalCommand={onRunTerminalCommand}
+        onOpenShip={() => onOpenShip("git")}
+        onOpenConnectors={() => onOpenConnectors("browse")}
+        onOpenModelManager={onOpenModelManager}
+        onOpenSharePreview={onOpenSharePreview}
+        onOpenSettings={onOpenSettings}
+      />
+    </div>
+  );
+}

@@ -1,5 +1,9 @@
-import { GyraCodingWorkspace } from "@/src/components/workspace/GyraCodingWorkspace";
+"use client";
+
+import { useRouter } from "next/navigation";
+import { DesignLabShell } from "../design-lab/components/DesignLabShell";
 
 export default function CodingLivePage() {
-  return <GyraCodingWorkspace mode="live" />;
+  const router = useRouter();
+  return <DesignLabShell onViewCurrentSite={() => router.push("/")} />;
 }

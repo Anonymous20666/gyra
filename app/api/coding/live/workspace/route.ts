@@ -1,26 +1,83 @@
 import { NextRequest, NextResponse } from "next/server";
+import { guardCodingRoute } from "@/app/lib/coding/authGuard";
+import { listRunningWorkspacePreviews } from "@/app/lib/coding/processManager";
 import {
+  assertConversationProjectAccess,
   createVpsProjectOnDisk,
+  createWorkspaceDirectoryOnDisk,
   deleteWorkspaceFileOnDisk,
   detectLiveLlmStatus,
+  editWorkspaceFileOnDisk,
+  findProjectOwnerConversation,
+  getConversationWorkspace,
+  getWorkspaceGitStatusOnDisk,
+  listConversationProjectsOnDisk,
   listVpsProjectsOnDisk,
+  listWorkspaceDirectoriesOnDisk,
   readWorkspaceFilesOnDisk,
+  registerProjectInConversation,
   renameWorkspaceFileOnDisk,
   runVpsShellCommand,
   sanitizeProjectSlug,
   writeWorkspaceFileOnDisk,
 } from "@/app/lib/coding/vpsFs";
+import { searchWorkspaceCode } from "@/app/lib/coding/workspaceIntel";
+import type { VpsProjectSummary } from "@/src/lib/demoTypes";
 
 export const dynamic = "force-dynamic";
 
+function enrichProjectsWithLiveRuntime(projects: VpsProjectSummary[]): VpsProjectSummary[] {
+  const runningMap = new Map(
+    listRunningWorkspacePreviews().map((p) => [p.slug, p]),
+  );
+  return projects.map((proj) => {
+    const live = runningMap.get(proj.slug);
+    if (live && live.running) {
+      return {
+        ...proj,
+        port: live.port ?? proj.port,
+        status: "running",
+      };
+    }
+    return {
+      ...proj,
+      status: "idle",
+    };
+  });
+}
+
 export async function GET(req: NextRequest) {
+  const guard = await guardCodingRoute(req, { bucket: "workspace-read", limitPerMin: 180 });
+  if (!guard.ok) return guard.response;
+
   try {
-    const projects = listVpsProjectsOnDisk();
+    const convId = req.nextUrl.searchParams.get("conversationId");
+    const scopeOnly = req.nextUrl.searchParams.get("scope") === "conversation";
     const requested = req.nextUrl.searchParams.get("project");
+    const allowCross = req.nextUrl.searchParams.get("allowCrossProject") === "1";
+
+    const allProjects = enrichProjectsWithLiveRuntime(listVpsProjectsOnDisk());
     const activeSlug = requested
       ? sanitizeProjectSlug(requested)
-      : projects[0]?.slug || "gyra-starter";
+      : allProjects[0]?.slug || "gyra-starter";
+
+    if (convId) {
+      assertConversationProjectAccess(convId, activeSlug, {
+        allowCrossProject: allowCross,
+        autoAttachIfUnowned: true,
+      });
+    }
+
+    const projects = scopeOnly && convId
+      ? enrichProjectsWithLiveRuntime(listConversationProjectsOnDisk(convId, activeSlug))
+      : allProjects;
+
     const files = readWorkspaceFilesOnDisk(activeSlug);
+    const directories = listWorkspaceDirectoriesOnDisk(activeSlug);
+    const gitStatus = getWorkspaceGitStatusOnDisk(activeSlug);
+    const conversationWorkspace = convId ? getConversationWorkspace(convId, activeSlug) : null;
+    const ownerConversationWorkspace = findProjectOwnerConversation(activeSlug);
+    const runningPreviews = listRunningWorkspacePreviews();
     const llm = detectLiveLlmStatus();
 
     return NextResponse.json({
@@ -28,39 +85,111 @@ export async function GET(req: NextRequest) {
       activeProjectSlug: activeSlug,
       projects,
       files,
+      directories,
+      gitStatus,
+      conversationWorkspace,
+      ownerConversationWorkspace,
+      runningPreviews,
       llm,
     });
   } catch (err) {
-    return NextResponse.json(
-      { ok: false, error: err instanceof Error ? err.message : "Failed to load VPS workspace" },
-      { status: 500 },
-    );
+    const msg = err instanceof Error ? err.message : "Failed to load VPS workspace";
+    const isForbidden = msg.includes("Workspace isolation boundary");
+    return NextResponse.json({ ok: false, error: msg }, { status: isForbidden ? 403 : 500 });
   }
 }
 
 export async function POST(req: NextRequest) {
+  const guard = await guardCodingRoute(req, {
+    bucket: "workspace-mutate",
+    limitPerMin: 150,
+    requireMutation: true,
+  });
+  if (!guard.ok) return guard.response;
+
   try {
     const body = (await req.json()) as {
       action?: string;
       project?: string;
+      conversationId?: string;
+      allowCrossProject?: boolean;
       name?: string;
+      template?: "web_app" | "api_service" | "crawler_bot";
       path?: string;
       newPath?: string;
       content?: string;
+      edits?: Array<{ find: string; replace: string }>;
       command?: string;
+      query?: string;
     };
 
     const slug = sanitizeProjectSlug(body.project || "gyra-starter");
 
+    if (body.action !== "create_project" && body.conversationId) {
+      assertConversationProjectAccess(body.conversationId, slug, {
+        allowCrossProject: body.allowCrossProject,
+      });
+    }
+
     switch (body.action) {
       case "create_project": {
-        const created = createVpsProjectOnDisk(body.name || `app-${Date.now().toString().slice(-4)}`);
+        const created = createVpsProjectOnDisk(
+          body.name || `app-${Date.now().toString().slice(-4)}`,
+          body.template,
+        );
+        const conversationWorkspace = body.conversationId
+          ? registerProjectInConversation(body.conversationId, created.slug, { setActive: true })
+          : null;
         const files = readWorkspaceFilesOnDisk(created.slug);
+        const directories = listWorkspaceDirectoriesOnDisk(created.slug);
         return NextResponse.json({
           ok: true,
           project: created,
-          projects: listVpsProjectsOnDisk(),
+          projects: enrichProjectsWithLiveRuntime(listVpsProjectsOnDisk()),
+          conversationWorkspace,
           files,
+          directories,
+        });
+      }
+
+      case "authorize_cross_project": {
+        if (!body.conversationId) {
+          return NextResponse.json({ ok: false, error: "conversationId is required" }, { status: 400 });
+        }
+        const conversationWorkspace = registerProjectInConversation(body.conversationId, slug, {
+          setActive: false,
+          allowCrossWorkspaceAccess: Boolean(body.allowCrossProject),
+        });
+        return NextResponse.json({
+          ok: true,
+          conversationWorkspace,
+        });
+      }
+
+      case "create_directory": {
+        if (!body.path) {
+          return NextResponse.json({ ok: false, error: "path is required" }, { status: 400 });
+        }
+        const dirPath = createWorkspaceDirectoryOnDisk(slug, body.path);
+        return NextResponse.json({
+          ok: true,
+          path: dirPath,
+          files: readWorkspaceFilesOnDisk(slug),
+          directories: listWorkspaceDirectoriesOnDisk(slug),
+        });
+      }
+
+      case "edit_file": {
+        if (!body.path || !Array.isArray(body.edits)) {
+          return NextResponse.json({ ok: false, error: "path and edits[] are required" }, { status: 400 });
+        }
+        const info = editWorkspaceFileOnDisk(slug, body.path, body.edits);
+        return NextResponse.json({
+          ok: true,
+          ...info,
+          files: readWorkspaceFilesOnDisk(slug),
+          directories: listWorkspaceDirectoriesOnDisk(slug),
+          gitStatus: getWorkspaceGitStatusOnDisk(slug),
         });
       }
 
@@ -73,6 +202,8 @@ export async function POST(req: NextRequest) {
           ok: true,
           ...info,
           files: readWorkspaceFilesOnDisk(slug),
+          directories: listWorkspaceDirectoriesOnDisk(slug),
+          gitStatus: getWorkspaceGitStatusOnDisk(slug),
         });
       }
 
@@ -84,10 +215,13 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({
           ok: true,
           files: readWorkspaceFilesOnDisk(slug),
+          directories: listWorkspaceDirectoriesOnDisk(slug),
+          gitStatus: getWorkspaceGitStatusOnDisk(slug),
         });
       }
 
-      case "rename_file": {
+      case "rename_file":
+      case "move_file": {
         if (!body.path || !body.newPath) {
           return NextResponse.json({ ok: false, error: "path and newPath are required" }, { status: 400 });
         }
@@ -96,6 +230,19 @@ export async function POST(req: NextRequest) {
           ok: true,
           path: nextPath,
           files: readWorkspaceFilesOnDisk(slug),
+          directories: listWorkspaceDirectoriesOnDisk(slug),
+          gitStatus: getWorkspaceGitStatusOnDisk(slug),
+        });
+      }
+
+      case "search_workspace": {
+        if (!body.query?.trim()) {
+          return NextResponse.json({ ok: true, query: "", totalMatches: 0, matches: [] });
+        }
+        const result = await searchWorkspaceCode(slug, body.query.trim());
+        return NextResponse.json({
+          ok: true,
+          ...result,
         });
       }
 
@@ -108,6 +255,8 @@ export async function POST(req: NextRequest) {
           ok: true,
           ...result,
           files: readWorkspaceFilesOnDisk(slug),
+          directories: listWorkspaceDirectoriesOnDisk(slug),
+          gitStatus: getWorkspaceGitStatusOnDisk(slug),
         });
       }
 
@@ -118,9 +267,8 @@ export async function POST(req: NextRequest) {
         );
     }
   } catch (err) {
-    return NextResponse.json(
-      { ok: false, error: err instanceof Error ? err.message : "VPS action failed" },
-      { status: 500 },
-    );
+    const msg = err instanceof Error ? err.message : "VPS action failed";
+    const isForbidden = msg.includes("Workspace isolation boundary");
+    return NextResponse.json({ ok: false, error: msg }, { status: isForbidden ? 403 : 500 });
   }
 }

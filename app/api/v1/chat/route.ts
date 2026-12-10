@@ -371,7 +371,13 @@ export async function POST(req: Request) {
 
       if (isStreaming && deepseekRes.body) {
         return new Response(deepseekRes.body, {
-          headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" },
+          headers: {
+            "Content-Type": "text/event-stream; charset=utf-8",
+            "Content-Encoding": "identity",
+            "Cache-Control": "no-cache, no-transform",
+            Connection: "keep-alive",
+            "X-Accel-Buffering": "no",
+          },
         });
       }
 
@@ -400,7 +406,13 @@ export async function POST(req: Request) {
 
         if (isStreaming && groqRes.body) {
           return new Response(groqRes.body, {
-            headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" },
+            headers: {
+              "Content-Type": "text/event-stream; charset=utf-8",
+              "Content-Encoding": "identity",
+              "Cache-Control": "no-cache, no-transform",
+              Connection: "keep-alive",
+              "X-Accel-Buffering": "no",
+            },
           });
         }
 
@@ -447,9 +459,11 @@ export async function POST(req: Request) {
         });
         return new Response(sseBody, {
           headers: {
-            "Content-Type": "text/event-stream",
-            "Cache-Control": "no-cache",
+            "Content-Type": "text/event-stream; charset=utf-8",
+            "Content-Encoding": "identity",
+            "Cache-Control": "no-cache, no-transform",
             Connection: "keep-alive",
+            "X-Accel-Buffering": "no",
           },
         });
       }

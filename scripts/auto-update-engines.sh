@@ -94,8 +94,13 @@ update_copilotkit() {
   cp package-lock.json /tmp/gyra-lock.bak 2>/dev/null || true
 
   if npm install --include=dev --no-audit --no-fund @ag-ui/core@latest @copilotkit/react-core@latest @copilotkit/runtime@latest; then
-    log_entry "Installed latest runtime packages. Verifying typecheck & build..."
-    if npx tsc --noEmit && rm -rf .next && npm run build; then
+    if cmp -s package.json /tmp/gyra-pkg.bak && cmp -s package-lock.json /tmp/gyra-lock.bak; then
+      log_entry "OK: ui-runtime packages already at latest version; skipping rebuild."
+      rm -f /tmp/gyra-pkg.bak /tmp/gyra-lock.bak
+      return
+    fi
+    log_entry "Installed updated runtime packages. Verifying typecheck & memory-bounded build..."
+    if NODE_OPTIONS="--max-old-space-size=1536" npx tsc --noEmit && rm -rf .next && NODE_OPTIONS="--max-old-space-size=1536" npm run build; then
       systemctl restart gyra.service || true
       sleep 2
       if curl -fsS http://127.0.0.1:3001/api/copilotkit/info >/dev/null 2>&1; then

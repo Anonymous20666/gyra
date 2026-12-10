@@ -52,6 +52,8 @@
 html {
   color-scheme: light;
   font-size: calc(16px * var(--font-scale, 1));
+  max-width: 100vw;
+  overflow-x: hidden;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -69,6 +71,8 @@ body {
   color: var(--foreground);
   font-family: var(--font-gyra-sans), "DM Sans", -apple-system, BlinkMacSystemFont, sans-serif;
   font-size-adjust: from-font;
+  max-width: 100vw;
+  overflow-x: hidden;
   transition: background-color 0.2s ease, color 0.2s ease;
 }
 
@@ -685,4 +689,53 @@ input[type="range"].gyra-slider::-moz-range-thumb {
   .gyra-spider-ring {
     animation: none;
   }
+}
+
+/* ============================================================
+   IDE Code Block Contained Scrollbars & Mobile Table Wrapper
+   ============================================================ */
+.gyra-code-scroll {
+  max-height: 420px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.28) rgba(11, 12, 16, 0.65);
+}
+
+.gyra-code-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.gyra-code-scroll::-webkit-scrollbar-track {
+  background: rgba(11, 12, 16, 0.65);
+}
+
+.gyra-code-scroll::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.28);
+  border-radius: 9999px;
+}
+
+.gyra-code-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.45);
+}
+
+.table-scroll-wrapper {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  border-radius: 10px;
+  scrollbar-width: thin;
+}
+
+.table-scroll-wrapper::-webkit-scrollbar {
+  height: 6px;
+}
+
+.table-scroll-wrapper::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.3);
+  border-radius: 9999px;
 }

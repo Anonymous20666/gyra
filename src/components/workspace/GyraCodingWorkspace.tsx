@@ -18,6 +18,7 @@ import { ReplayScrubber } from "./ReplayScrubber";
 import { CommandPalette } from "./CommandPalette";
 import { MobileDrawerShell } from "./MobileDrawerShell";
 import { EnginesUpdateModal } from "./EnginesUpdateModal";
+import { DevPackModal } from "./DevPackModal";
 import { ConversationFeed } from "../antigravity/ConversationFeed";
 import { VpsSidebar } from "../antigravity/VpsSidebar";
 
@@ -50,6 +51,10 @@ export function GyraCodingWorkspace({
   const openPreviewPanel = useCodingStore((s) => s.openPreviewPanel);
   const enginesModalOpen = useCodingStore((s) => s.enginesModalOpen);
   const setEnginesModalOpen = useCodingStore((s) => s.setEnginesModalOpen);
+  const devPackOpen = useCodingStore((s) => s.devPackOpen);
+  const setDevPackOpen = useCodingStore((s) => s.setDevPackOpen);
+  const devPackTab = useCodingStore((s) => s.devPackTab);
+  const openDevPack = useCodingStore((s) => s.openDevPack);
   const desktopSidebarOpen = useCodingStore((s) => s.desktopSidebarOpen);
   const setDesktopSidebarOpen = useCodingStore((s) => s.setDesktopSidebarOpen);
   const vpsSidebarOpen = useCodingStore((s) => s.vpsSidebarOpen);
@@ -60,6 +65,7 @@ export function GyraCodingWorkspace({
 
   const [sessionProvider, setSessionProvider] = useState<"groq" | "openai" | "deepseek">("groq");
   const [sessionApiKey, setSessionApiKey] = useState("");
+  const [sessionGithubToken, setSessionGithubToken] = useState("");
 
   const isDesktop = useIsDesktop();
   const startedInitial = useRef(false);
@@ -217,6 +223,7 @@ export function GyraCodingWorkspace({
               folderPrefix: "option-a",
               provider: sessionProvider,
               providerKey: sessionApiKey,
+              githubToken: sessionGithubToken,
               signal: controller.signal,
             }),
             runLiveAgUiAgentTurn({
@@ -226,6 +233,7 @@ export function GyraCodingWorkspace({
               folderPrefix: "option-b",
               provider: sessionProvider,
               providerKey: sessionApiKey,
+              githubToken: sessionGithubToken,
               signal: controller.signal,
             }),
           ]);
@@ -238,6 +246,7 @@ export function GyraCodingWorkspace({
           tags,
           provider: sessionProvider,
           providerKey: sessionApiKey,
+          githubToken: sessionGithubToken,
           signal: controller.signal,
         });
         if (res.needsKey) {
@@ -543,7 +552,7 @@ export function GyraCodingWorkspace({
       orch.complete(runId);
       useCodingStore.getState().persistSession();
     },
-    [mode, activeProject?.slug, sessionProvider, sessionApiKey, setEnginesModalOpen, launchDemo, isDesktop],
+    [mode, activeProject?.slug, sessionProvider, sessionApiKey, sessionGithubToken, setEnginesModalOpen, launchDemo, isDesktop],
   );
 
   const handleToggleSidebar = useCallback(() => {
@@ -667,6 +676,17 @@ export function GyraCodingWorkspace({
         sessionApiKey={sessionApiKey}
         onChangeSessionProvider={setSessionProvider}
         onChangeSessionApiKey={setSessionApiKey}
+      />
+
+      <DevPackModal
+        open={devPackOpen}
+        onClose={() => setDevPackOpen(false)}
+        activeTab={devPackTab}
+        onChangeTab={(tab) => openDevPack(tab)}
+        projectSlug={activeProject?.slug ?? "gyra-starter"}
+        githubToken={sessionGithubToken}
+        onChangeGithubToken={setSessionGithubToken}
+        onWorkspaceCloned={(slug) => void handleSelectLiveProject(slug)}
       />
     </div>
   );
