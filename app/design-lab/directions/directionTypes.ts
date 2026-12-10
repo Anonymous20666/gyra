@@ -69,6 +69,7 @@ export interface DirectionSharedProps {
   activeRunId: string;
   onSelectRun: (runId: string) => void;
   onSubmitPrompt: (prompt: string, mode: ExecutionMode) => void;
+  onRetryRun?: (runId: string) => void;
   onApprovePlan: (runId: string, approvedSteps?: string[]) => void;
   onStopRun: (runId: string) => void;
   browserUrl: string;

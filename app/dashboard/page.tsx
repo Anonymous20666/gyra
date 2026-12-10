@@ -352,22 +352,43 @@ function DashboardWorkspace() {
     void checkProjectFiles();
   }, [projectId, user]);
 
-  // Smooth auto-scroll on new messages when near bottom
+  // Sticky smart auto-scroll ("Follow Bottom Until User Scrolls Up")
+  const followingBottomRef = useRef<boolean>(true);
   const scrollToBottom = useCallback((behavior: ScrollBehavior = "smooth") => {
+    followingBottomRef.current = true;
+    setShowScrollToBottom(false);
     messagesEndRef.current?.scrollIntoView({ behavior });
   }, []);
 
   useEffect(() => {
-    if (!showScrollToBottom) {
-      scrollToBottom("smooth");
+    if (followingBottomRef.current) {
+      messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
     }
-  }, [messages.length, showScrollToBottom, scrollToBottom]);
+  }, [messages.length]);
+
+  useEffect(() => {
+    const el = scrollContainerRef.current;
+    const inner = el?.firstElementChild as HTMLElement | null;
+    if (!el || !inner || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => {
+      if (isLoading && followingBottomRef.current) {
+        el.scrollTop = el.scrollHeight;
+      }
+    });
+    ro.observe(inner);
+    return () => ro.disconnect();
+  }, [isLoading, messages.length]);
 
   const handleScrollContainer = useCallback(() => {
     const el = scrollContainerRef.current;
     if (!el) return;
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-    setShowScrollToBottom(distanceFromBottom > 180);
+    if (distanceFromBottom <= 48) {
+      followingBottomRef.current = true;
+      setShowScrollToBottom(false);
+    } else if (distanceFromBottom > 120) {
+      setShowScrollToBottom(true);
+    }
   }, []);
 
   // Read project files via existing streaming endpoint
@@ -1252,6 +1273,12 @@ function DashboardWorkspace() {
         {/* Scrollable conversation canvas or empty welcome */}
         <main
           ref={scrollContainerRef}
+          onWheel={(e) => {
+            if (e.deltaY < -2) {
+              followingBottomRef.current = false;
+              setShowScrollToBottom(true);
+            }
+          }}
           onScroll={handleScrollContainer}
           className="flex flex-1 flex-col overflow-y-auto overscroll-contain"
         >

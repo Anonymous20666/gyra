@@ -1061,19 +1061,19 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
   );
 
   const handleSubmitPrompt = useCallback(
-    (prompt: string, mode: ExecutionMode) => {
+    (prompt: string, mode: ExecutionMode, resumeRunId?: string) => {
       const trimmed = prompt.trim();
       if (!trimmed) return;
 
       // Explicit Guided Q&A slash trigger
-      if (/^\/ask\b/i.test(trimmed)) {
+      if (!resumeRunId && /^\/ask\b/i.test(trimmed)) {
         setQuestionFlow(INITIAL_QUESTION_FLOW);
         notify("Opened Guided Q&A — pick your choices and I will build it.");
         return;
       }
 
       const currentModel = models.find((m) => m.id === activeModelId) ?? models[0];
-      const runId = `run-${Date.now()}`;
+      const runId = resumeRunId || `run-${Date.now()}`;
       const convId = activeConversationId;
 
       const pendingRun = createPendingLiveAgentRun({
@@ -1084,12 +1084,24 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
       });
 
       // Direct shell command shortcut (!ls, !npm test, etc.) executes live on VPS immediately
-      if (trimmed.startsWith("!")) {
+      if (!resumeRunId && trimmed.startsWith("!")) {
         const command = trimmed.slice(1).trim();
         if (!command) return;
 
+        const shellCallId = `${runId}-sh`;
+        const startedShellRun = applyAgUiEventToRun(
+          pendingRun,
+          {
+            type: "TOOL_CALL_START",
+            toolCallId: shellCallId,
+            toolName: "run_command",
+            args: { command },
+          },
+          activeProject.slug,
+        );
+
         setRuns((prev) => {
-          const next = [pendingRun, ...prev];
+          const next = [startedShellRun, ...prev];
           syncConversationRuns(convId, next, trimmed);
           return next;
         });
@@ -1152,39 +1164,30 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
                 : `Command \`${command}\` exited with code \`${exitCode}\`.`;
 
             setRuns((prev) => {
-              const next: AgentRun[] = prev.map((r) =>
-                r.id === runId
-                  ? {
-                      ...r,
-                      status: "completed" as const,
-                      summary,
-                      plainEnglishSummary: summary,
-                      steps: [
-                        {
-                          id: `${runId}-sh`,
-                          title: `Ran ${command}`,
-                          kind: "command" as const,
-                          status: "done" as const,
-                          detail: `Exit ${exitCode}`,
-                          durationSec: 1,
-                          targetTab: "terminal" as const,
-                        },
-                      ],
-                      inlinePreviews: [
-                        {
-                          id: `prev-sh-${runId}`,
-                          kind: "terminal" as const,
-                          command,
-                          cwd: `/workspace/${activeProject.slug}`,
-                          exitCode,
-                          durationMs: 250,
-                          lines: outText.split("\n").slice(0, 10),
-                          ctaLabel: "Open Terminal",
-                        },
-                      ],
-                    }
-                  : r,
-              );
+              const next: AgentRun[] = prev.map((r) => {
+                if (r.id !== runId) return r;
+                let updated = applyAgUiEventToRun(
+                  r,
+                  {
+                    type: "TOOL_CALL_RESULT",
+                    toolCallId: shellCallId,
+                    toolName: "run_command",
+                    result: {
+                      command,
+                      stdout: outText,
+                      exitCode,
+                      durationMs: 250,
+                    },
+                  },
+                  activeProject.slug,
+                );
+                updated = applyAgUiEventToRun(
+                  updated,
+                  { type: "TEXT_MESSAGE_CONTENT", delta: summary },
+                  activeProject.slug,
+                );
+                return applyAgUiEventToRun(updated, { type: "RUN_FINISHED" }, activeProject.slug);
+              });
               syncConversationRuns(convId, next);
               return next;
             });
@@ -1193,12 +1196,7 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
             setRuns((prev) => {
               const next = prev.map((r) =>
                 r.id === runId
-                  ? {
-                      ...r,
-                      status: "completed" as const,
-                      summary: msg,
-                      plainEnglishSummary: msg,
-                    }
+                  ? applyAgUiEventToRun(r, { type: "RUN_ERROR", message: msg }, activeProject.slug)
                   : r,
               );
               syncConversationRuns(convId, next);
@@ -1248,8 +1246,27 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
         return parts.join("\n");
       };
 
+      const existingResumeRun = resumeRunId
+        ? scopedConvRuns.find((r) => r.id === resumeRunId)
+        : undefined;
+      const priorRunsForHistory = resumeRunId
+        ? scopedConvRuns.filter((r) => r.id !== resumeRunId)
+        : scopedConvRuns;
+      const resumedPartialContext =
+        existingResumeRun && (existingResumeRun.steps.length > 0 || existingResumeRun.summary.trim().length > 0)
+          ? [
+              { role: "user", content: existingResumeRun.prompt },
+              { role: "assistant", content: formatHistoricalAssistantTurn(existingResumeRun) },
+              {
+                role: "user",
+                content:
+                  "Continue and complete the remaining work cleanly from where the previous run was interrupted, without repeating already completed steps.",
+              },
+            ]
+          : [{ role: "user", content: trimmed }];
+
       const historyMessages = [
-        ...[...scopedConvRuns]
+        ...[...priorRunsForHistory]
           .reverse()
           .flatMap((r) => {
             const assistantText = formatHistoricalAssistantTurn(r);
@@ -1258,12 +1275,23 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
               ...(assistantText ? [{ role: "assistant", content: assistantText }] : []),
             ];
           }),
-        { role: "user", content: trimmed },
+        ...resumedPartialContext,
       ].slice(-44);
 
       setRuns((prev) => {
-        const next = [pendingRun, ...prev];
-        syncConversationRuns(convId, next, trimmed);
+        const next = resumeRunId
+          ? prev.map((r) =>
+              r.id === resumeRunId
+                ? {
+                    ...r,
+                    status: "running" as const,
+                    errorMessage: undefined,
+                    timelineItems: (r.timelineItems ?? []).filter((it) => it.kind !== "error"),
+                  }
+                : r,
+            )
+          : [pendingRun, ...prev];
+        syncConversationRuns(convId, next, resumeRunId ? undefined : trimmed);
         return next;
       });
       setActiveRunId(runId);
@@ -1308,12 +1336,7 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
             setRuns((prev) => {
               const next = prev.map((r) =>
                 r.id === runId
-                  ? {
-                      ...r,
-                      status: "completed" as const,
-                      summary: msg,
-                      plainEnglishSummary: msg,
-                    }
+                  ? applyAgUiEventToRun(r, { type: "RUN_ERROR", message: msg }, activeProject.slug)
                   : r,
               );
               syncConversationRuns(convId, next);
@@ -1329,12 +1352,7 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
             setRuns((prev) => {
               const next = prev.map((r) =>
                 r.id === runId
-                  ? {
-                      ...r,
-                      status: "completed" as const,
-                      summary: msg,
-                      plainEnglishSummary: msg,
-                    }
+                  ? applyAgUiEventToRun(r, { type: "RUN_ERROR", message: msg }, activeProject.slug)
                   : r,
               );
               syncConversationRuns(convId, next);
@@ -1606,14 +1624,7 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
           setRuns((prev) => {
             const next = prev.map((r) =>
               r.id === runId && r.status === "running"
-                ? {
-                    ...r,
-                    status: "completed" as const,
-                    summary: r.summary || "Completed workspace operations.",
-                    steps: r.steps.map((s) =>
-                      s.status === "running" ? { ...s, status: "done" as const } : s,
-                    ),
-                  }
+                ? applyAgUiEventToRun(r, { type: "RUN_FINISHED" }, activeProject.slug)
                 : r,
             );
             syncConversationRuns(convId, next);
@@ -1629,14 +1640,7 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
           setRuns((prev) => {
             const next = prev.map((r) =>
               r.id === runId
-                ? {
-                    ...r,
-                    status: "error" as const,
-                    summary: r.summary ? `${r.summary}\n\n${msg}` : msg,
-                    steps: r.steps.map((s) =>
-                      s.status === "running" ? { ...s, status: "done" as const } : s,
-                    ),
-                  }
+                ? applyAgUiEventToRun(r, { type: "RUN_ERROR", message: msg }, activeProject.slug)
                 : r,
             );
             syncConversationRuns(convId, next);
@@ -1677,21 +1681,27 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
   const handleStopRun = useCallback(
     (runId: string) => {
       abortControllerRef.current?.abort();
-      setRuns((prev) =>
-        prev.map((r) =>
+      setRuns((prev) => {
+        const next = prev.map((r) =>
           r.id === runId
-            ? {
-                ...r,
-                status: "error",
-                summary: r.summary || "Stopped.",
-                steps: r.steps.map((s) => (s.status === "running" ? { ...s, status: "done" } : s)),
-              }
+            ? applyAgUiEventToRun(r, { type: "RUN_ERROR", message: "Stopped." }, activeProject.slug)
             : r,
-        ),
-      );
+        );
+        syncConversationRuns(activeConversationId, next);
+        return next;
+      });
       notify("Stopped active agent run.");
     },
-    [notify],
+    [activeConversationId, activeProject.slug, notify, syncConversationRuns],
+  );
+
+  const handleRetryRun = useCallback(
+    (runId: string) => {
+      const target = runs.find((r) => r.id === runId);
+      if (!target) return;
+      handleSubmitPrompt(target.prompt, target.mode, runId);
+    },
+    [handleSubmitPrompt, runs],
   );
 
   const handleUpdateFile = useCallback(
@@ -2308,7 +2318,8 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
     runs,
     activeRunId,
     onSelectRun: setActiveRunId,
-    onSubmitPrompt: handleSubmitPrompt,
+    onSubmitPrompt: (p: string, m: ExecutionMode) => handleSubmitPrompt(p, m),
+    onRetryRun: handleRetryRun,
     onApprovePlan: handleApprovePlan,
     onStopRun: handleStopRun,
     appliedDiffIds,

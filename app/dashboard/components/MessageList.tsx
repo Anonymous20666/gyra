@@ -405,10 +405,16 @@ export default function MessageList({
 
         const hasActivityDetails =
           Boolean(msg.reasoning) || (msg.agentLogs && msg.agentLogs.length > 0);
-        const hasManualToggle = index in expandedPanels;
+        const seenSourceUrls = new Set<string>();
         const cleanSources = (msg.sources || [])
           .map((u) => ({ raw: u, safe: sanitizeExternalUrl(u) }))
-          .filter((item): item is { raw: string; safe: string } => Boolean(item.safe));
+          .filter((item): item is { raw: string; safe: string } => {
+            if (!item.safe) return false;
+            const norm = item.safe.replace(/\/+$/, "");
+            if (seenSourceUrls.has(norm)) return false;
+            seenSourceUrls.add(norm);
+            return true;
+          });
         const isSpeaking = speakingIndex === index;
 
         return (
@@ -426,9 +432,13 @@ export default function MessageList({
               elapsedSecText,
               reasoningBoxRef,
             }) => {
-              const isPanelOpen = hasManualToggle
-                ? Boolean(expandedPanels[index])
-                : isThinkingLive && smoothReasoning.trim().length > 0;
+              const isPanelOpen = Boolean(expandedPanels[index]);
+              const oneLineThought = smoothReasoning
+                .replace(/```[\s\S]*?```/g, " ")
+                .replace(/[*#_`>]+/g, "")
+                .trim()
+                .split(/\n+/)
+                .pop();
               return (
           <article
             className="group flex w-full max-w-full min-w-0 items-start gap-3 sm:gap-4 overflow-x-hidden"
@@ -477,58 +487,35 @@ export default function MessageList({
                 </div>
               )}
 
-              {(isThinkingLive || hasActivityDetails || isPanelOpen) && (
-                <div className="rounded-xl border border-zinc-200/90 dark:border-zinc-800/90 bg-zinc-50/70 dark:bg-[#101014]">
+              {(hasActivityDetails || isPanelOpen) && (
+                <div className="space-y-1.5">
                   <button
                     type="button"
                     onClick={() => togglePanel(index, isPanelOpen)}
                     aria-expanded={isPanelOpen}
-                    className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs font-medium text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-zinc-100 cursor-pointer select-none transition-colors"
+                    className="group flex w-full min-w-0 items-center gap-2 rounded-lg px-2 py-1 text-left text-xs font-medium text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100/80 dark:hover:bg-white/[0.04] hover:text-zinc-950 dark:hover:text-zinc-100 cursor-pointer select-none transition-colors"
                   >
-                    <span className="inline-flex items-center gap-2 min-w-0">
-                      {isThinkingLive ? (
-                        <Loader2
-                          className="h-3.5 w-3.5 animate-spin text-[#1F5B7C] dark:text-[#5B9EC2] shrink-0"
-                          strokeWidth={2}
-                        />
-                      ) : (
-                        <Brain className="h-3.5 w-3.5 shrink-0 text-zinc-500 dark:text-zinc-400" strokeWidth={1.75} />
-                      )}
-                      <span className={`shrink-0 ${isThinkingLive ? "text-[#1F5B7C] dark:text-[#7DD3FC]" : ""}`}>
-                        {isThinkingLive
-                          ? liveAgent && liveAgent !== "Gyra"
-                            ? `${liveAgent} · Thinking…`
-                            : "Thinking…"
-                          : msg.agentLogs && msg.agentLogs.length > 1
-                            ? `Thought (${msg.agentLogs.length} steps)`
-                            : "Thought"}
+                    <Brain className="h-3.5 w-3.5 shrink-0 text-zinc-500 dark:text-zinc-400" strokeWidth={1.75} />
+                    <span className="shrink-0 font-semibold text-zinc-800 dark:text-zinc-200">
+                      Thought
+                    </span>
+                    {elapsedSecText && !isThinkingLive && (
+                      <span className="shrink-0 font-mono tabular-nums text-[11px] text-zinc-400">
+                        · {elapsedSecText}
                       </span>
-                      {!isPanelOpen && isThinkingLive && (
-                        <span className="hidden sm:inline-block max-w-[280px] truncate font-normal text-zinc-400 dark:text-zinc-500">
-                          {smoothReasoning.trim()
-                            ? `— ${smoothReasoning.trim().split("\n").pop()}`
-                            : liveStatus
-                              ? `— ${liveStatus}`
-                              : ""}
-                        </span>
-                      )}
+                    )}
+                    <span className="min-w-0 flex-1 truncate font-normal text-zinc-500 dark:text-zinc-400">
+                      {oneLineThought || liveStatus || (msg.agentLogs?.length ? `${msg.agentLogs.length} steps` : "Reasoning trace")}
                     </span>
-                    <span className="inline-flex items-center gap-1.5 shrink-0">
-                      {elapsedSecText && (
-                        <span className="font-mono tabular-nums text-[11px] text-zinc-400">
-                          {elapsedSecText}
-                        </span>
-                      )}
-                      {isPanelOpen ? (
-                        <ChevronDown className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
-                      ) : (
-                        <ChevronRight className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
-                      )}
-                    </span>
+                    {isPanelOpen ? (
+                      <ChevronDown className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+                    ) : (
+                      <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-75 group-hover:opacity-100" strokeWidth={1.75} />
+                    )}
                   </button>
 
                   {isPanelOpen && (
-                    <div className="border-t border-zinc-200/80 dark:border-zinc-800/80 px-3.5 py-3 space-y-3 text-xs">
+                    <div className="ml-5 rounded-xl border border-zinc-200/80 dark:border-zinc-800/80 bg-zinc-50/70 dark:bg-[#101014] px-3.5 py-3 space-y-3 text-xs">
                       {msg.agentLogs && msg.agentLogs.length > 0 && (
                         <ol className="space-y-1.5">
                           {msg.agentLogs.map((entry, idx) => (
@@ -800,17 +787,29 @@ export default function MessageList({
                   >
                     {normalizeStreamingMarkdown(smoothContent, isVisuallyStreaming)}
                   </ReactMarkdown>
-
-                  {isVisuallyStreaming && (
-                    <span
-                      aria-hidden="true"
-                      className="ml-1 inline-block h-4 w-1.5 translate-y-0.5 rounded-xs bg-[#1F5B7C] dark:bg-[#5B9EC2] animate-pulse"
-                    />
-                  )}
                 </div>
               )}
 
-              {!isVisuallyStreaming && (msg.content || msg.imageUrl) && (
+              {/* Active `Working` Anchor — Always at the Very Bottom while Streaming */}
+              {isVisuallyStreaming ? (
+                <div
+                  data-gyra-working-anchor="true"
+                  className="inline-flex items-center gap-2 pt-1 text-xs font-medium text-[#1F5B7C] dark:text-[#7DD3FC]"
+                >
+                  <span className="relative flex h-2 w-2 shrink-0">
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-sky-400 opacity-75" />
+                    <span className="relative inline-flex h-2 w-2 rounded-full bg-sky-500" />
+                  </span>
+                  <span>
+                    {liveAgent && liveAgent !== "Gyra" ? `${liveAgent} · Working` : "Working"}
+                  </span>
+                  {elapsedSecText && (
+                    <span className="font-mono text-[11px] tabular-nums text-zinc-400">
+                      {elapsedSecText}
+                    </span>
+                  )}
+                </div>
+              ) : (msg.content || msg.imageUrl) ? (
                 <div className="flex flex-wrap items-center gap-1 pt-0.5 text-zinc-400 dark:text-zinc-500">
                   <button
                     type="button"
@@ -909,7 +908,7 @@ export default function MessageList({
                     <MoreHorizontal className="h-3.5 w-3.5" strokeWidth={1.75} />
                   </button>
                 </div>
-              )}
+              ) : null}
             </div>
           </article>
               );

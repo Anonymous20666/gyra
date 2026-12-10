@@ -183,6 +183,69 @@ export type AgentInlinePreview =
       }>;
     };
 
+export type TimelineToolCategory =
+  | "shell"
+  | "read"
+  | "search"
+  | "edit"
+  | "research"
+  | "crawl"
+  | "browser"
+  | "preview"
+  | "plan"
+  | "genui"
+  | "other";
+
+export type AgentTimelineItem =
+  | {
+      id: string;
+      seq: number;
+      kind: "thought";
+      text: string;
+      status: "streaming" | "done";
+      durationSec?: number;
+    }
+  | {
+      id: string;
+      seq: number;
+      kind: "tool";
+      toolName: string;
+      toolCategory: TimelineToolCategory;
+      status: "running" | "done" | "failed";
+      label: string;
+      target: string;
+      readFiles?: string[];
+      meta?: string;
+      targetTab: StageTab;
+      targetFile?: string;
+      targetUrl?: string;
+      resultUrls?: string[];
+      command?: string;
+      commandOutput?: string;
+      exitCode?: number;
+      durationMs?: number;
+      additions?: number;
+      deletions?: number;
+      unifiedDiff?: string;
+      streamingCode?: string;
+      inlineArtifact?: AgentInlinePreview;
+      genUiBlock?: Record<string, unknown>;
+    }
+  | {
+      id: string;
+      seq: number;
+      kind: "prose";
+      text: string;
+      status: "streaming" | "done";
+    }
+  | {
+      id: string;
+      seq: number;
+      kind: "error";
+      message: string;
+      isStopped?: boolean;
+    };
+
 export interface AgentSmartSuggestion {
   id: string;
   label: string;
@@ -197,6 +260,13 @@ export interface AgentRun {
   prompt: string;
   mode: ExecutionMode;
   status: "running" | "waiting_approval" | "completed" | "error";
+  errorMessage?: string;
+  timelineItems?: AgentTimelineItem[];
+  nextTimelineSeq?: number;
+  pendingToolStarts?: Record<
+    string,
+    { toolName: string; rawArgsBuf: string; args?: Record<string, unknown> }
+  >;
   executionPhase?:
     | "active"
     | "completed"
