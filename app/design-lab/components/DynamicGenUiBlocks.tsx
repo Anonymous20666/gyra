@@ -37,6 +37,7 @@ import {
 } from "recharts";
 
 import { SmartLinkifiedText } from "./SmartLinkifiedText";
+import { workspaceClientHeaders } from "../data/liveWorkspaceAdapter";
 
 const CHART_PALETTE = ["#38BDF8", "#34D399", "#F59E0B", "#A78BFA", "#FB7185"];
 
@@ -442,7 +443,7 @@ function DynamicEnvSetupCard({
     setErrMsg(null);
     setSavedMsg(null);
     try {
-      const headers = { "Content-Type": "application/json", "x-gyra-client": "gyra-forge" };
+      const headers = workspaceClientHeaders();
       for (const entry of entries) {
         const res = await fetch("/api/coding/devpack/env", {
           method: "POST",

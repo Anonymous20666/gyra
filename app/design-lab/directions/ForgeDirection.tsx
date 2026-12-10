@@ -21,6 +21,7 @@ import {
   Globe,
   Home,
   LayoutGrid,
+  LogOut,
   Maximize2,
   MessageSquare,
   Minimize2,
@@ -85,6 +86,9 @@ type DesktopWorkspaceLayout = "chat" | "stage" | "split";
  */
 export function ForgeDirection(props: DirectionSharedProps) {
   const {
+    gyraAccount,
+    onGoToMainDashboard,
+    onSignOutGyra,
     surface,
     onChangeSurface,
     projects,
@@ -1064,8 +1068,78 @@ export function ForgeDirection(props: DirectionSharedProps) {
                   )}
                 </div>
 
-                {/* Bottom-Left Pinned Footer: Settings & Custom Cloud Sandbox Switcher (no native <select>) */}
+                {/* Bottom-Left Pinned Footer: Synced Gyra Account, Settings & Custom Cloud Sandbox Switcher */}
                 <div className={`shrink-0 border-t p-2 space-y-1.5 ${border}`}>
+                  {gyraAccount && (
+                    <div
+                      className={`flex items-center justify-between gap-2 rounded-xl border px-2.5 py-2 ${
+                        dark
+                          ? "border-white/[0.08] bg-white/[0.03]"
+                          : "border-black/[0.08] bg-white"
+                      }`}
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span
+                          className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full font-mono text-[11px] font-bold uppercase ${
+                            dark
+                              ? "bg-sky-500/20 text-sky-300 border border-sky-400/30"
+                              : "bg-sky-100 text-[#1D4ED8] border border-sky-300"
+                          }`}
+                        >
+                          {(gyraAccount.displayName[0] || "G").toUpperCase()}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="truncate text-[12px] font-semibold">
+                              {gyraAccount.displayName}
+                            </span>
+                            <span
+                              className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[9.5px] font-semibold uppercase ${
+                                gyraAccount.isSuper
+                                  ? "bg-amber-500/18 text-amber-300"
+                                  : dark
+                                    ? "bg-white/[0.08] text-zinc-400"
+                                    : "bg-zinc-100 text-zinc-600"
+                              }`}
+                            >
+                              {gyraAccount.planLabel}
+                            </span>
+                          </div>
+                          {gyraAccount.email && (
+                            <div className={`truncate text-[10.5px] ${muted}`}>
+                              {gyraAccount.email}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                      {onSignOutGyra && (
+                        <button
+                          type="button"
+                          onClick={onSignOutGyra}
+                          title="Sign out of Gyra"
+                          aria-label="Sign out of Gyra"
+                          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg cursor-pointer transition-colors ${ghostBtn}`}
+                        >
+                          <LogOut className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {onGoToMainDashboard && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onGoToMainDashboard();
+                        if (window.innerWidth < 768) setExplorerOpen(false);
+                      }}
+                      className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[12px] font-medium cursor-pointer transition-colors ${ghostBtn}`}
+                    >
+                      <MessageSquare className="h-3.5 w-3.5 shrink-0" />
+                      <span>Main Gyra Chat</span>
+                    </button>
+                  )}
+
                   <button
                     type="button"
                     onClick={() => {

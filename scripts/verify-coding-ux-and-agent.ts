@@ -14,6 +14,16 @@ import {
   applyAgUiEventToRun,
   createPendingLiveAgentRun,
 } from "@/app/design-lab/data/liveWorkspaceAdapter";
+import { guardCodingRoute, isMainProjectLoginEnforced } from "@/app/lib/coding/authGuard";
+import {
+  VPS_WORKSPACES_ROOT,
+  assignProjectOwner,
+  canUserAccessProject,
+  createVpsProjectOnDisk,
+  getUserDefaultProjectSlug,
+  resolveProjectRoot,
+} from "@/app/lib/coding/vpsFs";
+import fs from "node:fs";
 
 let passed = 0;
 function test(name: string, fn: () => void) {
@@ -232,4 +242,41 @@ test("applyAgUiEventToRun creates interactive URL preview cards for manage_previ
   assert.ok(kinds.includes("browser"), "browser_navigate produced browser card");
 });
 
+await (async () => {
+  assert.ok(fs.existsSync(VPS_WORKSPACES_ROOT), "VPS_WORKSPACES_ROOT should exist and be writable");
+
+  // Main-project login gate enforcement when bridged from gyra.ng (or when Supabase is configured)
+  const unauthBridgedReq = new Request("https://gyra.ng/api/coding/live/workspace", {
+    method: "GET",
+    headers: {
+      "x-gyra-client": "gyra-forge",
+      "x-gyra-supabase-url": "https://abcdefghijklm.supabase.co",
+      "x-gyra-supabase-anon": "public-anon-token",
+    },
+  });
+  assert.equal(isMainProjectLoginEnforced(unauthBridgedReq), true);
+  const guardRes = await guardCodingRoute(unauthBridgedReq, { bucket: "test-auth" });
+  assert.equal(guardRes.ok, false, "Unauthenticated request must be blocked when main login is enforced");
+  if (!guardRes.ok) {
+    assert.equal(guardRes.response.status, 401);
+    const errJson = (await guardRes.response.json()) as { code?: string };
+    assert.equal(errJson.code, "login_required");
+  }
+  passed += 1;
+  console.log("  [PASS] Main-project Supabase login gate blocks unauthenticated requests with 401 login_required");
+
+  // Per-user workspace isolation check
+  const userA = "user-alpha-11112222";
+  const userB = "user-bravo-33334444";
+  const slugA = getUserDefaultProjectSlug(userA);
+  createVpsProjectOnDisk(slugA);
+  assignProjectOwner(slugA, userA);
+  assert.equal(canUserAccessProject(userA, slugA), true);
+  assert.equal(canUserAccessProject(userB, slugA), false, "User B must not access User A workspace");
+  fs.rmSync(resolveProjectRoot(slugA), { recursive: true, force: true });
+  passed += 1;
+  console.log("  [PASS] Per-user workspace ownership isolates workspaces across Gyra user accounts");
+})();
+
 console.log(`\nALL ${passed} UNIT & ADAPTER INTEGRATION TESTS PASSED!`);
+process.exit(0);

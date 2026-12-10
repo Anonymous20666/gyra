@@ -1143,10 +1143,27 @@ export function applyAgUiEventToRun(
   return run;
 }
 
+let activeSupabaseUserToken: string | null = null;
+
+export function setWorkspaceUserAuthToken(token: string | null): void {
+  activeSupabaseUserToken = token && token.trim() ? token.trim() : null;
+}
+
+export function getWorkspaceUserAuthToken(): string | null {
+  return activeSupabaseUserToken;
+}
+
 export function workspaceClientHeaders(extra?: Record<string, string>): Record<string, string> {
+  const authHeaders: Record<string, string> = activeSupabaseUserToken
+    ? {
+        Authorization: `Bearer ${activeSupabaseUserToken}`,
+        "x-gyra-user-token": activeSupabaseUserToken,
+      }
+    : {};
   return {
     "Content-Type": "application/json",
     "x-gyra-client": "gyra-forge",
+    ...authHeaders,
     ...(extra ?? {}),
   };
 }

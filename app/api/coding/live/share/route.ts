@@ -45,6 +45,9 @@ function isMailConfigured(): boolean {
 
 export async function GET(req: NextRequest) {
   try {
+    const guard = await guardCodingRoute(req, { bucket: "share-list", limitPerMin: 60 });
+    if (!guard.ok) return guard.response;
+
     const origin = resolvePublicOrigin(req);
     const shareId = req.nextUrl.searchParams.get("id")?.trim();
 
@@ -72,9 +75,6 @@ export async function GET(req: NextRequest) {
         },
       });
     }
-
-    const guard = await guardCodingRoute(req, { bucket: "share-list", limitPerMin: 60 });
-    if (!guard.ok) return guard.response;
 
     const projectParam = req.nextUrl.searchParams.get("project") || "gyra-starter";
     const slug = sanitizeProjectSlug(projectParam);

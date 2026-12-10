@@ -32,8 +32,23 @@ export interface ApprovalRequest {
   note: string | null;
 }
 
+import os from "node:os";
+
 const MAX_HISTORY = 200;
-const APPROVALS_FILE = "/srv/workspaces/.gyra-devpack/approvals.json";
+function resolveApprovalsFile(): string {
+  const root =
+    process.env.GYRA_WORKSPACES_ROOT?.trim() ||
+    (!process.env.VERCEL ? "/srv/workspaces" : path.join(os.tmpdir(), "gyra-workspaces"));
+  try {
+    fs.mkdirSync(path.join(root, ".gyra-devpack"), { recursive: true });
+    return path.join(root, ".gyra-devpack", "approvals.json");
+  } catch {
+    const fb = path.join(os.tmpdir(), "gyra-workspaces", ".gyra-devpack");
+    fs.mkdirSync(fb, { recursive: true });
+    return path.join(fb, "approvals.json");
+  }
+}
+const APPROVALS_FILE = resolveApprovalsFile();
 const queue = new Map<string, ApprovalRequest>();
 
 function syncFromDisk(): void {

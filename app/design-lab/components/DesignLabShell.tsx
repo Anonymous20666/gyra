@@ -1,7 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { AlertCircle, CheckCircle2, GitFork, Loader2, Mail, X } from "lucide-react";
+import GyraMark from "@/app/components/GyraMark";
+import { isSupabaseConfigured, supabase } from "@/app/supabase";
 import { ConnectorsModal } from "./ConnectorsModal";
 import { ModelEndpointModal } from "./ModelEndpointModal";
 import {
@@ -19,6 +22,7 @@ import {
   mapVpsProjectsToPrototypeProjects,
   parseAgUiSseEvents,
   resolveLiveProviderHeaders,
+  setWorkspaceUserAuthToken,
   workspaceClientHeaders,
   type VpsFileRecord,
   type VpsWorkspaceBootstrap,
@@ -55,9 +59,194 @@ import {
   type WorkspaceFile,
 } from "../data/prototypeEngine";
 import { ForgeDirection } from "../directions/ForgeDirection";
+import type { SyncedGyraAccount } from "../directions/directionTypes";
+
+function slugifyMainProject(name: string, id: string): string {
+  const cleanName = name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9-_]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 28);
+  const shortId = id.replace(/[^a-zA-Z0-9]/g, "").slice(0, 6).toLowerCase();
+  return `${cleanName || "project"}-${shortId || "gyra"}`;
+}
 
 export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onViewCurrentSite?: () => void }) {
   void _onViewCurrentSite;
+  const router = useRouter();
+
+  const [authPhase, setAuthPhase] = useState<"checking" | "authenticated" | "unauthenticated">(
+    () => (isSupabaseConfigured ? "checking" : "authenticated"),
+  );
+  const [gyraAccount, setGyraAccount] = useState<SyncedGyraAccount | null>(null);
+  const [syncedMainProjectSlug, setSyncedMainProjectSlug] = useState<string | undefined>(undefined);
+
+  const redirectToMainLogin = useCallback(() => {
+    setWorkspaceUserAuthToken(null);
+    setAuthPhase("unauthenticated");
+    if (typeof window !== "undefined") {
+      const currentPath = `${window.location.pathname}${window.location.search}`;
+      router.replace(`/login?redirect=${encodeURIComponent(currentPath || "/coding")}`);
+    } else {
+      router.replace("/login?redirect=%2Fcoding");
+    }
+  }, [router]);
+
+  // Strict Main-Project Login Sync: require Gyra authentication whenever Supabase is configured (gyra.ng)
+  useEffect(() => {
+    if (!isSupabaseConfigured) {
+      setAuthPhase("authenticated");
+      return;
+    }
+
+    let active = true;
+
+    const syncAuthenticatedSession = async () => {
+      try {
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
+
+        if (!active) return;
+
+        if (!session?.access_token || !user) {
+          redirectToMainLogin();
+          return;
+        }
+
+        setWorkspaceUserAuthToken(session.access_token);
+
+        const displayName =
+          (user.user_metadata?.full_name as string | undefined) ||
+          (user.user_metadata?.name as string | undefined) ||
+          (user.email ? user.email.split("@")[0] : "Gyra Developer");
+
+        let isSuper = false;
+        let planLabel = "Free";
+        try {
+          const subRes = await fetch("/api/v1/subscription/status", {
+            headers: { Authorization: `Bearer ${session.access_token}` },
+          });
+          if (subRes.ok) {
+            const sub = (await subRes.json()) as { isSuperGyra?: boolean; plan?: string };
+            isSuper = Boolean(sub?.isSuperGyra);
+            planLabel = isSuper ? "SuperGyra" : "Free";
+          }
+        } catch {
+          // keep default Free label
+        }
+
+        if (!active) return;
+        setGyraAccount({
+          id: user.id,
+          email: user.email,
+          displayName,
+          isSuper,
+          planLabel,
+        });
+
+        // Sync main Gyra Project (/projects/[id] -> /coding?projectId=<uuid>) + user's main Gyra projects
+        const params =
+          typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
+        const mainProjectId = params?.get("projectId")?.trim();
+        if (mainProjectId) {
+          try {
+            const { data: mainProj } = await supabase
+              .from("projects")
+              .select("id, name, instructions")
+              .eq("id", mainProjectId)
+              .maybeSingle();
+            if (mainProj && active) {
+              const targetSlug = slugifyMainProject(
+                String(mainProj.name || "gyra-project"),
+                String(mainProj.id),
+              );
+              await fetch("/api/coding/live/workspace", {
+                method: "POST",
+                headers: workspaceClientHeaders(),
+                body: JSON.stringify({
+                  action: "create_project",
+                  name: targetSlug,
+                  template: "web_app",
+                }),
+              }).catch(() => null);
+
+              if (typeof mainProj.instructions === "string" && mainProj.instructions.trim()) {
+                await fetch("/api/coding/live/workspace", {
+                  method: "POST",
+                  headers: workspaceClientHeaders(),
+                  body: JSON.stringify({
+                    action: "write_file",
+                    project: targetSlug,
+                    path: "GYRA.md",
+                    content: `# ${String(mainProj.name)}\n\n## Project Instructions\n${mainProj.instructions.trim()}\n`,
+                  }),
+                }).catch(() => null);
+              }
+
+              const { data: projFiles } = await supabase
+                .from("project_files")
+                .select("name, content")
+                .eq("project_id", mainProjectId);
+              if (Array.isArray(projFiles)) {
+                for (const pf of projFiles) {
+                  if (pf && typeof pf.name === "string" && typeof pf.content === "string") {
+                    const safeName = pf.name.replace(/^\/+/, "");
+                    if (safeName) {
+                      await fetch("/api/coding/live/workspace", {
+                        method: "POST",
+                        headers: workspaceClientHeaders(),
+                        body: JSON.stringify({
+                          action: "write_file",
+                          project: targetSlug,
+                          path: safeName,
+                          content: pf.content,
+                        }),
+                      }).catch(() => null);
+                    }
+                  }
+                }
+              }
+
+              if (active) {
+                setSyncedMainProjectSlug(targetSlug);
+              }
+            }
+          } catch {
+            // ignore optional main-project file sync error
+          }
+        }
+
+        if (active) {
+          setAuthPhase("authenticated");
+        }
+      } catch {
+        if (active) redirectToMainLogin();
+      }
+    };
+
+    void syncAuthenticatedSession();
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      if (!active) return;
+      if (event === "SIGNED_OUT" || !nextSession?.access_token) {
+        redirectToMainLogin();
+        return;
+      }
+      setWorkspaceUserAuthToken(nextSession.access_token);
+    });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, [redirectToMainLogin]);
 
   const initialLive = useMemo(() => createInitialLiveState(), []);
 
@@ -179,16 +368,24 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
   const hydrateVpsWorkspace = useCallback(
     async (requestedSlug?: string) => {
       try {
-        await fetch("/api/coding/live/session", {
+        const sessRes = await fetch("/api/coding/live/session", {
           method: "POST",
           headers: workspaceClientHeaders(),
         }).catch(() => null);
+        if (sessRes && sessRes.status === 401 && isSupabaseConfigured) {
+          redirectToMainLogin();
+          return null;
+        }
 
         const query = requestedSlug ? `?project=${encodeURIComponent(requestedSlug)}` : "";
         const res = await fetch(`/api/coding/live/workspace${query}`, {
           headers: workspaceClientHeaders(),
           cache: "no-store",
         });
+        if (res.status === 401 && isSupabaseConfigured) {
+          redirectToMainLogin();
+          return null;
+        }
         if (!res.ok) return null;
         const data = (await res.json()) as VpsWorkspaceBootstrap;
         if (!data.ok || !Array.isArray(data.projects) || data.projects.length === 0) return null;
@@ -301,7 +498,7 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
         return null;
       }
     },
-    [],
+    [redirectToMainLogin],
   );
 
   // Persist conversations & settings automatically once streaming finishes (never serialize mid-stream)
@@ -334,6 +531,7 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
   }, [activeConversationId, activeProject.slug, conversations, runs, settings]);
 
   useEffect(() => {
+    if (authPhase !== "authenticated") return;
     let cancelled = false;
     const params =
       typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
@@ -341,7 +539,7 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
     if (qSurface === "dashboard" || qSurface === "projects" || qSurface === "workspace") {
       setSurface(qSurface);
     }
-    const qProject = params?.get("project") ?? undefined;
+    const qProject = syncedMainProjectSlug || params?.get("project") || undefined;
     const qShare = params?.get("share")?.trim() || "";
 
     if (qShare) {
@@ -349,8 +547,12 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
         try {
           const res = await fetch(
             `/api/coding/live/share?id=${encodeURIComponent(qShare)}`,
-            { cache: "no-store" },
+            { headers: workspaceClientHeaders(), cache: "no-store" },
           );
+          if (res.status === 401 && isSupabaseConfigured) {
+            redirectToMainLogin();
+            return;
+          }
           const data = (await res.json()) as {
             ok?: boolean;
             error?: string;
@@ -382,7 +584,7 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
         window.clearTimeout(timer);
       }
     };
-  }, [hydrateVpsWorkspace]);
+  }, [authPhase, hydrateVpsWorkspace, redirectToMainLogin, syncedMainProjectSlug]);
 
   const handleCloneIncomingShare = useCallback(async () => {
     if (!incomingShare) return;
@@ -1092,6 +1294,11 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
               messages: historyMessages,
             }),
           });
+
+          if (res.status === 401 && isSupabaseConfigured) {
+            redirectToMainLogin();
+            return;
+          }
 
           if (res.status === 503) {
             const info = (await res.json().catch(() => ({}))) as { error?: string };
@@ -2053,7 +2260,18 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
     [activeProject.slug, activeProjectId, persistFileToVps],
   );
 
+  const handleSignOutGyra = useCallback(async () => {
+    setWorkspaceUserAuthToken(null);
+    if (isSupabaseConfigured) {
+      await supabase.auth.signOut().catch(() => null);
+    }
+    router.replace("/login?redirect=%2Fcoding");
+  }, [router]);
+
   const sharedProps = {
+    gyraAccount,
+    onGoToMainDashboard: () => router.push("/dashboard"),
+    onSignOutGyra: isSupabaseConfigured ? () => void handleSignOutGyra() : undefined,
     surface,
     onChangeSurface: setSurface,
     projects,
@@ -2131,6 +2349,25 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
     onOpenSettings: () => setSettingsOpen(true),
     onNotify: notify,
   };
+
+  if (authPhase !== "authenticated") {
+    return (
+      <div className="flex h-dvh w-full max-w-[100vw] flex-col items-center justify-center gap-3 overflow-hidden bg-[#0A0B0E] px-6 text-center text-white">
+        <GyraMark size={42} />
+        <div className="inline-flex items-center gap-2 text-sm font-medium text-zinc-200">
+          <Loader2 className="h-4 w-4 animate-spin text-sky-400" />
+          <span>
+            {authPhase === "unauthenticated"
+              ? "Redirecting to Gyra sign-in…"
+              : "Syncing your Gyra account & workspaces…"}
+          </span>
+        </div>
+        <p className="max-w-xs text-xs text-zinc-500">
+          Sign in with your Gyra account to access isolated coding sandboxes and live previews.
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-dvh w-full max-w-[100vw] flex-col overflow-hidden overflow-x-hidden bg-[#0A0B0E] text-white">

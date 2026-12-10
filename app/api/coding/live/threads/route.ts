@@ -2,15 +2,21 @@ import fs from "node:fs";
 import path from "node:path";
 import { NextResponse } from "next/server";
 import { guardCodingRoute } from "@/app/lib/coding/authGuard";
-import { sanitizeProjectSlug } from "@/app/lib/coding/vpsFs";
+import { VPS_WORKSPACES_ROOT, sanitizeProjectSlug } from "@/app/lib/coding/vpsFs";
 
 export const dynamic = "force-dynamic";
 
-const THREADS_DIR = "/srv/workspaces/.gyra-threads";
+const THREADS_DIR = path.join(VPS_WORKSPACES_ROOT, ".gyra-threads");
 
-function threadFilePath(slug: string): string {
+function threadFilePath(slug: string, userId?: string): string {
   const safe = sanitizeProjectSlug(slug);
   fs.mkdirSync(THREADS_DIR, { recursive: true });
+  if (userId) {
+    const safeUser = userId.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 36);
+    if (safeUser) {
+      return path.join(THREADS_DIR, `u_${safeUser}__${safe}.json`);
+    }
+  }
   return path.join(THREADS_DIR, `${safe}.json`);
 }
 
@@ -20,7 +26,8 @@ export async function GET(req: Request) {
 
   const url = new URL(req.url);
   const slug = sanitizeProjectSlug(url.searchParams.get("project") || "gyra-starter");
-  const fp = threadFilePath(slug);
+  const scopedUser = guard.ctx.userId;
+  const fp = threadFilePath(slug, scopedUser);
 
   if (!fs.existsSync(fp)) {
     return NextResponse.json({ ok: true, project: slug, conversations: null, settings: null });
@@ -57,7 +64,7 @@ export async function POST(req: Request) {
       settings?: Record<string, unknown>;
     };
     const slug = sanitizeProjectSlug(body.project || "gyra-starter");
-    const fp = threadFilePath(slug);
+    const fp = threadFilePath(slug, guard.ctx.userId);
 
     let existing: { conversations?: unknown[]; settings?: Record<string, unknown> } = {};
     if (fs.existsSync(fp)) {

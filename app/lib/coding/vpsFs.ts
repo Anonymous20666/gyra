@@ -1,5 +1,6 @@
 import { exec, execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import type { VirtualFile, VpsProjectSummary } from "@/src/lib/demoTypes";
@@ -10,7 +11,26 @@ import { decryptWorkspaceSecretsMap, scrubWorkspaceSecretValues } from "./secret
 
 const execAsync = promisify(exec);
 
-export const VPS_WORKSPACES_ROOT = "/srv/workspaces";
+function resolveWritableWorkspacesRoot(): string {
+  const configured = process.env.GYRA_WORKSPACES_ROOT?.trim();
+  const candidates = [
+    ...(configured ? [configured] : []),
+    ...(process.env.VERCEL ? [] : ["/srv/workspaces"]),
+    path.join(os.tmpdir(), "gyra-workspaces"),
+  ];
+  for (const dir of candidates) {
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+      fs.accessSync(dir, fs.constants.W_OK);
+      return dir;
+    } catch {
+      // Fall through to next writable candidate (e.g. /tmp/gyra-workspaces on serverless)
+    }
+  }
+  return path.join(os.tmpdir(), "gyra-workspaces");
+}
+
+export const VPS_WORKSPACES_ROOT = resolveWritableWorkspacesRoot();
 const IGNORED_DIRS = new Set(["node_modules", ".git", ".next", "dist", "build", ".venv", "__pycache__"]);
 
 export function sanitizeProjectSlug(raw: string): string {
@@ -32,8 +52,9 @@ export function publicWorkspacePath(slug: string, relPath?: string): string {
 
 export function resolveProjectRoot(slug: string): string {
   const safeSlug = sanitizeProjectSlug(slug);
-  const resolved = path.resolve(VPS_WORKSPACES_ROOT, safeSlug);
-  if (!resolved.startsWith(path.resolve(VPS_WORKSPACES_ROOT) + path.sep)) {
+  const baseRoot = path.resolve(/*turbopackIgnore: true*/ VPS_WORKSPACES_ROOT);
+  const resolved = path.resolve(/*turbopackIgnore: true*/ baseRoot, safeSlug);
+  if (!resolved.startsWith(baseRoot + path.sep)) {
     throw new Error("Invalid workspace slug.");
   }
   return resolved;
@@ -45,7 +66,7 @@ export function resolveSafeFile(slug: string, relPath: string): { root: string; 
   if (!cleanedRel || cleanedRel.includes("\0")) {
     throw new Error("Invalid file path.");
   }
-  const abs = path.resolve(root, cleanedRel);
+  const abs = path.resolve(/*turbopackIgnore: true*/ root, cleanedRel);
   if (abs !== root && !abs.startsWith(root + path.sep)) {
     throw new Error("Path traversal outside workspace directory is blocked.");
   }
@@ -63,9 +84,9 @@ function detectLanguage(filePath: string): VirtualFile["language"] {
 }
 
 export function ensureStarterProject(): void {
-  fs.mkdirSync(VPS_WORKSPACES_ROOT, { recursive: true });
+  fs.mkdirSync(/*turbopackIgnore: true*/ VPS_WORKSPACES_ROOT, { recursive: true });
   const entries = fs
-    .readdirSync(VPS_WORKSPACES_ROOT, { withFileTypes: true })
+    .readdirSync(/*turbopackIgnore: true*/ VPS_WORKSPACES_ROOT, { withFileTypes: true })
     .filter((d) => d.isDirectory() && !d.name.startsWith("."));
   if (entries.length === 0) {
     createVpsProjectOnDisk("gyra-starter");
@@ -161,14 +182,14 @@ export function createVpsProjectOnDisk(rawSlug: string, template?: "web_app" | "
 export function listVpsProjectsOnDisk(): VpsProjectSummary[] {
   ensureStarterProject();
   const dirs = fs
-    .readdirSync(VPS_WORKSPACES_ROOT, { withFileTypes: true })
+    .readdirSync(/*turbopackIgnore: true*/ VPS_WORKSPACES_ROOT, { withFileTypes: true })
     .filter((d) => d.isDirectory() && !d.name.startsWith("."))
     .map((d) => d.name)
     .sort();
 
   return dirs.map((slug, idx) => {
-    const root = path.join(VPS_WORKSPACES_ROOT, slug);
-    const stat = fs.statSync(root);
+    const root = path.join(/*turbopackIgnore: true*/ VPS_WORKSPACES_ROOT, slug);
+    const stat = fs.statSync(/*turbopackIgnore: true*/ root);
     return {
       id: `vps-${slug}`,
       name: slug,
@@ -360,7 +381,83 @@ export function deleteWorkspaceFileOnDisk(slug: string, relPath: string): void {
   }
 }
 
-const CONV_WORKSPACES_FILE = "/srv/workspaces/.gyra-threads/conv-workspaces.json";
+const CONV_WORKSPACES_FILE = path.join(
+  VPS_WORKSPACES_ROOT,
+  ".gyra-threads",
+  "conv-workspaces.json",
+);
+const PROJECT_OWNERS_FILE = path.join(
+  VPS_WORKSPACES_ROOT,
+  ".gyra-devpack",
+  "project-owners.json",
+);
+
+function readProjectOwnersMap(): Record<string, string> {
+  try {
+    if (!fs.existsSync(PROJECT_OWNERS_FILE)) return {};
+    const parsed = JSON.parse(fs.readFileSync(PROJECT_OWNERS_FILE, "utf8")) as Record<
+      string,
+      string
+    >;
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeProjectOwnersMap(map: Record<string, string>): void {
+  fs.mkdirSync(path.dirname(PROJECT_OWNERS_FILE), { recursive: true });
+  fs.writeFileSync(PROJECT_OWNERS_FILE, JSON.stringify(map, null, 2), { mode: 0o600 });
+}
+
+export function getUserDefaultProjectSlug(userId: string): string {
+  const shortId = userId.replace(/[^a-zA-Z0-9]/g, "").slice(0, 8).toLowerCase() || "user";
+  return sanitizeProjectSlug(`ws-${shortId}`);
+}
+
+export function assignProjectOwner(rawSlug: string, userId: string): void {
+  if (!userId) return;
+  const slug = sanitizeProjectSlug(rawSlug);
+  const map = readProjectOwnersMap();
+  if (map[slug] !== userId) {
+    map[slug] = userId;
+    writeProjectOwnersMap(map);
+  }
+}
+
+export function canUserAccessProject(userId: string, rawSlug: string): boolean {
+  if (!userId) return false;
+  const slug = sanitizeProjectSlug(rawSlug);
+  const map = readProjectOwnersMap();
+  const owner = map[slug];
+  if (!owner) {
+    const defaultSlug = getUserDefaultProjectSlug(userId);
+    if (slug === defaultSlug || !fs.existsSync(resolveProjectRoot(slug))) {
+      assignProjectOwner(slug, userId);
+      return true;
+    }
+    return false;
+  }
+  return owner === userId;
+}
+
+export function listUserProjectsOnDisk(userId: string): VpsProjectSummary[] {
+  const defaultSlug = getUserDefaultProjectSlug(userId);
+  const defaultRoot = resolveProjectRoot(defaultSlug);
+  const map = readProjectOwnersMap();
+  const hasAnyOwned = Object.entries(map).some(
+    ([slug, owner]) => owner === userId && fs.existsSync(resolveProjectRoot(slug)),
+  );
+  if (!hasAnyOwned && !fs.existsSync(defaultRoot)) {
+    createVpsProjectOnDisk(defaultSlug);
+    assignProjectOwner(defaultSlug, userId);
+  } else if (!map[defaultSlug] && fs.existsSync(defaultRoot)) {
+    assignProjectOwner(defaultSlug, userId);
+  }
+  const updatedOwners = readProjectOwnersMap();
+  const all = listVpsProjectsOnDisk();
+  return all.filter((p) => updatedOwners[p.slug] === userId);
+}
 
 export interface ConversationWorkspaceRecord {
   conversationId: string;

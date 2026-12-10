@@ -6,7 +6,7 @@ import { supabase } from "../../supabase";
 import { 
   Folder, MoreHorizontal, ArrowLeft, Plus, 
   FolderOpen, Zap, Share2, Edit, Copy, Trash, X, Check, Loader2,
-  ChevronDown 
+  ChevronDown, Terminal
 } from "lucide-react";
 
 export default function ProjectWorkspace() {
@@ -203,7 +203,16 @@ export default function ProjectWorkspace() {
             </div>
           </div>
 
-          {/* 3-Dot Menu */}
+          {/* Open in Coding + 3-Dot Menu */}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => router.push(`/coding?projectId=${encodeURIComponent(projectId)}`)}
+              className="inline-flex items-center gap-2 rounded-xl border border-sky-500/35 bg-sky-500/12 px-3.5 py-2 text-xs font-semibold text-sky-300 hover:bg-sky-500/20 transition-colors cursor-pointer"
+            >
+              <Terminal className="w-4 h-4" />
+              <span>Open in Coding</span>
+            </button>
           <div className="relative" ref={menuRef}>
             <button onClick={() => setShowMenu(!showMenu)} className="p-2 hover:bg-zinc-800 rounded-full transition-colors">
               <MoreHorizontal className="w-6 h-6 text-zinc-400" />
@@ -211,6 +220,9 @@ export default function ProjectWorkspace() {
 
             {showMenu && (
               <div className="absolute right-0 top-12 w-56 bg-[#1c1c1e] border border-zinc-800 rounded-2xl shadow-2xl z-50 py-2 animate-in fade-in zoom-in-95">
+                <button onClick={() => { router.push(`/coding?projectId=${encodeURIComponent(projectId)}`); setShowMenu(false); }} className="w-full flex items-center gap-3 px-4 py-3 hover:bg-zinc-800 text-sm text-sky-300">
+                  <Terminal className="w-4 h-4" /> Open in Gyra Coding
+                </button>
                 <button onClick={() => { router.push(`/projects/${projectId}/files`); setShowMenu(false); }} className="w-full flex items-center gap-3 px-4 py-3 hover:bg-zinc-800 text-sm text-zinc-300">
                   <FolderOpen className="w-4 h-4" /> Project Files
                 </button>
@@ -232,6 +244,7 @@ export default function ProjectWorkspace() {
                 </button>
               </div>
             )}
+          </div>
           </div>
         </div>
 

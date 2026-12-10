@@ -327,10 +327,9 @@ export function EditableCodeStage({
         const url = buildRawWorkspaceUrl(projectSlug, relDest);
         const res = await fetch(url, {
           method: "POST",
-          headers: {
-            "x-gyra-client": "gyra-forge",
+          headers: workspaceClientHeaders({
             "Content-Type": f.type || "application/octet-stream",
-          },
+          }),
           body: await f.arrayBuffer(),
         });
         if (res.ok) {

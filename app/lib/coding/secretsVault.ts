@@ -6,8 +6,7 @@ import { VPS_WORKSPACES_ROOT, resolveProjectRoot, sanitizeProjectSlug } from "./
 const ENV_KEY_REGEX = /^[A-Z][A-Z0-9_]{0,63}$/;
 
 function getFallbackKeyFile(): string {
-  const rootDir = VPS_WORKSPACES_ROOT || process.env.GYRA_WORKSPACES_ROOT || "/srv/workspaces";
-  return path.join(rootDir, ".gyra-devpack", "local-vault-master.key");
+  return path.join(VPS_WORKSPACES_ROOT, ".gyra-devpack", "local-vault-master.key");
 }
 
 interface EncryptedSecretEntry {

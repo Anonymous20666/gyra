@@ -17,7 +17,18 @@ import type {
   WorkspaceFile,
 } from "../data/prototypeEngine";
 
+export interface SyncedGyraAccount {
+  id: string;
+  email?: string;
+  displayName: string;
+  isSuper?: boolean;
+  planLabel: string;
+}
+
 export interface DirectionSharedProps {
+  gyraAccount?: SyncedGyraAccount | null;
+  onGoToMainDashboard?: () => void;
+  onSignOutGyra?: () => void;
   surface: ViewSurface;
   onChangeSurface: (surface: ViewSurface) => void;
   projects: PrototypeProject[];

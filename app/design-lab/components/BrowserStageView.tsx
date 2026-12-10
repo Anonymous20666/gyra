@@ -90,7 +90,7 @@ export function BrowserStageView({
       const res = await fetch(
         `/api/coding/browser?mode=state&session=${encodeURIComponent(projectSlug)}`,
         {
-          headers: { "x-gyra-client": "gyra-forge" },
+          headers: workspaceClientHeaders(),
           cache: "no-store",
         },
       );
@@ -136,7 +136,7 @@ export function BrowserStageView({
     void (async () => {
       try {
         const r = await fetch(`/api/coding/live/preview?project=${encodeURIComponent(projectSlug)}`, {
-          headers: { "x-gyra-client": "gyra-forge" },
+          headers: workspaceClientHeaders(),
           cache: "no-store",
         });
         if (!r.ok) return;

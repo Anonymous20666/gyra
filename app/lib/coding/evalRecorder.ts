@@ -1,8 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { CapabilityAvailability, PlatformCapabilityManifest } from "./capabilityRegistry";
+import { VPS_WORKSPACES_ROOT } from "./vpsFs";
 
-const EVAL_STORAGE_FILE = "/srv/workspaces/.gyra-eval/runs.json";
+const EVAL_STORAGE_FILE = path.join(VPS_WORKSPACES_ROOT, ".gyra-eval", "runs.json");
 const MAX_STORED_RUNS = 120;
 
 export type FailureCategory =

@@ -3,6 +3,8 @@ import { guardCodingRoute } from "@/app/lib/coding/authGuard";
 import { listRunningWorkspacePreviews } from "@/app/lib/coding/processManager";
 import {
   assertConversationProjectAccess,
+  assignProjectOwner,
+  canUserAccessProject,
   createVpsProjectOnDisk,
   createWorkspaceDirectoryOnDisk,
   deleteWorkspaceFileOnDisk,
@@ -10,8 +12,10 @@ import {
   editWorkspaceFileOnDisk,
   findProjectOwnerConversation,
   getConversationWorkspace,
+  getUserDefaultProjectSlug,
   getWorkspaceGitStatusOnDisk,
   listConversationProjectsOnDisk,
+  listUserProjectsOnDisk,
   listVpsProjectsOnDisk,
   listWorkspaceDirectoriesOnDisk,
   readWorkspaceFilesOnDisk,
@@ -56,10 +60,20 @@ export async function GET(req: NextRequest) {
     const requested = req.nextUrl.searchParams.get("project");
     const allowCross = req.nextUrl.searchParams.get("allowCrossProject") === "1";
 
-    const allProjects = enrichProjectsWithLiveRuntime(listVpsProjectsOnDisk());
-    const activeSlug = requested
+    const scopedUserId = guard.ctx.userId;
+    const rawProjects = scopedUserId
+      ? listUserProjectsOnDisk(scopedUserId)
+      : listVpsProjectsOnDisk();
+    const allProjects = enrichProjectsWithLiveRuntime(rawProjects);
+
+    let activeSlug = requested
       ? sanitizeProjectSlug(requested)
-      : allProjects[0]?.slug || "gyra-starter";
+      : allProjects[0]?.slug ||
+        (scopedUserId ? getUserDefaultProjectSlug(scopedUserId) : "gyra-starter");
+
+    if (scopedUserId && !canUserAccessProject(scopedUserId, activeSlug)) {
+      activeSlug = allProjects[0]?.slug || getUserDefaultProjectSlug(scopedUserId);
+    }
 
     if (convId) {
       assertConversationProjectAccess(convId, activeSlug, {
@@ -123,7 +137,22 @@ export async function POST(req: NextRequest) {
       query?: string;
     };
 
-    const slug = sanitizeProjectSlug(body.project || "gyra-starter");
+    const scopedUserId = guard.ctx.userId;
+    const fallbackSlug = scopedUserId
+      ? getUserDefaultProjectSlug(scopedUserId)
+      : "gyra-starter";
+    const slug = sanitizeProjectSlug(
+      body.project && (!scopedUserId || body.project !== "gyra-starter")
+        ? body.project
+        : fallbackSlug,
+    );
+
+    if (scopedUserId && body.action !== "create_project" && !canUserAccessProject(scopedUserId, slug)) {
+      return NextResponse.json(
+        { ok: false, error: "You do not have permission to modify this workspace." },
+        { status: 403 },
+      );
+    }
 
     if (body.action !== "create_project" && body.conversationId) {
       assertConversationProjectAccess(body.conversationId, slug, {
@@ -133,19 +162,27 @@ export async function POST(req: NextRequest) {
 
     switch (body.action) {
       case "create_project": {
-        const created = createVpsProjectOnDisk(
-          body.name || `app-${Date.now().toString().slice(-4)}`,
-          body.template,
-        );
+        const requestedName = body.name || `app-${Date.now().toString().slice(-4)}`;
+        const effectiveName =
+          scopedUserId && !requestedName.startsWith(`ws-${scopedUserId.slice(0, 6)}`)
+            ? requestedName
+            : requestedName;
+        const created = createVpsProjectOnDisk(effectiveName, body.template);
+        if (scopedUserId) {
+          assignProjectOwner(created.slug, scopedUserId);
+        }
         const conversationWorkspace = body.conversationId
           ? registerProjectInConversation(body.conversationId, created.slug, { setActive: true })
           : null;
         const files = readWorkspaceFilesOnDisk(created.slug);
         const directories = listWorkspaceDirectoriesOnDisk(created.slug);
+        const nextProjectList = scopedUserId
+          ? listUserProjectsOnDisk(scopedUserId)
+          : listVpsProjectsOnDisk();
         return NextResponse.json({
           ok: true,
           project: created,
-          projects: enrichProjectsWithLiveRuntime(listVpsProjectsOnDisk()),
+          projects: enrichProjectsWithLiveRuntime(nextProjectList),
           conversationWorkspace,
           files,
           directories,

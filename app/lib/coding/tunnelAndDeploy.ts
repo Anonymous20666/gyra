@@ -148,7 +148,7 @@ export async function exposeWorkspaceTunnel(input: {
   }
 
   const child = spawn(
-    bin,
+    /*turbopackIgnore: true*/ bin,
     ["tunnel", "--url", `http://127.0.0.1:${port}`, "--no-autoupdate"],
     {
       detached: true,

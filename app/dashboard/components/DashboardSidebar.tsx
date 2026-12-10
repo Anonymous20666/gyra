@@ -66,12 +66,13 @@ type DashboardSidebarProps = {
 };
 
 const WORKSPACE_LINKS = [
+  { href: "/coding", label: "Coding Workspace", icon: Terminal },
   { href: "/projects", label: "Projects", icon: FolderKanban },
   { href: "/library", label: "Prompt Samples", icon: LayoutGrid },
   { href: "/studio", label: "Studio", icon: Wand2 },
   { href: "/journal", label: "Journal", icon: BookOpen },
-  { href: "/playground", label: "Playground", icon: Terminal },
-  { href: "/console", label: "Dev Console", icon: Code2 },
+  { href: "/playground", label: "Playground", icon: Code2 },
+  { href: "/console", label: "Dev Console", icon: Sparkles },
 ];
 
 export default function DashboardSidebar({

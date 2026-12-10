@@ -74,10 +74,13 @@ import {
 } from "@/app/lib/coding/processManager";
 import {
   assertConversationProjectAccess,
+  assignProjectOwner,
+  canUserAccessProject,
   createVpsProjectOnDisk,
   createWorkspaceDirectoryOnDisk,
   deleteWorkspaceFileOnDisk,
   editWorkspaceFileOnDisk,
+  getUserDefaultProjectSlug,
   listConversationProjectsOnDisk,
   listWorkspaceDirectoriesOnDisk,
   readWorkspaceFileRange,
@@ -311,7 +314,20 @@ export async function POST(req: Request) {
       messages?: IncomingAgentMessage[];
     };
 
-    const slug = sanitizeProjectSlug(body.project || "gyra-starter");
+    const scopedUserId = guard.ctx.userId;
+    const defaultSlug = scopedUserId
+      ? getUserDefaultProjectSlug(scopedUserId)
+      : "gyra-starter";
+    let slug = sanitizeProjectSlug(
+      body.project && (!scopedUserId || body.project !== "gyra-starter")
+        ? body.project
+        : defaultSlug,
+    );
+    if (scopedUserId && !canUserAccessProject(scopedUserId, slug)) {
+      slug = defaultSlug;
+      createVpsProjectOnDisk(slug);
+      assignProjectOwner(slug, scopedUserId);
+    }
     const conversationId = sanitizeConversationId(body.conversationId);
     const allowCrossProject = Boolean(body.allowCrossProject);
     if (conversationId) {
@@ -633,6 +649,9 @@ export async function POST(req: Request) {
                     : "web_app";
                 const shouldActivate = args.setActive !== false;
                 const created = createVpsProjectOnDisk(rawName, tmpl);
+                if (scopedUserId) {
+                  assignProjectOwner(created.slug, scopedUserId);
+                }
                 if (conversationId) {
                   registerProjectInConversation(conversationId, created.slug, {
                     setActive: shouldActivate,

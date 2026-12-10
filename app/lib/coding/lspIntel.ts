@@ -107,8 +107,8 @@ function createWorkspaceTsLanguageService(root: string, files: Record<string, { 
   };
 
   for (const cfgName of ["tsconfig.json", "jsconfig.json"]) {
-    const cfgPath = path.join(root, cfgName);
-    if (fs.existsSync(cfgPath)) {
+    const cfgPath = path.join(/*turbopackIgnore: true*/ root, cfgName);
+    if (fs.existsSync(/*turbopackIgnore: true*/ cfgPath)) {
       const readRes = ts.readConfigFile(cfgPath, ts.sys.readFile);
       if (!readRes.error && readRes.config) {
         const parsed = ts.parseJsonConfigFileContent(readRes.config, ts.sys, root);

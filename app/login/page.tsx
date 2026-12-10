@@ -1,12 +1,22 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { supabase } from "../supabase";
 import GyraMark from "../components/GyraMark";
 
 type AuthStep = "options" | "email" | "verify";
+
+function resolveSafeRedirectTarget(): string {
+  if (typeof window === "undefined") return "/dashboard";
+  const params = new URLSearchParams(window.location.search);
+  const raw = (params.get("redirect") || params.get("next") || "").trim();
+  if (raw.startsWith("/") && !raw.startsWith("//") && !raw.startsWith("/login")) {
+    return raw;
+  }
+  return "/dashboard";
+}
 
 export default function LoginPage() {
   const router = useRouter();
@@ -17,6 +27,19 @@ export default function LoginPage() {
   const [otp, setOtp] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const redirectTarget = useMemo(() => resolveSafeRedirectTarget(), []);
+
+  useEffect(() => {
+    let active = true;
+    void supabase.auth.getSession().then(({ data }) => {
+      if (active && data.session?.user) {
+        router.replace(redirectTarget);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [redirectTarget, router]);
 
   // 1. OAuth Login (Google & X)
   const handleOAuth = async (provider: "google" | "twitter") => {
@@ -25,7 +48,7 @@ export default function LoginPage() {
     const { error } = await supabase.auth.signInWithOAuth({
       provider,
       options: {
-        redirectTo: `${window.location.origin}/dashboard`,
+        redirectTo: `${window.location.origin}${redirectTarget}`,
       },
     });
     if (error) setError(error.message);
@@ -62,7 +85,7 @@ export default function LoginPage() {
         setError(signInError.message);
       }
     } else {
-      router.push("/dashboard");
+      router.push(redirectTarget);
     }
     setLoading(false);
   };
@@ -83,7 +106,7 @@ export default function LoginPage() {
     if (error) {
       setError(error.message);
     } else {
-      router.push("/dashboard");
+      router.push(redirectTarget);
     }
     setLoading(false);
   };
@@ -225,7 +248,7 @@ export default function LoginPage() {
           <form onSubmit={handleVerifyOtp} className="w-full flex flex-col animate-in slide-in-from-right-4 duration-300">
             <h1 className="text-2xl font-semibold text-center mb-3">Verify your email</h1>
             <p className="text-sm text-zinc-400 text-center mb-8">
-              We've emailed a one-time code to <br/>
+              We&apos;ve emailed a one-time code to <br/>
               <strong className="text-white">{email}</strong>.
             </p>
 

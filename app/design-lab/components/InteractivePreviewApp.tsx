@@ -91,7 +91,7 @@ export function InteractivePreviewApp({
       const res = await fetch(
         `/api/coding/live/preview?project=${encodeURIComponent(projectSlug)}`,
         {
-          headers: { "x-gyra-client": "gyra-forge" },
+          headers: workspaceClientHeaders(),
           cache: "no-store",
         },
       );

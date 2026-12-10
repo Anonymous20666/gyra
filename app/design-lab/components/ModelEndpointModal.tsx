@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { BrandLogo } from "./BrandFileIcons";
 import { GyraSelect } from "./GyraSelect";
+import { workspaceClientHeaders } from "../data/liveWorkspaceAdapter";
 import {
   ENDPOINT_PRESETS,
   validateCustomEndpoint,
@@ -123,10 +124,7 @@ export function ModelEndpointModal({
     try {
       const res = await fetch("/api/coding/live/capabilities", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-gyra-client": "gyra-forge",
-        },
+        headers: workspaceClientHeaders(),
         body: JSON.stringify({
           action: "ping_model",
           provider,

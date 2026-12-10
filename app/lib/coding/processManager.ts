@@ -191,9 +191,9 @@ async function resolveDefaultStartCommand(slug: string, port: number): Promise<s
   // 3. Check if there is a Python HTTP server file (`server.py`, `app.py`, `src/server.py`, `src/app.py`, `main.py`)
   const pyCandidates = ["server.py", "app.py", "src/server.py", "src/app.py", "main.py", "src/main.py"];
   for (const candidate of pyCandidates) {
-    const abs = path.join(root, candidate);
-    if (fs.existsSync(abs) && fs.statSync(abs).isFile()) {
-      const src = fs.readFileSync(abs, "utf8");
+    const abs = path.join(/*turbopackIgnore: true*/ root, candidate);
+    if (fs.existsSync(/*turbopackIgnore: true*/ abs) && fs.statSync(/*turbopackIgnore: true*/ abs).isFile()) {
+      const src = fs.readFileSync(/*turbopackIgnore: true*/ abs, "utf8");
       if (/\b(HTTPServer|ThreadingHTTPServer|FastAPI|Flask|aiohttp|tornado|serve_forever)\b/.test(src)) {
         return `python3 ${candidate}`;
       }

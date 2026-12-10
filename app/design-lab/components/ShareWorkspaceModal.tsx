@@ -16,6 +16,7 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { workspaceClientHeaders } from "../data/liveWorkspaceAdapter";
 import type { PrototypeProject, WorkspaceFile } from "../data/prototypeEngine";
 
 export interface LiveWorkspaceShareItem {
@@ -92,7 +93,7 @@ export function ShareWorkspaceModal({
         const res = await fetch(
           `/api/coding/live/share?project=${encodeURIComponent(project.slug)}`,
           {
-            headers: { "x-gyra-client": "gyra-forge" },
+            headers: workspaceClientHeaders(),
             cache: "no-store",
           },
         );
@@ -155,7 +156,7 @@ export function ShareWorkspaceModal({
     try {
       const res = await fetch("/api/coding/live/share", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: workspaceClientHeaders(),
         body: JSON.stringify({
           action: "create_and_send",
           project: project.slug,
@@ -212,6 +213,7 @@ export function ShareWorkspaceModal({
     try {
       const res = await fetch(`/api/coding/live/share?id=${encodeURIComponent(shareId)}`, {
         method: "DELETE",
+        headers: workspaceClientHeaders(),
       });
       if (res.ok) {
         setShares((prev) => prev.filter((s) => s.id !== shareId));

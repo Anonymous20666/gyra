@@ -308,7 +308,13 @@ export function resolveCodingModelRoutes(req: Request, requestedModelHint?: stri
       provider: "groq",
       key: process.env.GROQ_API_KEY,
       baseUrl: process.env.GROQ_BASE_URL || "https://api.groq.com/openai/v1",
-      defaultModel: process.env.CODING_MODEL || "llama-3.3-70b-versatile",
+      defaultModel: process.env.CODING_MODEL || "openai/gpt-oss-120b",
+    },
+    {
+      provider: "groq",
+      key: process.env.GROQ_API_KEY,
+      baseUrl: process.env.GROQ_BASE_URL || "https://api.groq.com/openai/v1",
+      defaultModel: "llama-3.3-70b-versatile",
     },
     {
       provider: "deepseek",
