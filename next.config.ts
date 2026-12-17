@@ -11,6 +11,7 @@ const nextConfig: NextConfig = {
     preloadEntriesOnStart: false,
     cpus: 1,
   },
+  turbopack: {},
   webpack: (config) => {
     config.cache = false;
     return config;
