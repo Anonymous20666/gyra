@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useRef } from "react";
+import { GyraPreBootScreen } from "@/app/components/GyraOrbitalLoader";
 import { useParams, useRouter } from "next/navigation";
 import { supabase } from "../../supabase";
 import { 
@@ -183,7 +184,7 @@ export default function ProjectWorkspace() {
     setActiveRoleMenu(null);
   };
 
-  if (loading) return <div className="min-h-screen bg-black flex items-center justify-center"><Loader2 className="w-8 h-8 text-indigo-500 animate-spin" /></div>;
+  if (loading) return <GyraPreBootScreen label="Loading project workspace…" />;
 
   return (
     <main className="min-h-screen bg-[#0a0a0f] text-white p-6 md:p-12">

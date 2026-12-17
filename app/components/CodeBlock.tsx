@@ -93,16 +93,16 @@ export default function CodeBlock({
     <div
       data-gyra-code-block="true"
       data-code-lang={badge}
-      className="my-3 w-full max-w-full min-w-0 overflow-hidden rounded-xl border border-white/[0.11] bg-[#0B0C10] text-zinc-100 shadow-xs"
+      className="my-3 w-full max-w-full min-w-0 overflow-hidden rounded-lg border border-white/[0.07] bg-transparent text-zinc-100"
     >
-      {/* Sticky Dark IDE Block Header Bar */}
-      <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-white/[0.08] bg-[#13151C]/98 px-3 py-1.5 backdrop-blur-xs">
+      {/* Quiet Matte IDE Block Header Bar matching dashboard canvas */}
+      <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-white/[0.06] bg-white/[0.02] px-3 py-1.5">
         <div className="flex min-w-0 items-center gap-2">
           <LanguageGlyph badge={badge} />
-          <span className="inline-flex items-center rounded-md border border-white/[0.1] bg-white/[0.05] px-1.5 py-0.5 font-mono text-[11px] font-semibold lowercase tracking-tight text-zinc-200">
+          <span className="font-mono text-[11px] font-medium lowercase tracking-tight text-zinc-300">
             {badge}
           </span>
-          <span className="shrink-0 font-mono text-[11px] tabular-nums text-zinc-400">
+          <span className="shrink-0 font-mono text-[11px] tabular-nums text-zinc-500">
             {lineCount} {lineCount === 1 ? "line" : "lines"}
           </span>
         </div>
@@ -133,8 +133,8 @@ export default function CodeBlock({
             title={wrapped ? "Switch to horizontal scroll" : "Wrap long lines"}
             className={`inline-flex h-6 items-center gap-1 rounded-md px-2 text-[11px] font-medium cursor-pointer transition-colors whitespace-nowrap touch-manipulation ${
               wrapped
-                ? "bg-sky-500/18 text-sky-300 border border-sky-400/30"
-                : "text-zinc-300 hover:bg-white/[0.07] hover:text-white"
+                ? "bg-white/[0.09] text-zinc-100"
+                : "text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-200"
             }`}
           >
             <WrapText className="h-3 w-3 shrink-0" strokeWidth={1.8} />
@@ -147,10 +147,10 @@ export default function CodeBlock({
             data-copy-code-btn="true"
             aria-label={copied ? "Copied code to clipboard" : "Copy code to clipboard"}
             title="Copy code"
-            className={`inline-flex h-6 items-center gap-1.5 rounded-md px-2 text-[11px] font-semibold cursor-pointer transition-colors whitespace-nowrap touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
+            className={`inline-flex h-6 items-center gap-1.5 rounded-md px-2 text-[11px] font-medium cursor-pointer transition-colors whitespace-nowrap touch-manipulation focus-visible:outline-none ${
               copied
-                ? "bg-emerald-500/18 text-emerald-300 border border-emerald-400/30"
-                : "bg-white/[0.06] text-zinc-200 hover:bg-white/[0.13] hover:text-white"
+                ? "bg-emerald-500/12 text-emerald-300"
+                : "text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-100"
             }`}
           >
             {copied ? (

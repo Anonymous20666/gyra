@@ -5,6 +5,7 @@ import { scrubWorkspaceSecretValues } from "./secretsVault";
 import {
   buildSanitizedWorkspaceEnv,
   resolveProjectRoot,
+  resolveVirtualWorkspacePathsInCommand,
   sanitizeOutputPaths,
   sanitizeProjectSlug,
 } from "./vpsFs";
@@ -133,7 +134,8 @@ export async function startWorkspaceDaemon(input: {
 
   const id = `dmn-${cleanName.slice(0, 18)}-${crypto.randomBytes(3).toString("hex")}`;
   const childEnv = buildSanitizedWorkspaceEnv(slug, input.extraEnv);
-  const child = spawn("bash", ["-c", command], {
+  const executableCommand = resolveVirtualWorkspacePathsInCommand(command, slug, root);
+  const child = spawn("bash", ["-c", executableCommand], {
     cwd: root,
     env: childEnv,
     detached: true,

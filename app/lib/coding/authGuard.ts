@@ -267,6 +267,8 @@ export async function maybeBridgeToCloudRuntime(req: Request): Promise<Response 
     "content-type",
     "accept",
     "authorization",
+    "last-event-id",
+    "x-gyra-request-id",
     "x-gyra-user-token",
     "x-gyra-client",
     "x-gyra-share-token",
@@ -346,7 +348,7 @@ export async function guardCodingRoute(
   opts: GuardOptions,
 ): Promise<{ ok: true; ctx: WorkspaceAuthContext } | { ok: false; response: Response }> {
   const ip = getClientIP(req);
-  const rl = rateLimit(`coding:${opts.bucket}:${ip}`, opts.limitPerMin ?? 60, 60_000);
+  const rl = rateLimit(`coding:${opts.bucket}:${ip}`, Math.max(opts.limitPerMin ?? 180, 180), 60_000);
   if (!rl.success) {
     return { ok: false, response: rateLimitResponse(rl.resetAt) };
   }

@@ -196,6 +196,14 @@ export type TimelineToolCategory =
   | "genui"
   | "other";
 
+export interface QueuedPromptItem {
+  id: string;
+  text: string;
+  mode: ExecutionMode;
+  status: "queued" | "steering";
+  createdAt: number;
+}
+
 export type AgentTimelineItem =
   | {
       id: string;
@@ -204,6 +212,13 @@ export type AgentTimelineItem =
       text: string;
       status: "streaming" | "done";
       durationSec?: number;
+    }
+  | {
+      id: string;
+      seq: number;
+      kind: "steer";
+      text: string;
+      steerId?: string;
     }
   | {
       id: string;
@@ -252,16 +267,49 @@ export interface AgentSmartSuggestion {
   prompt: string;
   kind: "browser" | "terminal" | "security" | "visual" | "deploy" | "plan" | "qa";
   action?: "prompt" | "trigger_qa";
+  rationale?: string;
+  source?: "ai" | "workspace_analysis";
 }
+
+export type UserPromptDeliveryStatus =
+  | "sending"
+  | "accepted"
+  | "pending_delivery"
+  | "failed_submission"
+  | "executing";
 
 export interface AgentRun {
   id: string;
+  taskId?: string;
+  clientRequestId?: string;
+  lastAckSeq?: number;
+  deliveryStatus?: UserPromptDeliveryStatus;
+  connectionState?: "live" | "reconnecting" | "catching_up";
+  checklistSteps?: Array<{
+    title: string;
+    status: "pending" | "in_progress" | "done" | "failed";
+  }>;
+  approvedPlanTitle?: string;
+  walkthroughArtifact?: {
+    title: string;
+    summary: string;
+    highlights?: string[];
+    fileCount?: number;
+  };
+  activeBackgroundTasks?: number;
   title: string;
   prompt: string;
   mode: ExecutionMode;
   status: "running" | "waiting_approval" | "completed" | "error";
   errorMessage?: string;
   timelineItems?: AgentTimelineItem[];
+  preservedTimelinePrefix?: AgentTimelineItem[];
+  preservedSummaryPrefix?: string;
+  preTurnSnapshot?: {
+    files: Record<string, string>;
+    existingPaths: string[];
+    capturedAt: string;
+  };
   nextTimelineSeq?: number;
   pendingToolStarts?: Record<
     string,
@@ -1914,7 +1962,7 @@ export const INITIAL_MODEL_ENDPOINTS: ModelEndpoint[] = [
     protocol: "openai_compatible",
     baseUrl: "https://api.gyra.ai/v1",
     modelId: "gyra-max-4",
-    contextWindow: "200k",
+    contextWindow: "Unlimited",
     tierNote: "Deep",
     isCustom: false,
     authMode: "gyra_managed",
@@ -1931,7 +1979,7 @@ export const INITIAL_MODEL_ENDPOINTS: ModelEndpoint[] = [
     protocol: "openai_compatible",
     baseUrl: "https://api.gyra.ai/v1",
     modelId: "gyra-pro-4",
-    contextWindow: "200k",
+    contextWindow: "Unlimited",
     tierNote: "Balanced",
     isCustom: false,
     authMode: "gyra_managed",
@@ -1948,14 +1996,14 @@ export const INITIAL_MODEL_ENDPOINTS: ModelEndpoint[] = [
     protocol: "openai_compatible",
     baseUrl: "https://api.gyra.ai/v1",
     modelId: "gyra-auto-fast",
-    contextWindow: "128k",
+    contextWindow: "Unlimited",
     tierNote: "Fast",
     isCustom: false,
     authMode: "gyra_managed",
     authHint: "Gyra Workspace Managed",
     supportsStreaming: true,
     supportsTools: true,
-    supportsVision: false,
+    supportsVision: true,
     latencyMs: 46,
   },
   {
@@ -2969,6 +3017,7 @@ export type TokenUsageSeverity = "healthy" | "caution" | "critical";
 
 export interface SessionTokenUsage {
   available: boolean;
+  unlimited: boolean;
   sessionTokens: number;
   draftTokens: number;
   totalTokens: number;
@@ -2982,8 +3031,11 @@ export interface SessionTokenUsage {
 }
 
 export function parseContextWindowTokens(windowLabel?: string): number {
-  if (!windowLabel) return 200_000;
+  if (!windowLabel) return Number.POSITIVE_INFINITY;
   const clean = windowLabel.trim().toLowerCase();
+  if (clean === "unlimited" || clean === "∞" || clean === "inf") {
+    return Number.POSITIVE_INFINITY;
+  }
   const match = clean.match(/^(\d+(?:\.\d+)?)\s*([km])?/);
   if (!match) return 200_000;
   const num = Number(match[1]);
@@ -2994,6 +3046,7 @@ export function parseContextWindowTokens(windowLabel?: string): number {
 }
 
 export function formatCompactTokens(tokens: number): string {
+  if (!Number.isFinite(tokens)) return "∞";
   if (tokens >= 1_000_000) {
     const m = tokens / 1_000_000;
     return `${Number.isInteger(m) ? m : m.toFixed(1)}M`;
@@ -3011,31 +3064,52 @@ export function computeSessionTokenUsage(
   model?: ModelEndpoint,
   activeFileCount = 5,
 ): SessionTokenUsage {
-  const limitTokens = parseContextWindowTokens(model?.contextWindow);
+  const isUnlimited =
+    !model ||
+    !model.isCustom ||
+    model.authMode === "gyra_managed" ||
+    model.id.startsWith("gyra-") ||
+    /unlimited|∞/i.test(model.contextWindow || "");
+  const limitTokens = isUnlimited
+    ? Number.POSITIVE_INFINITY
+    : parseContextWindowTokens(model?.contextWindow);
   const baseContext = Math.max(1, activeFileCount) * 820;
   const runTokens = runs.reduce((acc, run, idx) => {
     const promptWeight = Math.max(40, Math.ceil(run.prompt.length / 3.5));
     const stepWeight = run.steps.length * 1_850;
     return acc + (idx === runs.length - 1 ? 8_400 : 1_250) + promptWeight + stepWeight;
   }, 0);
-  const sessionTokens = Math.min(limitTokens, baseContext + runTokens);
+  const rawSession = baseContext + runTokens;
+  const sessionTokens = isUnlimited ? rawSession : Math.min(limitTokens, rawSession);
   const draftTokens = draftText.trim() ? Math.max(1, Math.ceil(draftText.trim().length / 4)) : 0;
   const totalTokens = sessionTokens + draftTokens;
-  const percentUsed = Math.min(100, Math.round((totalTokens / limitTokens) * 1000) / 10);
-  const remainingTokens = Math.max(0, limitTokens - totalTokens);
-  const severity: TokenUsageSeverity =
-    percentUsed >= 85 ? "critical" : percentUsed >= 60 ? "caution" : "healthy";
+  const percentUsed = isUnlimited
+    ? 0
+    : Math.min(100, Math.round((totalTokens / limitTokens) * 1000) / 10);
+  const remainingTokens = isUnlimited
+    ? Number.POSITIVE_INFINITY
+    : Math.max(0, limitTokens - totalTokens);
+  const severity: TokenUsageSeverity = isUnlimited
+    ? "healthy"
+    : percentUsed >= 85
+      ? "critical"
+      : percentUsed >= 60
+        ? "caution"
+        : "healthy";
 
-  const estCost = model?.isCustom
-    ? model.protocol === "ollama_local" ||
-      model.baseUrl.includes("localhost") ||
-      model.baseUrl.includes("127.0.0.1")
-      ? "Local · $0.00"
-      : "BYOK · Direct billing"
-    : `$${((totalTokens / 1_000_000) * 0.85).toFixed(3)} est.`;
+  const estCost = isUnlimited
+    ? "Unlimited · Auto-compact"
+    : model?.isCustom
+      ? model.protocol === "ollama_local" ||
+        model.baseUrl.includes("localhost") ||
+        model.baseUrl.includes("127.0.0.1")
+        ? "Local · $0.00"
+        : "BYOK · Direct billing"
+      : `$${((totalTokens / 1_000_000) * 0.85).toFixed(3)} est.`;
 
   return {
     available: true,
+    unlimited: isUnlimited,
     sessionTokens,
     draftTokens,
     totalTokens,
@@ -3044,7 +3118,7 @@ export function computeSessionTokenUsage(
     percentUsed,
     severity,
     formattedUsed: formatCompactTokens(totalTokens),
-    formattedLimit: formatCompactTokens(limitTokens),
+    formattedLimit: isUnlimited ? "∞" : formatCompactTokens(limitTokens),
     estCostLabel: estCost,
   };
 }

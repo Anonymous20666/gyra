@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { supabase } from "../../supabase" // 🚨 Fixed path to go up 3 levels
-import { Folder, Loader2 } from "lucide-react";
+import { Folder } from "lucide-react";
+import { GyraPreBootScreen } from "@/app/components/GyraOrbitalLoader";
 
 export default function SharedProjectView() {
   const params = useParams();
@@ -29,11 +30,7 @@ export default function SharedProjectView() {
     fetchProject();
   }, [projectId]);
 
-  if (loading) return (
-    <div className="min-h-screen bg-black flex items-center justify-center">
-      <Loader2 className="w-8 h-8 text-indigo-500 animate-spin" />
-    </div>
-  );
+  if (loading) return <GyraPreBootScreen label="Loading project…" />;
 
   if (!project) return (
     <div className="min-h-screen bg-black text-white flex items-center justify-center">

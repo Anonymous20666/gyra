@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
 import { guardCodingRoute } from "@/app/lib/coding/authGuard";
 import {
-  getWorkspacePreviewStatus,
-  startWorkspacePreview,
-  stopWorkspacePreview,
-} from "@/app/lib/coding/processManager";
+  runtimeControlPreview,
+  runtimeGetPreviewStatus,
+  runtimeSuspendSandbox,
+  runtimeWakeSandbox,
+} from "@/app/lib/coding/runtimeClient";
 import { sanitizeProjectSlug } from "@/app/lib/coding/vpsFs";
 
 export const dynamic = "force-dynamic";
@@ -15,7 +16,7 @@ export async function GET(req: Request) {
 
   const url = new URL(req.url);
   const slug = sanitizeProjectSlug(url.searchParams.get("project") || "gyra-starter");
-  const status = await getWorkspacePreviewStatus(slug);
+  const status = await runtimeGetPreviewStatus(slug);
   return NextResponse.json({ ok: true, preview: status });
 }
 
@@ -30,29 +31,38 @@ export async function POST(req: Request) {
   try {
     const body = (await req.json()) as {
       project?: string;
-      action?: "start" | "stop" | "restart" | "status";
+      action?: "start" | "stop" | "restart" | "status" | "keepalive" | "suspend" | "wake" | "suspend_sandbox";
       command?: string;
+      leaseMs?: number;
     };
 
     const slug = sanitizeProjectSlug(body.project || "gyra-starter");
     const action = body.action || "status";
 
-    if (action === "stop") {
-      const preview = stopWorkspacePreview(slug);
-      return NextResponse.json({ ok: true, preview });
+    if (action === "wake") {
+      const wake = await runtimeWakeSandbox(slug);
+      const preview = await runtimeGetPreviewStatus(slug);
+      return NextResponse.json({ ok: true, sandbox: wake, preview });
     }
 
-    if (action === "start" || action === "restart") {
-      const preview = await startWorkspacePreview(slug, body.command);
-      return NextResponse.json({
-        ok: preview.ready,
-        preview,
-        error: preview.error,
-      });
+    if (action === "suspend_sandbox") {
+      const susp = await runtimeSuspendSandbox(slug);
+      const preview = await runtimeGetPreviewStatus(slug);
+      return NextResponse.json({ ...susp, preview }, { status: susp.ok ? 200 : 409 });
     }
 
-    const preview = await getWorkspacePreviewStatus(slug);
-    return NextResponse.json({ ok: true, preview });
+    const result = await runtimeControlPreview({
+      slug,
+      action,
+      command: body.command,
+      leaseMs: body.leaseMs,
+    });
+
+    return NextResponse.json({
+      ok: result.ok,
+      preview: result.preview,
+      error: result.error,
+    });
   } catch (err) {
     return NextResponse.json(
       { ok: false, error: err instanceof Error ? err.message : "Preview operation failed" },

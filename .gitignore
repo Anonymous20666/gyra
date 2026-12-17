@@ -43,6 +43,7 @@ next-env.d.ts
 
 # Gyra local browser-use venv & runtime state
 .venv-browser-use/
+.gyra-browser-profiles/
 .gyra-engines.json
 __pycache__/
 *.pyc

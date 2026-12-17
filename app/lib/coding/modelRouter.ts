@@ -21,12 +21,176 @@ const DEFAULT_XPL_BASE_URL = "https://api.experientiallabs.ai/v1";
 // Tracks temporary quota / rate-limit cooldown timestamps per server route key
 const routeCooldownUntil = new Map<string, { until: number; hard: boolean }>();
 
+// Cached live `/v1/models` grant list per (apiUrl, keyPrefix) so retired aliases never fail in production
+const GRANTED_MODELS_CACHE_TTL_MS = 5 * 60_000;
+const grantedModelsCache = new Map<string, { expiresAt: number; ids: Set<string>; orderedIds: string[] }>();
+
+const RETIRED_ALIAS_REMAP: Record<string, string> = {
+  "deepseek-v4.1-flash:free": "deepseek-v4.1-flash-1017:free",
+  "qwen4-35b-a3b-uncensored:free": "deepseek-v4.1-flash-1214-uncensored:free",
+};
+
+const NON_CHAT_MODEL_PATTERN =
+  /(?:^clef\b|decisions|jev-latest|image|transcribe|diarize|tts|embed|deepgram|eleven_|whisper|moderation|realtime|audio|vision-only)/i;
+
+function normalizeRetiredAlias(modelId: string): string {
+  const trimmed = modelId.trim();
+  return RETIRED_ALIAS_REMAP[trimmed.toLowerCase()] ?? trimmed;
+}
+
+export async function fetchGrantedModelIds(
+  apiUrl: string,
+  apiKey: string,
+): Promise<{ ids: Set<string>; orderedIds: string[] } | null> {
+  const cleanUrl = apiUrl.replace(/\/+$/, "");
+  if (!cleanUrl || !apiKey) return null;
+  const cacheKey = `${cleanUrl}::${apiKey.slice(0, 10)}`;
+  const now = Date.now();
+  const cached = grantedModelsCache.get(cacheKey);
+  if (cached && cached.expiresAt > now) {
+    return { ids: cached.ids, orderedIds: cached.orderedIds };
+  }
+  try {
+    const res = await fetch(`${cleanUrl}/models`, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${apiKey}` },
+      signal: AbortSignal.timeout(4_500),
+      cache: "no-store",
+    });
+    if (!res.ok) return null;
+    const body = (await res.json().catch(() => null)) as { data?: Array<{ id?: string }> } | null;
+    if (!body || !Array.isArray(body.data)) return null;
+    const orderedIds = body.data
+      .map((item) => (typeof item?.id === "string" ? item.id.trim() : ""))
+      .filter(Boolean);
+    const ids = new Set(orderedIds);
+    grantedModelsCache.set(cacheKey, {
+      expiresAt: now + GRANTED_MODELS_CACHE_TTL_MS,
+      ids,
+      orderedIds,
+    });
+    return { ids, orderedIds };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Validates server-managed OpenAI-compatible routes against live `GET /v1/models` grants (5m cache).
+ * Automatically drops retired/ungranted aliases before dispatch and appends any healthy granted
+ * chat-capable `:free` models so upstream alias rotations never break the coding agent.
+ */
+export async function validateAndFilterGrantedRoutes(
+  routes: ResolvedModelRoute[],
+): Promise<ResolvedModelRoute[]> {
+  if (routes.length === 0) return routes;
+
+  const validated: ResolvedModelRoute[] = [];
+  const seenKeys = new Set<string>();
+  const checkedProviders = new Set<string>();
+
+  for (const route of routes) {
+    if (route.driver !== "ai_sdk_openai_compat" || !route.aiSdkModel) {
+      const key = `${route.driver}:${route.apiUrl}:${route.upstreamModelId}`;
+      if (!seenKeys.has(key)) {
+        seenKeys.add(key);
+        validated.push(route);
+      }
+      continue;
+    }
+
+    const granted = await fetchGrantedModelIds(route.apiUrl, route.apiKey);
+    if (!granted || granted.ids.size === 0) {
+      const key = `${route.driver}:${route.apiUrl}:${route.upstreamModelId}`;
+      if (!seenKeys.has(key)) {
+        seenKeys.add(key);
+        validated.push(route);
+      }
+      continue;
+    }
+
+    let resolvedId = normalizeRetiredAlias(route.upstreamModelId);
+    if (!granted.ids.has(resolvedId)) {
+      // Attempt prefix/family match on granted chat-capable free aliases (e.g., deepseek-v4.1-flash -> deepseek-v4.1-flash-1017:free)
+      const baseFamily = resolvedId.replace(/:free$/i, "").toLowerCase();
+      const familyMatch = granted.orderedIds.find(
+        (id) =>
+          id.toLowerCase().startsWith(baseFamily) &&
+          id.endsWith(":free") &&
+          !NON_CHAT_MODEL_PATTERN.test(id),
+      );
+      if (familyMatch) {
+        resolvedId = familyMatch;
+      } else {
+        // Skip ungranted alias instead of sending a doomed request
+        continue;
+      }
+    }
+
+    if (NON_CHAT_MODEL_PATTERN.test(resolvedId)) {
+      continue;
+    }
+
+    const dedupeKey = `${route.driver}:${route.apiUrl}:${resolvedId}`;
+    if (!seenKeys.has(dedupeKey)) {
+      seenKeys.add(dedupeKey);
+      if (resolvedId !== route.upstreamModelId) {
+        const client = createOpenAI({
+          baseURL: route.apiUrl,
+          apiKey: route.apiKey,
+          compatibility: "compatible",
+        });
+        validated.push({
+          ...route,
+          upstreamModelId: resolvedId,
+          aiSdkModel: client(resolvedId),
+        });
+      } else {
+        validated.push(route);
+      }
+    }
+
+    // For Gyra managed keys (`xpl_`), ensure at least one additional granted chat-capable `:free` backup exists
+    const providerKey = `${route.apiUrl}::${route.apiKey.slice(0, 10)}`;
+    if (route.apiKey.startsWith("xpl_") && !checkedProviders.has(providerKey)) {
+      checkedProviders.add(providerKey);
+      const client = createOpenAI({
+        baseURL: route.apiUrl,
+        apiKey: route.apiKey,
+        compatibility: "compatible",
+      });
+      const backupFreeIds = granted.orderedIds.filter(
+        (id) => id.endsWith(":free") && !NON_CHAT_MODEL_PATTERN.test(id),
+      );
+      for (const freeId of backupFreeIds) {
+        const bk = `${route.driver}:${route.apiUrl}:${freeId}`;
+        if (seenKeys.has(bk)) continue;
+        seenKeys.add(bk);
+        validated.push({
+          driver: "ai_sdk_openai_compat",
+          providerId: route.providerId,
+          publicModelLabel: freeId.includes("luna") ? "Gyra Max" : "Gyra Pro",
+          upstreamModelId: freeId,
+          supportsVision: /gpt-4o|gpt-6-luna|deepseek-v4\.1|claude|gemini|vision|vl/i.test(freeId),
+          supportsNativeTools: !/reasoner|r1|decisions|jev/i.test(freeId),
+          apiUrl: route.apiUrl,
+          apiKey: route.apiKey,
+          aiSdkModel: client(freeId),
+        });
+      }
+    }
+  }
+
+  // If live validation filtered out every single route (e.g., transient grant mismatch), keep original routes as last resort
+  return validated.length > 0 ? validated : routes;
+}
+
 function routeCacheKey(route: Pick<ResolvedModelRoute, "apiUrl" | "upstreamModelId" | "apiKey">): string {
   return `${route.apiUrl}::${route.upstreamModelId}::${route.apiKey.slice(0, 8)}`;
 }
 
 export function isQuotaOrUnavailableError(message: string): boolean {
-  return /org_token_rate_limit|insufficient_credits|model_requires_purchase|rate_limit|429|502|503|504|ai_unavailable|temporarily saturated|temporarily unavailable|quota/i.test(
+  return /free_limit_reached|daily free limit|resets at 00:00|billed to your credits|org_token_rate_limit|insufficient_credits|credit_hold|model_requires_purchase|not granted to this identity|promotion ended|native decisions, not chat|model_not_found|unknown_model|invalid_model|model.*not.*available|permission_error|rate_limit|rate limit|at capacity|retry in a few seconds|401|403|429|500|502|503|504|ai_unavailable|temporarily saturated|temporarily unavailable|quota|invalid_key|authentication_error|overloaded/i.test(
     message,
   );
 }
@@ -36,15 +200,26 @@ export function markModelRouteCooldown(
   errorMessage: string,
 ): void {
   const now = Date.now();
-  let cooldownMs = 45_000;
+  let cooldownMs = 30_000;
   let hard = false;
-  if (/org_token_rate_limit_day|resets at 00:00 UTC/i.test(errorMessage)) {
+  if (
+    /free_limit_reached|daily free limit|org_token_rate_limit_day|resets at 00:00/i.test(
+      errorMessage,
+    )
+  ) {
     const nextUtcMidnight = new Date();
     nextUtcMidnight.setUTCHours(24, 0, 5, 0);
     cooldownMs = Math.min(6 * 3600_000, Math.max(60_000, nextUtcMidnight.getTime() - now));
     hard = true;
-  } else if (/insufficient_credits|model_requires_purchase/i.test(errorMessage)) {
-    cooldownMs = 10 * 60_000;
+  } else if (/at capacity|retry in a few seconds|class_rate_limit|requests per minute|overloaded/i.test(errorMessage)) {
+    cooldownMs = 25_000;
+    hard = false;
+  } else if (
+    /not granted to this identity|promotion ended|native decisions, not chat|model_not_found|insufficient_credits|model_requires_purchase|invalid_key|authentication_error/i.test(
+      errorMessage,
+    )
+  ) {
+    cooldownMs = 30 * 60_000;
     hard = true;
   }
   routeCooldownUntil.set(routeCacheKey(route), { until: now + cooldownMs, hard });
@@ -52,27 +227,70 @@ export function markModelRouteCooldown(
 
 export function clearModelRouteCooldowns(): void {
   routeCooldownUntil.clear();
+  grantedModelsCache.clear();
 }
 
 export function sanitizeProviderErrorMessage(raw: string): string {
-  if (!raw) return "Model request failed.";
-  if (raw.startsWith("Gyra 1.0 upstream") || raw.startsWith("Gyra Max ")) {
-    return raw;
+  if (!raw) return "Model interrupted mid-step.";
+  const withoutUrls = raw.replace(/https?:\/\/[^\s)"]+/gi, "").trim();
+
+  // 1. Daily model quota / free tier cap (preserve exact reset time without leaking provider/model names)
+  if (/free_limit_reached|daily free limit|org_token_rate_limit_day|resets at 00:00/i.test(withoutUrls)) {
+    const resetMatch = withoutUrls.match(/resets?\s+at\s+[0-9:]+\s*UTC/i);
+    return resetMatch
+      ? `Daily model limit reached (${resetMatch[0].toLowerCase()}).`
+      : "Daily model limit reached (resets at 00:00 UTC).";
   }
-  if (/org_token_rate_limit_day/i.test(raw)) {
-    return "Gyra Max daily free-tier token allowance is currently reached (resets at 00:00 UTC). Connect an active API key or top up provider capacity to continue.";
+
+  // 2. API credits / token balance exhausted
+  if (/insufficient_credits|credit_hold|model_requires_purchase|billed to your credits|token allowance|usage limit|quota exceeded|out of credits/i.test(withoutUrls)) {
+    return "API token limit reached.";
   }
-  if (/class_rate_limit|requests per minute/i.test(raw)) {
-    return "Model per-minute request pacing window reached. Retry in a few seconds or connect a dedicated API key in Model Manager.";
+
+  // 3. Short-term rate limit / capacity burst
+  if (/at capacity|retry in a few seconds|class_rate_limit|requests per minute|rate.?limit|429|too many requests|temporarily saturated|capacity|overloaded/i.test(withoutUrls)) {
+    return "Rate limit reached — model is temporarily busy.";
   }
-  if (/insufficient_credits|model_requires_purchase/i.test(raw)) {
-    return "Selected model tier requires active provider credits. Switch model tier or connect an API key in Model Manager.";
+
+  // 4. Auth / invalid API key
+  if (/invalid_key|authentication_error|invalid api key|incorrect api key|unauthorized|\b401\b/i.test(withoutUrls)) {
+    return "API key is invalid or expired.";
   }
-  return raw
-    .replace(/https?:\/\/[^\s)"]+/gi, "[endpoint]")
-    .replace(/\b(experientiallabs|experiential\s+labs|openai\/gpt-oss-120b|gpt-6-luna(?::free)?|deepseek-v4\.1-flash(?::free)?|aion-[0-9.]+)\b/gi, "Gyra Runtime")
-    .replace(/\bxpl_[a-zA-Z0-9_]+/g, "[redacted]")
-    .replace(/\bgyra_[a-zA-Z0-9_]+/g, "[redacted]");
+
+  // 5. Context length exceeded
+  if (/context_length_exceeded|maximum context length|context window|too many tokens|prompt is too long|request too large/i.test(withoutUrls)) {
+    return "Conversation context limit reached — continue to compact and resume.";
+  }
+
+  // 6. Model retired / unavailable
+  if (/not granted to this identity|GET \/v1\/models|promotion ended|model_not_found|unknown_model/i.test(withoutUrls)) {
+    return "Selected model is unavailable.";
+  }
+
+  // 7. Tool-call schema hiccup
+  if (/Model tried to call unavailable tool|NoSuchToolError|InvalidToolArgumentsError|Available tools:/i.test(withoutUrls)) {
+    return "Model hit a tool mismatch — click Continue to resume.";
+  }
+
+  // 8. Connection / gateway / timeout / upstream abort
+  if (/<!doctype|<html|502 Bad Gateway|503 Service|504 Gateway|ECONNREFUSED|ECONNRESET|ETIMEDOUT|fetch failed|socket|timed.?out|timeout|stalled|network|aborted|worker restarted/i.test(withoutUrls)) {
+    return "Connection timed out while waiting for the model.";
+  }
+
+  // Never leak URLs, provider/model IDs, keys, or verbose internal stack/schema dumps
+  const scrubbed = withoutUrls
+    .replace(
+      /\b(experientiallabs|experiential\s+labs|openai\/gpt-oss-120b|gpt-6-luna(?::free)?|deepseek-v4\.1-flash(?:-[0-9]+)?(?:-uncensored)?(?::free)?|qwen4-[a-z0-9-]+(?::free)?|aion-[0-9.]+)\b/gi,
+      "Gyra",
+    )
+    .replace(/\bxpl_[a-zA-Z0-9_]+/g, "")
+    .replace(/\bgyra_[a-zA-Z0-9_]+/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!scrubbed || scrubbed.length > 140 || /[{}\[\]]|Available tools|stack|TypeError|SyntaxError/i.test(scrubbed)) {
+    return "Model interrupted unexpectedly — click Continue to resume.";
+  }
+  return scrubbed;
 }
 
 function inferProviderBaseUrl(provider: string, customBaseUrl?: string): string {
@@ -213,8 +431,10 @@ export function resolveCodingModelRoutes(req: Request, requestedModelHint?: stri
       aiKey.startsWith("xpl_") ? "gyra-ai" : "custom",
       process.env.GYRA_AI_BASE_URL || process.env.OPENAI_BASE_URL,
     );
-    const configuredMaxModel = process.env.GYRA_AI_MODEL || "gpt-6-luna:free";
-    const configuredProModel = (process.env.GYRA_AI_FALLBACK_MODEL || "").trim() || configuredMaxModel;
+    const configuredMaxModel = normalizeRetiredAlias(process.env.GYRA_AI_MODEL || "gpt-6-luna:free");
+    const configuredProModel = normalizeRetiredAlias(
+      (process.env.GYRA_AI_FALLBACK_MODEL || "").trim() || "deepseek-v4.1-flash-1017:free",
+    );
     const reqLower = (headerModelId || "").toLowerCase();
     const wantsProTier = reqLower.includes("gyra-pro");
     const wantsAutoTier = reqLower.includes("gyra-auto");
@@ -265,6 +485,32 @@ export function resolveCodingModelRoutes(req: Request, requestedModelHint?: stri
         apiUrl: aiBase,
         apiKey: aiKey,
         aiSdkModel: aiClient(secondUpstream),
+      });
+    }
+
+    const extraFreePool: Array<{ upstream: string; label: string }> = aiKey.startsWith("xpl_")
+      ? [
+          { upstream: "deepseek-v4.1-flash:free", label: "Gyra Pro" },
+          { upstream: "deepseek-v4.1-flash-1017:free", label: "Gyra Auto" },
+          { upstream: "gpt-6-luna:free", label: "Gyra Max" },
+          { upstream: "deepseek-v4.1-flash-1214-uncensored:free", label: "Gyra Auto" },
+        ]
+      : [];
+
+    const seenUpstreams = new Set<string>([firstUpstream, secondUpstream].filter(Boolean));
+    for (const extra of extraFreePool) {
+      if (seenUpstreams.has(extra.upstream)) continue;
+      seenUpstreams.add(extra.upstream);
+      rawRoutes.push({
+        driver: "ai_sdk_openai_compat",
+        providerId: "gyra-ai",
+        publicModelLabel: extra.label,
+        upstreamModelId: extra.upstream,
+        supportsVision: true,
+        supportsNativeTools: true,
+        apiUrl: aiBase,
+        apiKey: aiKey,
+        aiSdkModel: aiClient(extra.upstream),
       });
     }
   }

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabase } from "../supabase";
+import { GyraOrbitalLoader } from "../components/GyraOrbitalLoader";
 
 export default function JournalList() {
   const router = useRouter();
@@ -64,7 +65,9 @@ export default function JournalList() {
       {/* Entries List */}
       <div className="px-4 pt-6 space-y-6">
         {loading ? (
-          <div className="flex justify-center py-10"><div className="w-6 h-6 border-2 border-white border-t-transparent rounded-full animate-spin"></div></div>
+          <div className="flex justify-center py-12">
+            <GyraOrbitalLoader scale={0.5} label="Loading journal entries" />
+          </div>
         ) : filteredEntries.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-32 text-center">
              <div className="w-20 h-20 rounded-2xl bg-zinc-900 flex items-center justify-center mb-4">

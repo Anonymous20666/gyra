@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
+  Download,
   FilePlus2,
   Folder,
   FolderOpen,
@@ -41,6 +42,7 @@ interface IdeFolderTreeProps {
   onDeletePath?: (path: string, kind: "file" | "folder") => void;
   onDropMove?: (srcPath: string, destFolderPath: string) => void;
   onCopyPath?: (path: string) => void;
+  onDownloadPath?: (path: string, kind: "file" | "folder") => void;
 }
 
 function buildMergedIdeTree(
@@ -160,6 +162,7 @@ export function IdeFolderTree({
   onDeletePath,
   onDropMove,
   onCopyPath,
+  onDownloadPath,
 }: IdeFolderTreeProps) {
   const tree = useMemo(
     () => buildMergedIdeTree(files, directories, gitStatus, filterQuery),
@@ -360,6 +363,24 @@ export function IdeFolderTree({
                     className="h-1.5 w-1.5 rounded-full bg-amber-400 mr-0.5"
                   />
                 )}
+                {onDownloadPath && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onDownloadPath(node.path, "folder");
+                    }}
+                    title={`Download ${node.name}.zip`}
+                    aria-label={`Download ${node.name} as ZIP`}
+                    className={`rounded p-0.5 opacity-0 group-hover:opacity-100 focus:opacity-100 cursor-pointer transition-opacity ${
+                      dark
+                        ? "text-zinc-400 hover:bg-white/10 hover:text-white"
+                        : "text-zinc-500 hover:bg-black/10 hover:text-zinc-900"
+                    }`}
+                  >
+                    <Download className="h-3 w-3" />
+                  </button>
+                )}
                 {onCreateFileInFolder && (
                   <button
                     type="button"
@@ -465,6 +486,24 @@ export function IdeFolderTree({
               >
                 {node.gitBadge}
               </span>
+            )}
+            {onDownloadPath && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onDownloadPath(node.path, "file");
+                }}
+                title={`Download ${node.name}`}
+                aria-label={`Download ${node.name}`}
+                className={`rounded p-0.5 opacity-0 group-hover:opacity-100 focus:opacity-100 cursor-pointer transition-opacity ${
+                  dark
+                    ? "text-zinc-400 hover:bg-white/10 hover:text-white"
+                    : "text-zinc-500 hover:bg-black/10 hover:text-zinc-900"
+                }`}
+              >
+                <Download className="h-3 w-3" />
+              </button>
             )}
             <button
               type="button"
@@ -590,6 +629,23 @@ export function IdeFolderTree({
             >
               <Pencil className="h-3.5 w-3.5 shrink-0 opacity-75" />
               <span>Rename / Move…</span>
+            </button>
+          )}
+
+          {onDownloadPath && (
+            <button
+              type="button"
+              onClick={() => {
+                const { path, kind } = contextMenu;
+                setContextMenu(null);
+                onDownloadPath(path, kind);
+              }}
+              className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left cursor-pointer ${
+                dark ? "hover:bg-white/[0.08]" : "hover:bg-black/[0.05]"
+              }`}
+            >
+              <Download className="h-3.5 w-3.5 shrink-0 text-sky-400" />
+              <span>{contextMenu.kind === "folder" ? "Download Folder (.zip)" : "Download File"}</span>
             </button>
           )}
 

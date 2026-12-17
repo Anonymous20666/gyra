@@ -7,6 +7,7 @@ import {
   isQuotaOrUnavailableError,
   resolveCodingModelRoutes,
   streamGyraNativeChatCompletion,
+  validateAndFilterGrantedRoutes,
   type ResolvedModelRoute,
 } from "./modelRouter";
 import { readProjectMemoryOnDisk } from "./projectMemory";
@@ -433,9 +434,10 @@ export async function runIsolatedSubagent(input: SpawnSubagentInput): Promise<Sp
   }
 
   // Prefer native tool-calling routes first, then gyra_native_api XML tool loop
+  const validatedRoutes = await validateAndFilterGrantedRoutes(dedupedRoutes);
   const orderedRoutes = [
-    ...dedupedRoutes.filter((r) => Boolean(r.aiSdkModel)),
-    ...dedupedRoutes.filter((r) => !r.aiSdkModel && r.driver === "gyra_native_api"),
+    ...validatedRoutes.filter((r) => Boolean(r.aiSdkModel)),
+    ...validatedRoutes.filter((r) => !r.aiSdkModel && r.driver === "gyra_native_api"),
   ];
 
   const messages: CoreMessage[] = [{ role: "user", content: input.task }];

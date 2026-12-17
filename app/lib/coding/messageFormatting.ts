@@ -132,6 +132,7 @@ export interface SanitizedHrefResult {
   kind: "external" | "mailto" | "local_preview" | "workspace_file";
   filePath?: string;
   fileLine?: number;
+  fileEndLine?: number;
 }
 
 /**
@@ -163,11 +164,13 @@ export function sanitizeLinkHref(rawHref?: string | null): SanitizedHrefResult |
       if (!filePath) return null;
       const params = new URLSearchParams(query);
       const lineNum = Number(params.get("line") || "");
+      const endLineNum = Number(params.get("endLine") || "");
       return {
         safeHref: `#file:${filePath}`,
         kind: "workspace_file",
         filePath,
         fileLine: Number.isFinite(lineNum) && lineNum > 0 ? lineNum : undefined,
+        fileEndLine: Number.isFinite(endLineNum) && endLineNum > 0 ? endLineNum : undefined,
       };
     } catch {
       return null;
@@ -391,6 +394,7 @@ const FRAMEWORK_NOUN_DENYLIST = new Set([
 export interface ResolvedWorkspaceFileRef {
   path: string;
   line?: number;
+  endLine?: number;
   col?: number;
   display: string;
 }
@@ -408,12 +412,14 @@ export function resolveWorkspaceFileToken(
   // Extract optional :line(:col) or #Lline(-Lend)
   let basePart = trimmed;
   let line: number | undefined;
+  let endLine: number | undefined;
   let col: number | undefined;
 
-  const hashMatch = /^(.*?)#L(\d+)(?:-L?\d+)?$/i.exec(basePart);
+  const hashMatch = /^(.*?)#L(\d+)(?:-L?(\d+))?$/i.exec(basePart);
   if (hashMatch) {
     basePart = hashMatch[1];
     line = Number(hashMatch[2]);
+    if (hashMatch[3]) endLine = Number(hashMatch[3]);
   } else {
     const colonMatch = /^(.*?):(\d+)(?::(\d+))?$/.exec(basePart);
     if (colonMatch) {
@@ -446,16 +452,18 @@ export function resolveWorkspaceFileToken(
     return {
       path: normalized,
       line,
+      endLine,
       col,
       display: trimmed,
     };
   }
 
-  // If token includes a path separator or explicit :line and matches a unique suffix in knownFiles
-  if (normalized.includes("/") || line !== undefined) {
+  // Match unique basename or path suffix in knownFiles (e.g. `app.js`, `verified.png`, `src/server.js:12`)
+  const hasFileExt = /\.[a-z0-9]{1,8}$/i.test(normalized);
+  if (normalized.includes("/") || line !== undefined || hasFileExt) {
     let matched: string | null = null;
     for (const candidate of knownFiles) {
-      if (candidate.endsWith(`/${normalized}`)) {
+      if (candidate === normalized || candidate.endsWith(`/${normalized}`)) {
         if (matched !== null) {
           matched = null;
           break;
@@ -467,6 +475,7 @@ export function resolveWorkspaceFileToken(
       return {
         path: matched,
         line,
+        endLine,
         col,
         display: trimmed,
       };
@@ -476,9 +485,104 @@ export function resolveWorkspaceFileToken(
   return null;
 }
 
-export function buildWorkspaceFileHref(path: string, line?: number): string {
+/**
+ * Extracts the exact edited line range (`startLine..endLine`) in the new file from a unified
+ * diff string, a `L12-45` range hint, or an `(originalContent, content)` comparison so clicking
+ * an edited file in chat scrolls directly to and highlights the exact modified region.
+ */
+export function extractEditedLineRange(params: {
+  unifiedDiff?: string;
+  originalContent?: string;
+  content?: string;
+  rangeHint?: string;
+}): { startLine: number; endLine: number } | null {
+  const { unifiedDiff, originalContent, content, rangeHint } = params;
+
+  // 1. Explicit range hint like `L180-320` or `L42`
+  if (rangeHint) {
+    const m = /L(\d+)(?:\s*[-–]\s*L?(\d+))?/i.exec(rangeHint);
+    if (m) {
+      const s = Number(m[1]);
+      const e = m[2] ? Number(m[2]) : s;
+      if (Number.isFinite(s) && s > 0) {
+        return { startLine: s, endLine: Math.max(s, Number.isFinite(e) ? e : s) };
+      }
+    }
+  }
+
+  // 2. Unified diff (`@@ -oldStart,oldCount +newStart,newCount @@` + actual added/modified lines)
+  if (unifiedDiff && unifiedDiff.trim()) {
+    let curNewLine = 1;
+    let firstChanged: number | null = null;
+    let lastChanged: number | null = null;
+    let hunkFallbackStart: number | null = null;
+    let inHunk = false;
+
+    for (const rawLine of unifiedDiff.split("\n")) {
+      const hunk = /^@@\s+-\d+(?:,\d+)?\s+\+(\d+)(?:,(\d+))?\s+@@/.exec(rawLine);
+      if (hunk) {
+        curNewLine = Math.max(1, Number(hunk[1]));
+        if (hunkFallbackStart === null) hunkFallbackStart = curNewLine;
+        inHunk = true;
+        continue;
+      }
+      if (!inHunk) continue;
+      if (rawLine.startsWith("+") && !rawLine.startsWith("+++")) {
+        if (firstChanged === null) firstChanged = curNewLine;
+        lastChanged = curNewLine;
+        curNewLine += 1;
+      } else if (rawLine.startsWith("-") && !rawLine.startsWith("---")) {
+        if (firstChanged === null) firstChanged = curNewLine;
+        if (lastChanged === null) lastChanged = curNewLine;
+      } else if (rawLine.startsWith(" ")) {
+        // Stop expanding range once we leave the first contiguous edited hunk
+        if (firstChanged !== null && lastChanged !== null && curNewLine - lastChanged > 8) {
+          break;
+        }
+        curNewLine += 1;
+      }
+    }
+
+    if (firstChanged !== null) {
+      return {
+        startLine: firstChanged,
+        endLine: Math.max(firstChanged, lastChanged ?? firstChanged),
+      };
+    }
+    if (hunkFallbackStart !== null) {
+      return { startLine: hunkFallbackStart, endLine: hunkFallbackStart };
+    }
+  }
+
+  // 3. Direct line comparison between originalContent and current content
+  if (typeof content === "string" && typeof originalContent === "string" && originalContent !== content) {
+    const oldLines = originalContent.split("\n");
+    const newLines = content.split("\n");
+    let prefix = 0;
+    const minLen = Math.min(oldLines.length, newLines.length);
+    while (prefix < minLen && oldLines[prefix] === newLines[prefix]) {
+      prefix += 1;
+    }
+    let oldEnd = oldLines.length - 1;
+    let newEnd = newLines.length - 1;
+    while (oldEnd >= prefix && newEnd >= prefix && oldLines[oldEnd] === newLines[newEnd]) {
+      oldEnd -= 1;
+      newEnd -= 1;
+    }
+    const startLine = Math.min(newLines.length, prefix + 1);
+    const endLine = Math.max(startLine, Math.min(newLines.length, newEnd + 1));
+    if (startLine > 0) {
+      return { startLine, endLine: Math.min(endLine, startLine + 60) };
+    }
+  }
+
+  return null;
+}
+
+export function buildWorkspaceFileHref(path: string, line?: number, endLine?: number): string {
   const base = `gyra-file://${encodeURIComponent(path)}`;
-  return line ? `${base}?line=${line}` : base;
+  if (!line) return base;
+  return endLine && endLine > line ? `${base}?line=${line}&endLine=${endLine}` : `${base}?line=${line}`;
 }
 
 const BARE_URL_OR_PATH_REGEX =
@@ -687,7 +791,7 @@ export function createRemarkSmartLinksPlugin(options: {
                     }
                     nextChildren.push({
                       type: "link",
-                      url: buildWorkspaceFileHref(resolved.path, resolved.line),
+                      url: buildWorkspaceFileHref(resolved.path, resolved.line, resolved.endLine),
                       children: [{ type: "text", value: resolved.display }],
                     });
                     lastIndex = matchIndex + fullMatch.length;

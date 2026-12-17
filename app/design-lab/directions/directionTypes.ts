@@ -1,6 +1,7 @@
 import type {
   ActiveQuestionFlow,
   AgentRun,
+  AgentSmartSuggestion,
   ConnectorItem,
   ConversationThread,
   DiffSuggestion,
@@ -9,6 +10,7 @@ import type {
   ModelEndpoint,
   PrototypeProject,
   PrototypeSettingsState,
+  QueuedPromptItem,
   ShipModalTab,
   StageTab,
   TerminalEntry,
@@ -69,7 +71,20 @@ export interface DirectionSharedProps {
   activeRunId: string;
   onSelectRun: (runId: string) => void;
   onSubmitPrompt: (prompt: string, mode: ExecutionMode) => void;
+  aiSuggestions?: AgentSmartSuggestion[];
+  aiSuggestionsLoading?: boolean;
+  aiSuggestionsSource?: "ai" | "workspace_analysis";
+  aiSuggestionsDismissed?: boolean;
+  onRefreshAiSuggestions?: () => void;
+  onDismissAiSuggestions?: () => void;
+  queuedPrompts?: QueuedPromptItem[];
+  onEditQueuedPrompt?: (id: string) => void;
+  onDeleteQueuedPrompt?: (id: string) => void;
+  onSteerQueuedPrompt?: (id: string) => void;
+  onRevertSteeringToPrompt?: (id: string) => void;
+  composerExternalInsert?: { text: string; nonce: number; replace?: boolean } | null;
   onRetryRun?: (runId: string) => void;
+  onReverseRun?: (runId: string) => void;
   onApprovePlan: (runId: string, approvedSteps?: string[]) => void;
   onStopRun: (runId: string) => void;
   browserUrl: string;

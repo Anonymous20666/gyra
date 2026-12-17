@@ -8,6 +8,7 @@ import {
   ArrowRight,
   ArrowUp,
   Bot,
+  Camera,
   ChevronDown,
   ChevronUp,
   FileText,
@@ -21,7 +22,9 @@ import {
   Search,
   Send,
   Sparkles,
+  Square,
   Terminal,
+  Video,
   X,
 } from "lucide-react";
 import { workspaceClientHeaders } from "../data/liveWorkspaceAdapter";
@@ -80,6 +83,15 @@ export function BrowserStageView({
   const [localServerUrl, setLocalServerUrl] = useState<string | null>(null);
   const wheelTimerRef = useRef<number | null>(null);
   const [loading, setLoading] = useState(false);
+  const [capturingShot, setCapturingShot] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [savingRecording, setSavingRecording] = useState(false);
+  const [lastCapture, setLastCapture] = useState<{
+    kind: "image" | "video";
+    path: string;
+    url: string;
+    durationSec?: number;
+  } | null>(null);
   const [offline, setOffline] = useState(false);
   const [statusNote, setStatusNote] = useState("Connecting to Gyra Cloud Browser…");
   const [browserState, setBrowserState] = useState<LiveBrowserState | null>(null);
@@ -371,6 +383,119 @@ export function BrowserStageView({
 
           <button
             type="button"
+            data-testid="browser-screenshot-btn"
+            disabled={capturingShot || offline}
+            onClick={async () => {
+              setCapturingShot(true);
+              try {
+                const res = await fetch("/api/coding/browser", {
+                  method: "POST",
+                  headers: workspaceClientHeaders(),
+                  body: JSON.stringify({ action: "screenshot", session: projectSlug }),
+                });
+                const data = (await res.json()) as {
+                  ok?: boolean;
+                  savedRelativePath?: string;
+                  rawPreviewUrl?: string;
+                  error?: string;
+                };
+                if (res.ok && data.ok && data.savedRelativePath && data.rawPreviewUrl) {
+                  setLastCapture({
+                    kind: "image",
+                    path: data.savedRelativePath,
+                    url: data.rawPreviewUrl,
+                  });
+                  onNotify(`Saved browser screenshot to ${data.savedRelativePath}`);
+                } else {
+                  onNotify(data.error || "Screenshot failed");
+                }
+              } finally {
+                setCapturingShot(false);
+              }
+            }}
+            title="Take screenshot of current browser page"
+            aria-label="Take browser screenshot"
+            className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium cursor-pointer transition-colors disabled:opacity-45 ${
+              dark ? "border-white/10 text-zinc-300 hover:bg-white/[0.06] hover:text-white" : "border-zinc-200 text-zinc-700 hover:bg-zinc-100"
+            }`}
+          >
+            {capturingShot ? <Loader2 className="h-3 w-3 animate-spin" /> : <Camera className="h-3 w-3" />}
+            <span className="hidden lg:inline">Shot</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="browser-record-btn"
+            disabled={savingRecording || offline}
+            onClick={async () => {
+              if (!recording) {
+                try {
+                  const res = await fetch("/api/coding/browser", {
+                    method: "POST",
+                    headers: workspaceClientHeaders(),
+                    body: JSON.stringify({ action: "record_start", session: projectSlug }),
+                  });
+                  if (res.ok) {
+                    setRecording(true);
+                    setStatusNote("Recording browser screen — click Stop Rec when finished");
+                  }
+                } catch {
+                  onNotify("Could not start browser recording");
+                }
+              } else {
+                setSavingRecording(true);
+                try {
+                  const res = await fetch("/api/coding/browser", {
+                    method: "POST",
+                    headers: workspaceClientHeaders(),
+                    body: JSON.stringify({ action: "record_stop", session: projectSlug }),
+                  });
+                  const data = (await res.json()) as {
+                    ok?: boolean;
+                    savedRelativePath?: string;
+                    rawPreviewUrl?: string;
+                    durationSec?: number;
+                    error?: string;
+                  };
+                  setRecording(false);
+                  if (res.ok && data.ok && data.savedRelativePath && data.rawPreviewUrl) {
+                    setLastCapture({
+                      kind: "video",
+                      path: data.savedRelativePath,
+                      url: data.rawPreviewUrl,
+                      durationSec: data.durationSec,
+                    });
+                    onNotify(`Saved ${data.durationSec ?? ""}s screen recording to ${data.savedRelativePath}`);
+                  } else {
+                    onNotify(data.error || "Could not save recording");
+                  }
+                } finally {
+                  setSavingRecording(false);
+                }
+              }
+            }}
+            title={recording ? "Stop recording & save MP4" : "Record browser screen to MP4"}
+            aria-label={recording ? "Stop browser recording" : "Start browser recording"}
+            className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium cursor-pointer transition-colors disabled:opacity-45 ${
+              recording
+                ? "border-rose-500/50 bg-rose-500/15 text-rose-300"
+                : dark
+                  ? "border-white/10 text-zinc-300 hover:bg-white/[0.06] hover:text-white"
+                  : "border-zinc-200 text-zinc-700 hover:bg-zinc-100"
+            }`}
+          >
+            {savingRecording ? (
+              <Loader2 className="h-3 w-3 animate-spin" />
+            ) : recording ? (
+              <Square className="h-3 w-3 fill-current" />
+            ) : (
+              <Video className="h-3 w-3" />
+            )}
+            <span className="hidden lg:inline">{recording ? "Stop Rec" : "Rec"}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => {
               setShowDomTags((v) => !v);
               setDrawerTab("elements");
@@ -427,6 +552,41 @@ export function BrowserStageView({
             >
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
               <span>Workspace App ({localServerUrl.replace("http://127.0.0.1", "")})</span>
+            </button>
+          )}
+          {[
+            { label: "WhatsApp", url: "https://web.whatsapp.com" },
+            { label: "Telegram", url: "https://web.telegram.org" },
+            { label: "Discord", url: "https://discord.com/app" },
+          ].map((appLink) => (
+            <button
+              key={appLink.label}
+              type="button"
+              onClick={() => navigateTo(appLink.url)}
+              title={`Open ${appLink.label} (persistent browser login saved per workspace)`}
+              className={`inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-0.5 text-[10.5px] font-medium cursor-pointer transition-colors ${
+                dark
+                  ? "border-white/[0.08] bg-white/[0.03] text-zinc-300 hover:bg-white/[0.08] hover:text-white"
+                  : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-100"
+              }`}
+            >
+              <span>{appLink.label}</span>
+            </button>
+          ))}
+          {lastCapture && (
+            <button
+              type="button"
+              onClick={() =>
+                onSendErrorToAgent(
+                  lastCapture.kind === "video"
+                    ? `Watch and review this browser screen recording [Video: ${lastCapture.path.split("/").pop()} (${lastCapture.durationSec ?? 0}s) at @${lastCapture.path}]`
+                    : `Inspect this browser screenshot [Image: ${lastCapture.path.split("/").pop()} at @${lastCapture.path}]`,
+                )
+              }
+              className="inline-flex shrink-0 items-center gap-1 rounded-md border border-sky-400/35 bg-sky-500/15 px-2 py-0.5 text-[10.5px] font-medium text-sky-300 hover:bg-sky-500/25 cursor-pointer"
+            >
+              <Send className="h-2.5 w-2.5" />
+              <span>Send {lastCapture.kind === "video" ? "Recording" : "Screenshot"} to AI</span>
             </button>
           )}
           {browserTabs.map((tab) => {

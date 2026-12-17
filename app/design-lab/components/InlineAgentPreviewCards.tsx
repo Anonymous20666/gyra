@@ -137,13 +137,13 @@ export function InlineAgentPreviewCards({
   if (!previews || previews.length === 0) return null;
 
   const cardSurface = dark
-    ? "bg-[#121216] border-white/[0.09] text-[#F4F4F6]"
-    : "bg-white border-black/[0.09] text-[#0C0E12]";
+    ? "bg-transparent border-white/[0.065] text-[#ECEDF0]"
+    : "bg-transparent border-[#E0DCD4] text-[#14161A]";
   const headerSurface = dark
-    ? "bg-white/[0.025] border-white/[0.07]"
-    : "bg-[#F7F6F3] border-black/[0.07]";
-  const muted = dark ? "text-[#9A9FA9]" : "text-[#4D5462]";
-  const subtleDivider = dark ? "border-white/[0.07]" : "border-black/[0.07]";
+    ? "bg-white/[0.015] border-white/[0.06]"
+    : "bg-black/[0.02] border-[#E3DFD7]";
+  const muted = dark ? "text-[#8B909C]" : "text-[#555B68]";
+  const subtleDivider = dark ? "border-white/[0.06]" : "border-[#E3DFD7]";
   const okText = dark ? "text-emerald-400" : "text-emerald-700";
   const warnText = dark ? "text-amber-300" : "text-amber-700";
   const openBtnClass = dark

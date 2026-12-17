@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { guardCodingRoute } from "@/app/lib/coding/authGuard";
+import {
+  captureWorkspaceBrowserScreenshot,
+  recordWorkspaceBrowserClip,
+} from "@/app/lib/coding/browserScreenshot";
 import { sanitizeProjectSlug } from "@/app/lib/coding/vpsFs";
 
 export const dynamic = "force-dynamic";
@@ -124,6 +128,37 @@ export async function POST(req: NextRequest) {
         endpoint = "/agent/run";
         payload = { task: body.task ?? "", url: body.url, session };
         break;
+      case "screenshot": {
+        const shot = await captureWorkspaceBrowserScreenshot({
+          slug: session,
+          url: body.url,
+          selector: body.selector,
+        });
+        return NextResponse.json({
+          ok: true,
+          url: shot.url,
+          title: shot.title,
+          savedRelativePath: shot.savedRelativePath,
+          rawPreviewUrl: shot.rawPreviewUrl,
+          byteSize: shot.byteSize,
+          layout: shot.layout,
+        });
+      }
+      case "record_start":
+      case "record_stop":
+      case "record_clip": {
+        const rec = await recordWorkspaceBrowserClip({
+          slug: session,
+          action:
+            action === "record_start"
+              ? "start"
+              : action === "record_stop"
+                ? "stop"
+                : "record_clip",
+          url: body.url,
+        });
+        return NextResponse.json(rec);
+      }
       default:
         return NextResponse.json(
           { ok: false, error: `Unsupported browser action: ${action}` },

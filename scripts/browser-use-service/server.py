@@ -20,7 +20,10 @@ import ipaddress
 import json
 import os
 import re
+import shutil
 import socket
+import subprocess
+import tempfile
 import time
 from collections import OrderedDict, deque
 from contextlib import asynccontextmanager
@@ -39,8 +42,16 @@ CHROMIUM_PATH = os.environ.get(
 CDP_PORT = int(os.environ.get("GYRA_CDP_PORT", "9224"))
 VIEWPORT_W = 1280
 VIEWPORT_H = 800
-MAX_SESSIONS = 6
+MAX_SESSIONS = 4
 SESSION_IDLE_SEC = 20 * 60
+PROFILES_ROOT = os.environ.get(
+    "GYRA_BROWSER_PROFILES_DIR",
+    "/var/opt/projects/gyra/.gyra-browser-profiles",
+)
+DESKTOP_CHROME_UA = (
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
+)
 
 
 def _sanitize_session_id(raw: str | None) -> str:
@@ -120,6 +131,10 @@ class WorkspaceBrowserSession:
         self.last_used_ts: float = time.time()
         self.viewport_w = VIEWPORT_W
         self.viewport_h = VIEWPORT_H
+        self.recording = False
+        self.record_frames: list[bytes] = []
+        self.record_started_ts: float = 0.0
+        self._record_task: asyncio.Task[Any] | None = None
         self._attach_listeners(page)
 
     def _attach_listeners(self, page: Page) -> None:
@@ -261,10 +276,51 @@ class WorkspaceBrowserSession:
         }
 
     async def close(self) -> None:
+        self.recording = False
+        if self._record_task and not self._record_task.done():
+            self._record_task.cancel()
         try:
             await self.context.close()
         except Exception:
             pass
+
+
+def _encode_jpeg_frames_to_mp4(frames: list[bytes], fps: float = 6.0) -> bytes:
+    if not frames:
+        raise ValueError("No frames captured for recording.")
+    tmp_dir = tempfile.mkdtemp(prefix="gyra-rec-")
+    try:
+        for idx, raw in enumerate(frames):
+            with open(os.path.join(tmp_dir, f"frame_{idx:05d}.jpg"), "wb") as f:
+                f.write(raw)
+        out_mp4 = os.path.join(tmp_dir, "recording.mp4")
+        safe_fps = max(2.0, min(15.0, float(fps)))
+        cmd = [
+            "ffmpeg",
+            "-y",
+            "-framerate",
+            f"{safe_fps:.2f}",
+            "-i",
+            os.path.join(tmp_dir, "frame_%05d.jpg"),
+            "-vf",
+            "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-crf",
+            "24",
+            "-pix_fmt",
+            "yuv420p",
+            "-movflags",
+            "+faststart",
+            out_mp4,
+        ]
+        subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=40)
+        with open(out_mp4, "rb") as f:
+            return f.read()
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
 class BrowserSessionPool:
@@ -274,30 +330,35 @@ class BrowserSessionPool:
         self._pool_lock = asyncio.Lock()
         self._sessions: OrderedDict[str, WorkspaceBrowserSession] = OrderedDict()
 
+    async def _ensure_playwright(self) -> Any:
+        if self._pw is None:
+            self._pw = await async_playwright().start()
+        return self._pw
+
     async def _ensure_browser(self) -> Browser:
         if self._browser and self._browser.is_connected():
             return self._browser
-        if self._pw is None:
-            self._pw = await async_playwright().start()
+        pw = await self._ensure_playwright()
         launch_kwargs: dict[str, Any] = {
             "headless": True,
             "args": [
                 "--no-sandbox",
                 "--disable-setuid-sandbox",
                 "--disable-dev-shm-usage",
+                "--disable-blink-features=AutomationControlled",
                 f"--remote-debugging-port={CDP_PORT}",
             ],
         }
         if os.path.exists(CHROMIUM_PATH):
             launch_kwargs["executable_path"] = CHROMIUM_PATH
-        self._browser = await self._pw.chromium.launch(**launch_kwargs)
+        self._browser = await pw.chromium.launch(**launch_kwargs)
         return self._browser
 
     async def get_session(self, raw_session_id: str | None = None) -> WorkspaceBrowserSession:
         sid = _sanitize_session_id(raw_session_id)
         async with self._pool_lock:
             now = time.time()
-            # Reap idle sessions
+            # Reap idle sessions (persistent profile stays saved on disk so logins survive!)
             stale = [
                 k
                 for k, sess in self._sessions.items()
@@ -321,17 +382,56 @@ class BrowserSessionPool:
                 _, oldest = self._sessions.popitem(last=False)
                 await oldest.close()
 
-            browser = await self._ensure_browser()
-            context = await browser.new_context(
-                viewport={"width": VIEWPORT_W, "height": VIEWPORT_H},
-                device_scale_factor=1,
-            )
-            page = await context.new_page()
-            sess = WorkspaceBrowserSession(sid, context, page)
+            pw = await self._ensure_playwright()
+            profile_dir = os.path.join(PROFILES_ROOT, sid)
+            os.makedirs(profile_dir, mode=0o700, exist_ok=True)
+            # Remove stale Chromium SingletonLock if an earlier container/service crashed
+            for lock_name in ("SingletonLock", "SingletonCookie", "SingletonSocket"):
+                lock_path = os.path.join(profile_dir, lock_name)
+                if os.path.lexists(lock_path):
+                    try:
+                        os.unlink(lock_path)
+                    except Exception:
+                        pass
+
+            persistent_kwargs: dict[str, Any] = {
+                "headless": True,
+                "viewport": {"width": VIEWPORT_W, "height": VIEWPORT_H},
+                "device_scale_factor": 1,
+                "user_agent": DESKTOP_CHROME_UA,
+                "locale": "en-US",
+                "args": [
+                    "--no-sandbox",
+                    "--disable-setuid-sandbox",
+                    "--disable-dev-shm-usage",
+                    "--disable-blink-features=AutomationControlled",
+                ],
+            }
+            if os.path.exists(CHROMIUM_PATH):
+                persistent_kwargs["executable_path"] = CHROMIUM_PATH
+
             try:
-                await page.goto("https://example.com", wait_until="domcontentloaded", timeout=12000)
+                context = await pw.chromium.launch_persistent_context(profile_dir, **persistent_kwargs)
             except Exception:
-                pass
+                # Safe fallback to isolated context if persistent profile dir is locked
+                browser = await self._ensure_browser()
+                context = await browser.new_context(
+                    viewport={"width": VIEWPORT_W, "height": VIEWPORT_H},
+                    device_scale_factor=1,
+                    user_agent=DESKTOP_CHROME_UA,
+                    locale="en-US",
+                )
+
+            await context.add_init_script(
+                "Object.defineProperty(navigator, 'webdriver', { get: () => undefined });"
+            )
+            page = context.pages[0] if context.pages else await context.new_page()
+            sess = WorkspaceBrowserSession(sid, context, page)
+            if not page.url or page.url == "about:blank":
+                try:
+                    await page.goto("https://example.com", wait_until="domcontentloaded", timeout=12000)
+                except Exception:
+                    pass
             self._sessions[sid] = sess
             return sess
 
@@ -409,6 +509,15 @@ class ScreenshotReq(BaseModel):
     fullPage: bool = False
     width: int | None = Field(default=None, ge=320, le=1920)
     height: int | None = Field(default=None, ge=320, le=1400)
+
+
+class RecordReq(BaseModel):
+    session: str | None = None
+    action: str = "record_clip"  # start | stop | record_clip
+    url: str | None = None
+    durationSec: float = Field(default=4.0, ge=1.0, le=15.0)
+    fps: float = Field(default=6.0, ge=2.0, le=10.0)
+    actions: list[dict[str, Any]] | None = None
 
 
 class AgentRunReq(BaseModel):
@@ -739,6 +848,123 @@ async def session_screenshot(req: ScreenshotReq) -> dict[str, Any]:
             "title": await sess.page.title(),
             "pngBase64": base64.b64encode(png_bytes).decode("ascii"),
             "layout": layout,
+        }
+
+
+@app.post("/session/record")
+async def session_record(req: RecordReq) -> dict[str, Any]:
+    sess = await pool.get_session(req.session)
+    act = (req.action or "record_clip").strip().lower()
+
+    if act == "start":
+        if sess.recording:
+            return {"ok": True, "recording": True, "frameCount": len(sess.record_frames)}
+        sess.record_frames = []
+        sess.recording = True
+        sess.record_started_ts = time.time()
+
+        async def _capture_loop() -> None:
+            try:
+                while sess.recording and len(sess.record_frames) < 180:
+                    try:
+                        raw = await sess.page.screenshot(type="jpeg", quality=76)
+                        sess.record_frames.append(raw)
+                    except Exception:
+                        pass
+                    await asyncio.sleep(0.2)
+            finally:
+                sess.recording = False
+
+        sess._record_task = asyncio.create_task(_capture_loop())
+        return {"ok": True, "recording": True, "url": sess.page.url}
+
+    if act == "stop":
+        sess.recording = False
+        if sess._record_task and not sess._record_task.done():
+            try:
+                await asyncio.wait_for(sess._record_task, timeout=2.0)
+            except Exception:
+                sess._record_task.cancel()
+        frames = list(sess.record_frames)
+        sess.record_frames = []
+        elapsed = max(0.5, time.time() - (sess.record_started_ts or time.time()))
+        if not frames:
+            raw = await sess.page.screenshot(type="jpeg", quality=78)
+            frames = [raw, raw]
+        eff_fps = max(2.0, min(8.0, len(frames) / elapsed))
+        mp4_bytes = await asyncio.to_thread(_encode_jpeg_frames_to_mp4, frames, eff_fps)
+        return {
+            "ok": True,
+            "recording": False,
+            "url": sess.page.url,
+            "title": await sess.page.title(),
+            "durationSec": round(len(frames) / eff_fps, 1),
+            "frameCount": len(frames),
+            "mp4Base64": base64.b64encode(mp4_bytes).decode("ascii"),
+        }
+
+    # Default: one-shot timed recording (`record_clip`) with optional scripted E2E actions
+    async with sess.lock:
+        if req.url:
+            safe_url = _validate_url(req.url)
+            try:
+                await sess.page.goto(safe_url, wait_until="domcontentloaded", timeout=20000)
+                await asyncio.sleep(0.35)
+            except Exception as exc:
+                raise HTTPException(status_code=502, detail=f"Recording navigation failed: {exc}")
+
+        fps = max(2.0, min(10.0, float(req.fps or 6.0)))
+        interval = 1.0 / fps
+        duration_sec = max(1.0, min(15.0, float(req.durationSec or 4.0)))
+        frames: list[bytes] = []
+        actions_queue = list(req.actions or [])
+
+        async def _capture_for(secs: float) -> None:
+            end_ts = time.time() + secs
+            while time.time() < end_ts and len(frames) < 120:
+                t0 = time.time()
+                try:
+                    raw = await sess.page.screenshot(type="jpeg", quality=76)
+                    frames.append(raw)
+                except Exception:
+                    break
+                sleep_left = interval - (time.time() - t0)
+                if sleep_left > 0.01:
+                    await asyncio.sleep(sleep_left)
+
+        if actions_queue:
+            await _capture_for(0.6)
+            for step in actions_queue[:10]:
+                s_act = str(step.get("action") or "").lower()
+                try:
+                    if s_act == "click" and step.get("selector"):
+                        await sess.page.locator(str(step["selector"])).first.click(timeout=4000)
+                    elif s_act == "fill" and step.get("selector"):
+                        await sess.page.locator(str(step["selector"])).first.fill(str(step.get("value") or ""), timeout=4000)
+                    elif s_act == "scroll":
+                        await sess.page.mouse.wheel(0, int(step.get("deltaY") or 360))
+                    elif s_act == "press_key" and step.get("value"):
+                        await sess.page.keyboard.press(str(step["value"]))
+                except Exception:
+                    pass
+                wait_s = max(0.3, min(3.0, float(step.get("wait_ms") or 700) / 1000.0))
+                await _capture_for(wait_s)
+        else:
+            await _capture_for(duration_sec)
+
+        if len(frames) < 2:
+            raw = await sess.page.screenshot(type="jpeg", quality=78)
+            frames.append(raw)
+
+        mp4_bytes = await asyncio.to_thread(_encode_jpeg_frames_to_mp4, frames, fps)
+        await sess.capture_frame(force=True)
+        return {
+            "ok": True,
+            "url": sess.page.url,
+            "title": await sess.page.title(),
+            "durationSec": round(len(frames) / fps, 1),
+            "frameCount": len(frames),
+            "mp4Base64": base64.b64encode(mp4_bytes).decode("ascii"),
         }
 
 

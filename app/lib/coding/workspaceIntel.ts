@@ -34,21 +34,38 @@ export interface WorkspaceProjectIntel {
     | "node"
     | "fastapi"
     | "flask"
+    | "django"
     | "python"
+    | "go"
+    | "rust"
+    | "php"
+    | "docker"
+    | "monorepo"
     | "static_html"
     | "unknown";
   frameworkLabel: string;
-  packageManager: "pnpm" | "yarn" | "bun" | "npm" | "pip" | "none";
+  packageManager: "pnpm" | "yarn" | "bun" | "npm" | "pip" | "go" | "cargo" | "composer" | "none";
   primaryLanguage: string;
   languageCounts: Record<string, number>;
   totalFiles: number;
   topFiles: string[];
+  subProjects?: string[];
   scripts: Record<string, string>;
   dependencies: string[];
   devDependencies: string[];
   hasTypeScript: boolean;
   hasTailwind: boolean;
-  testRunner: "vitest" | "jest" | "playwright" | "pytest" | "node_test" | "npm_test" | "none";
+  testRunner:
+    | "vitest"
+    | "jest"
+    | "playwright"
+    | "pytest"
+    | "go_test"
+    | "cargo_test"
+    | "phpunit"
+    | "node_test"
+    | "npm_test"
+    | "none";
   recommendedDevCommand: string | null;
   envSecretKeys: string[];
   projectInstructions: string | null;
@@ -68,7 +85,7 @@ export interface WorkspaceSearchHit {
 }
 
 export interface WorkspaceDiagnosticItem {
-  source: "typescript" | "eslint" | "python" | "syntax";
+  source: "typescript" | "eslint" | "python" | "go" | "rust" | "php" | "syntax";
   severity: "error" | "warning";
   file: string;
   line: number;
@@ -105,14 +122,30 @@ export async function inspectWorkspaceProject(rawSlug: string): Promise<Workspac
   const sortedLangs = Object.entries(languageCounts).sort((a, b) => b[1] - a[1]);
   const primaryLanguage = sortedLangs[0]?.[0] ?? "javascript";
 
-  // Package manager detection via lockfiles
+  // Package manager detection via lockfiles / manifests
   let packageManager: WorkspaceProjectIntel["packageManager"] = "none";
   if (fs.existsSync(path.join(root, "pnpm-lock.yaml"))) packageManager = "pnpm";
   else if (fs.existsSync(path.join(root, "yarn.lock"))) packageManager = "yarn";
   else if (fs.existsSync(path.join(root, "bun.lockb")) || fs.existsSync(path.join(root, "bun.lock"))) packageManager = "bun";
   else if (fs.existsSync(path.join(root, "package.json"))) packageManager = "npm";
+  else if (fs.existsSync(path.join(root, "go.mod"))) packageManager = "go";
+  else if (fs.existsSync(path.join(root, "Cargo.toml"))) packageManager = "cargo";
+  else if (fs.existsSync(path.join(root, "composer.json"))) packageManager = "composer";
   else if (fs.existsSync(path.join(root, "requirements.txt")) || fs.existsSync(path.join(root, "pyproject.toml"))) {
     packageManager = "pip";
+  }
+
+  // Detect nested monorepo sub-projects (e.g., frontend/ + backend/, apps/*, packages/*, services/*)
+  const subProjects: string[] = [];
+  const subProjectMarkers = new Set(["package.json", "go.mod", "Cargo.toml", "pyproject.toml", "requirements.txt", "composer.json", "manage.py"]);
+  for (const rel of paths) {
+    const parts = rel.split("/");
+    if (parts.length === 2 && subProjectMarkers.has(parts[1])) {
+      if (!subProjects.includes(parts[0])) subProjects.push(parts[0]);
+    } else if (parts.length === 3 && ["apps", "packages", "services"].includes(parts[0]) && subProjectMarkers.has(parts[2])) {
+      const subDir = `${parts[0]}/${parts[1]}`;
+      if (!subProjects.includes(subDir)) subProjects.push(subDir);
+    }
   }
 
   let scripts: Record<string, string> = {};
@@ -143,13 +176,24 @@ export async function inspectWorkspaceProject(rawSlug: string): Promise<Workspac
     allDeps.has("tailwindcss") ||
     paths.some((p) => p.startsWith("tailwind.config") || p.startsWith("postcss.config"));
 
-  // Framework detection
+  // Framework detection (JS/TS, Python, Go, Rust, PHP, Docker, Monorepos, Static)
   let framework: WorkspaceProjectIntel["framework"] = "unknown";
   let frameworkLabel = "Custom Project";
   const pyContent =
     (files["requirements.txt"]?.content ?? "") + "\n" + (files["pyproject.toml"]?.content ?? "");
+  const hasGoMod = Boolean(files["go.mod"]) || fs.existsSync(path.join(root, "go.mod"));
+  const hasCargoToml = Boolean(files["Cargo.toml"]) || fs.existsSync(path.join(root, "Cargo.toml"));
+  const hasComposer = Boolean(files["composer.json"]) || fs.existsSync(path.join(root, "composer.json"));
+  const hasManagePy = Boolean(files["manage.py"]) || fs.existsSync(path.join(root, "manage.py"));
+  const hasDockerCompose =
+    paths.includes("docker-compose.yml") ||
+    paths.includes("docker-compose.yaml") ||
+    paths.includes("compose.yml");
 
-  if (allDeps.has("next") || paths.some((p) => p.startsWith("next.config"))) {
+  if (subProjects.length >= 2 && !allDeps.has("next") && !allDeps.has("vite")) {
+    framework = "monorepo";
+    frameworkLabel = `Monorepo (${subProjects.slice(0, 3).join(", ")})`;
+  } else if (allDeps.has("next") || paths.some((p) => p.startsWith("next.config"))) {
     framework = "nextjs";
     frameworkLabel = "Next.js";
   } else if (allDeps.has("astro")) {
@@ -170,15 +214,30 @@ export async function inspectWorkspaceProject(rawSlug: string): Promise<Workspac
   } else if (allDeps.has("express") || allDeps.has("fastify") || allDeps.has("hono") || allDeps.has("koa")) {
     framework = "express";
     frameworkLabel = "Node HTTP Service";
+  } else if (hasGoMod || (paths.some((p) => p.endsWith(".go")) && !pkgRaw)) {
+    framework = "go";
+    frameworkLabel = "Go";
+  } else if (hasCargoToml || (paths.some((p) => p.endsWith(".rs")) && !pkgRaw)) {
+    framework = "rust";
+    frameworkLabel = "Rust";
+  } else if (hasManagePy || /django/i.test(pyContent)) {
+    framework = "django";
+    frameworkLabel = "Python Django";
   } else if (/fastapi/i.test(pyContent)) {
     framework = "fastapi";
     frameworkLabel = "Python FastAPI";
   } else if (/flask/i.test(pyContent)) {
     framework = "flask";
     frameworkLabel = "Python Flask";
+  } else if (hasComposer || (paths.some((p) => p.endsWith(".php")) && !pkgRaw)) {
+    framework = "php";
+    frameworkLabel = fs.existsSync(path.join(root, "artisan")) ? "PHP Laravel" : "PHP";
   } else if (paths.some((p) => p.endsWith(".py")) && !pkgRaw) {
     framework = "python";
     frameworkLabel = "Python";
+  } else if (hasDockerCompose && !pkgRaw) {
+    framework = "docker";
+    frameworkLabel = "Docker Compose Service";
   } else if (paths.includes("index.html") || paths.includes("public/index.html")) {
     framework = "static_html";
     frameworkLabel = "HTML / CSS / JS";
@@ -192,7 +251,11 @@ export async function inspectWorkspaceProject(rawSlug: string): Promise<Workspac
   if (allDeps.has("vitest")) testRunner = "vitest";
   else if (allDeps.has("jest")) testRunner = "jest";
   else if (allDeps.has("@playwright/test")) testRunner = "playwright";
-  else if (/pytest/i.test(pyContent) || paths.some((p) => p.startsWith("tests/") && p.endsWith(".py"))) {
+  else if (framework === "go" || paths.some((p) => p.endsWith("_test.go"))) testRunner = "go_test";
+  else if (framework === "rust" || hasCargoToml) testRunner = "cargo_test";
+  else if (framework === "php" && (files["composer.json"]?.content ?? "").includes("phpunit")) {
+    testRunner = "phpunit";
+  } else if (/pytest/i.test(pyContent) || paths.some((p) => p.startsWith("tests/") && p.endsWith(".py"))) {
     testRunner = "pytest";
   } else if (scripts.test && scripts.test.includes("node --test")) {
     testRunner = "node_test";
@@ -206,10 +269,25 @@ export async function inspectWorkspaceProject(rawSlug: string): Promise<Workspac
   if (framework === "nextjs") recommendedDevCommand = `${runPrefix} run dev`;
   else if (framework === "vite" || framework === "astro" || framework === "nuxt" || framework === "sveltekit") {
     recommendedDevCommand = `${runPrefix} run dev`;
+  } else if (framework === "django") {
+    recommendedDevCommand = "python3 manage.py runserver";
   } else if (framework === "fastapi") {
     recommendedDevCommand = "python3 -m uvicorn main:app --host 127.0.0.1";
   } else if (framework === "flask") {
     recommendedDevCommand = "python3 app.py";
+  } else if (framework === "go") {
+    recommendedDevCommand = "go run .";
+  } else if (framework === "php") {
+    recommendedDevCommand = fs.existsSync(path.join(root, "public/index.php"))
+      ? "php -S 127.0.0.1:4100 -t public"
+      : "php -S 127.0.0.1:4100";
+  } else if (framework === "monorepo") {
+    const webSub = subProjects.find((sp) => /(^|\/)(web|frontend|client|app)$/.test(sp));
+    if (webSub && fs.existsSync(path.join(root, webSub, "package.json"))) {
+      recommendedDevCommand = `npm --prefix ${webSub} run dev`;
+    } else if (webSub && fs.existsSync(path.join(root, webSub, "index.html"))) {
+      recommendedDevCommand = `python3 -m http.server --directory ${webSub}`;
+    }
   } else if (scripts.dev && (framework === "express" || scripts.dev.includes("server") || scripts.dev.includes("http"))) {
     recommendedDevCommand = `${runPrefix} run dev`;
   } else if (framework === "static_html" || paths.some((p) => p.endsWith(".html"))) {
@@ -271,6 +349,7 @@ export async function inspectWorkspaceProject(rawSlug: string): Promise<Workspac
     languageCounts,
     totalFiles: paths.length,
     topFiles: paths.slice(0, 60),
+    ...(subProjects.length > 0 ? { subProjects } : {}),
     scripts,
     dependencies: dependencies.slice(0, 50),
     devDependencies: devDependencies.slice(0, 40),
@@ -594,6 +673,84 @@ export async function runWorkspaceDiagnostics(rawSlug: string): Promise<{
     }
   }
 
+  // 6. Go (`go vet ./...`), Rust (`cargo check --message-format=short`), and PHP (`php -l`) static analyzers
+  if (fs.existsSync(path.join(root, "go.mod")) || paths.some((p) => p.endsWith(".go"))) {
+    const goRes = await runVpsShellCommand(slug, "go vet ./...", { timeoutMs: 30_000 });
+    if (goRes.exitCode !== 127) {
+      checkedTools.push("go vet");
+      const combined = `${goRes.stdout}\n${goRes.stderr}`;
+      for (const line of combined.split("\n")) {
+        const m = /^\.?\/?([^\s:]+\.go):(\d+)(?::(\d+))?:\s*(.+)$/.exec(line.trim());
+        if (m) {
+          diagnostics.push({
+            source: "go",
+            severity: "error",
+            file: m[1],
+            line: Number(m[2]),
+            column: m[3] ? Number(m[3]) : 1,
+            code: "GO_VET",
+            message: m[4],
+          });
+        }
+      }
+    }
+  }
+
+  if (fs.existsSync(path.join(root, "Cargo.toml"))) {
+    const cargoRes = await runVpsShellCommand(slug, "cargo check --message-format=short", {
+      timeoutMs: 45_000,
+    });
+    if (cargoRes.exitCode !== 127) {
+      checkedTools.push("cargo check");
+      const combined = `${cargoRes.stdout}\n${cargoRes.stderr}`;
+      for (const line of combined.split("\n")) {
+        const m = /^([^\s:]+\.rs):(\d+):(\d+):\s*(error|warning)(?:\[([^\]]+)\])?:\s*(.+)$/.exec(
+          line.trim(),
+        );
+        if (m) {
+          diagnostics.push({
+            source: "rust",
+            severity: m[4] === "warning" ? "warning" : "error",
+            file: m[1],
+            line: Number(m[2]),
+            column: Number(m[3]),
+            code: m[5] ?? "RUSTC",
+            message: m[6],
+          });
+        }
+      }
+    }
+  }
+
+  const phpFiles = paths.filter((p) => p.endsWith(".php")).slice(0, 20);
+  if (phpFiles.length > 0) {
+    let phpAvailable = true;
+    for (const rel of phpFiles) {
+      if (!phpAvailable) break;
+      const res = await runVpsShellCommand(slug, `php -l "${rel.replace(/"/g, '\\"')}"`, {
+        timeoutMs: 8_000,
+      });
+      if (res.exitCode === 127) {
+        phpAvailable = false;
+        break;
+      }
+      checkedTools.push("php -l");
+      if (res.exitCode !== 0) {
+        const errText = `${res.stdout}\n${res.stderr}`.trim();
+        const lineMatch = /on line (\d+)/i.exec(errText);
+        diagnostics.push({
+          source: "php",
+          severity: "error",
+          file: rel,
+          line: lineMatch ? Number(lineMatch[1]) : 1,
+          column: 1,
+          code: "PHP_SYNTAX",
+          message: errText.split("\n").slice(0, 3).join(" "),
+        });
+      }
+    }
+  }
+
   const uniqueTools = Array.from(new Set(checkedTools));
   const errorCount = diagnostics.filter((d) => d.severity === "error").length;
   const warningCount = diagnostics.filter((d) => d.severity === "warning").length;
@@ -621,6 +778,9 @@ export async function runWorkspaceTests(
     if (intel.testRunner === "vitest") command = "npx vitest run --reporter=json";
     else if (intel.testRunner === "jest") command = "npx jest --json";
     else if (intel.testRunner === "pytest") command = "python3 -m pytest -q";
+    else if (intel.testRunner === "go_test") command = "go test ./...";
+    else if (intel.testRunner === "cargo_test") command = "cargo test";
+    else if (intel.testRunner === "phpunit") command = "./vendor/bin/phpunit";
     else if (intel.scripts.test) command = "npm test";
     else {
       return {
@@ -715,6 +875,9 @@ export function formatProjectIntelBriefing(intel: WorkspaceProjectIntel): string
     `Stack: ${intel.frameworkLabel} · Primary language: ${intel.primaryLanguage}${intel.hasTypeScript ? " (TypeScript)" : ""}${intel.hasTailwind ? " + Tailwind CSS" : ""}`,
     `Package Manager: ${intel.packageManager}${Object.keys(intel.scripts).length > 0 ? ` · Scripts: ${Object.entries(intel.scripts).map(([k, v]) => `${k}="${v}"`).join(", ")}` : ""}`,
   ];
+  if (intel.subProjects && intel.subProjects.length > 0) {
+    lines.push(`Monorepo Sub-Projects: ${intel.subProjects.join(", ")}`);
+  }
   if (intel.dependencies.length > 0) {
     lines.push(`Dependencies: ${intel.dependencies.slice(0, 25).join(", ")}`);
   }

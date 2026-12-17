@@ -1,6 +1,6 @@
 import { formatVoiceDuration } from "./voiceNoteEngine";
 
-export type UploadedFileCategory = "image" | "audio" | "text";
+export type UploadedFileCategory = "image" | "video" | "audio" | "text";
 
 export interface QueuedImageAttachment {
   id: string;
@@ -8,6 +8,26 @@ export interface QueuedImageAttachment {
   sizeBytes: number;
   mimeType: string;
   previewUrl: string;
+  blob?: Blob;
+  uploadedWorkspacePath?: string;
+  annotatedNote?: string;
+}
+
+export interface QueuedVideoAttachment {
+  id: string;
+  name: string;
+  sizeBytes: number;
+  mimeType: string;
+  previewUrl: string;
+  posterDataUrl: string | null;
+  durationSec: number | null;
+  width: number | null;
+  height: number | null;
+  uploadStatus: "uploading" | "ready" | "error";
+  uploadProgress: number;
+  uploadedWorkspacePath?: string;
+  uploadError?: string;
+  blob?: Blob;
 }
 
 export interface QueuedTextFileAttachment {
@@ -42,16 +62,17 @@ export interface ResolvedAudioTranscript {
 }
 
 const IMAGE_EXT_RE = /\.(png|jpe?g|gif|webp|avif|bmp|svg|heic|heif)$/i;
-const AUDIO_EXT_RE = /\.(mp3|wav|m4a|ogg|oga|opus|webm|aac|flac|mp4a)$/i;
+const VIDEO_EXT_RE = /\.(mp4|webm|mov|m4v|ogv|mkv|avi)$/i;
+const AUDIO_EXT_RE = /\.(mp3|wav|m4a|ogg|oga|opus|aac|flac|mp4a)$/i;
 
 export function classifyUploadedFile(fileName: string, mimeType = ""): UploadedFileCategory {
   const mime = mimeType.toLowerCase();
-  if (mime.startsWith("image/") || IMAGE_EXT_RE.test(fileName)) {
-    return "image";
-  }
-  if (mime.startsWith("audio/") || AUDIO_EXT_RE.test(fileName)) {
-    return "audio";
-  }
+  if (mime.startsWith("image/")) return "image";
+  if (mime.startsWith("video/")) return "video";
+  if (mime.startsWith("audio/")) return "audio";
+  if (IMAGE_EXT_RE.test(fileName)) return "image";
+  if (VIDEO_EXT_RE.test(fileName)) return "video";
+  if (AUDIO_EXT_RE.test(fileName)) return "audio";
   return "text";
 }
 
@@ -104,7 +125,15 @@ export interface MultiAttachmentPromptInput {
   draftText: string;
   tagLabels: string[];
   uploadedFilePaths: string[];
-  images: ReadonlyArray<Pick<QueuedImageAttachment, "name" | "sizeBytes">>;
+  images: ReadonlyArray<
+    Pick<QueuedImageAttachment, "name" | "sizeBytes" | "uploadedWorkspacePath" | "annotatedNote">
+  >;
+  videos?: ReadonlyArray<
+    Pick<
+      QueuedVideoAttachment,
+      "name" | "sizeBytes" | "durationSec" | "uploadedWorkspacePath"
+    >
+  >;
   audioResults: ReadonlyArray<ResolvedAudioTranscript>;
 }
 
@@ -160,9 +189,27 @@ export function buildMultiAttachmentPromptBundle(input: MultiAttachmentPromptInp
 
   if (input.images.length > 0) {
     const imgSummary = input.images
-      .map((img) => `[Image: ${img.name} (${formatAttachmentBytes(img.sizeBytes)})]`)
+      .map((img) => {
+        const loc = img.uploadedWorkspacePath ? ` at @${img.uploadedWorkspacePath}` : "";
+        const note = img.annotatedNote ? ` · ${img.annotatedNote}` : "";
+        return `[Image: ${img.name} (${formatAttachmentBytes(img.sizeBytes)})${loc}${note}]`;
+      })
       .join(" ");
     sections.push(imgSummary);
+  }
+
+  if (input.videos && input.videos.length > 0) {
+    const vidSummary = input.videos
+      .map((vid) => {
+        const dur =
+          typeof vid.durationSec === "number" && vid.durationSec > 0
+            ? ` · ${formatVoiceDuration(vid.durationSec)}`
+            : "";
+        const loc = vid.uploadedWorkspacePath ? ` at @${vid.uploadedWorkspacePath}` : "";
+        return `[Video: ${vid.name} (${formatAttachmentBytes(vid.sizeBytes)}${dur})${loc}]`;
+      })
+      .join(" ");
+    sections.push(vidSummary);
   }
 
   const prefix = prefixTokens.length > 0 ? `${prefixTokens.join(" ")} ` : "";
@@ -173,8 +220,15 @@ export function buildMultiAttachmentPromptBundle(input: MultiAttachmentPromptInp
 export function getTotalQueuedAttachmentCount(counts: {
   audioCount: number;
   imageCount: number;
+  videoCount?: number;
   fileCount: number;
   tagCount: number;
 }): number {
-  return counts.audioCount + counts.imageCount + counts.fileCount + counts.tagCount;
+  return (
+    counts.audioCount +
+    counts.imageCount +
+    (counts.videoCount ?? 0) +
+    counts.fileCount +
+    counts.tagCount
+  );
 }

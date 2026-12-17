@@ -1,5 +1,8 @@
 import { guardCodingRoute } from "@/app/lib/coding/authGuard";
-import { touchWorkspacePreview } from "@/app/lib/coding/processManager";
+import {
+  runtimeGetPreviewStatus,
+  runtimeTouchPreviewForProxy,
+} from "@/app/lib/coding/runtimeClient";
 import { sanitizeProjectSlug } from "@/app/lib/coding/vpsFs";
 
 export const dynamic = "force-dynamic";
@@ -39,14 +42,17 @@ async function handleProxy(
 
   const { slug: rawSlug, path: pathParts } = await context.params;
   const slug = sanitizeProjectSlug(rawSlug);
-  const proc = touchWorkspacePreview(slug);
+  const proc = await runtimeTouchPreviewForProxy(slug);
 
   if (!proc) {
+    const status = await runtimeGetPreviewStatus(slug).catch(() => null);
+    const isSuspended = status?.lifecycleState === "suspended";
+    const safeSlugJson = JSON.stringify(slug);
     return new Response(
-      `<!doctype html><html><head><meta charset="utf-8"><title>Preview Offline</title><style>body{margin:0;background:#0b0b0d;color:#e4e4e7;font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:24px;text-align:center}code{background:#18181b;padding:2px 6px;border-radius:6px;font-size:13px}</style></head><body><div><h3 style="margin:0 0 8px;font-size:16px">No preview server running for <code>${slug}</code></h3><p style="margin:0;color:#a1a1aa;font-size:13px">Click <b>Start Preview Server</b> or ask Gyra to start the application.</p></div></body></html>`,
+      `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${isSuspended ? "Preview Paused" : "Preview Offline"}</title><style>body{margin:0;background:#0b0b0d;color:#e4e4e7;font-family:system-ui,-apple-system,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:20px;text-align:center}.card{max-width:420px;width:100%;border:1px solid rgba(255,255,255,0.1);background:#121318;border-radius:16px;padding:24px}code{background:#18181b;padding:2px 6px;border-radius:6px;font-size:12.5px}p{margin:10px 0 0;color:#a1a1aa;font-size:13px;line-height:1.55}button{margin-top:16px;background:#2563eb;color:#fff;border:0;border-radius:10px;padding:10px 18px;font-size:13px;font-weight:600;cursor:pointer}button:hover{background:#1d4ed8}button:disabled{opacity:.6;cursor:default}#st{margin-top:10px;font-size:12px;color:#93c5fd;min-height:16px}</style></head><body><div class="card"><h3 style="margin:0;font-size:16px;font-weight:600">${isSuspended ? `Preview paused for <code>${slug}</code>` : `Preview offline for <code>${slug}</code>`}</h3><p>${isSuspended ? "Paused automatically after 20 minutes of inactivity to save compute. Your files and configuration are intact." : "The preview server is currently stopped. Click below to start it up."}</p><button id="wakeBtn" type="button">${isSuspended ? "Wake Preview" : "Start Preview"}</button><div id="st"></div></div><script>(function(){var btn=document.getElementById("wakeBtn");var st=document.getElementById("st");btn.addEventListener("click",async function(){btn.disabled=true;btn.textContent="Waking server…";st.textContent="";try{var r=await fetch("/api/coding/live/preview",{method:"POST",headers:{"Content-Type":"application/json","x-gyra-client":"gyra-forge"},body:JSON.stringify({project:${safeSlugJson},action:"start"})});var d=await r.json().catch(function(){return{};});if(r.ok&&d.preview&&d.preview.running){st.textContent="Ready — loading preview…";location.reload();}else{st.textContent=d.error||"Unable to start preview. Open Gyra Terminal/Logs to inspect.";btn.disabled=false;btn.textContent="Retry Wake";}}catch(e){st.textContent="Network error while waking preview.";btn.disabled=false;btn.textContent="Retry Wake";}});})();</script></body></html>`,
       {
         status: 503,
-        headers: { "Content-Type": "text/html; charset=utf-8" },
+        headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
       },
     );
   }

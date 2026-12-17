@@ -1,5 +1,6 @@
 "use client";
 
+import { GyraPreBootScreen } from "@/app/components/GyraOrbitalLoader";
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { supabase } from "../../supabase";
@@ -51,7 +52,7 @@ export default function ViewJournalEntry() {
     router.push("/journal");
   };
 
-  if (loading) return <div className="min-h-screen bg-black flex items-center justify-center"><div className="w-8 h-8 border-4 border-indigo-500 border-t-transparent rounded-full animate-spin"></div></div>;
+  if (loading) return <GyraPreBootScreen label="Loading journal entry…" />;
 
   return (
     <main className="h-screen bg-black text-white flex flex-col overflow-hidden">

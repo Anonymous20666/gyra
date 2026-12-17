@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { GyraPreBootScreen } from "@/app/components/GyraOrbitalLoader";
 import {
   AlertTriangle,
   Code2,
@@ -27,10 +28,24 @@ type ViewportSize = "desktop" | "tablet" | "mobile";
 interface ServerPreviewState {
   running: boolean;
   status: "starting" | "running" | "crashed" | "stopped";
+  lifecycleState?:
+    | "stopped"
+    | "starting"
+    | "ready"
+    | "active"
+    | "idle"
+    | "suspending"
+    | "suspended"
+    | "restarting"
+    | "failed";
+  sandboxState?: "active" | "idle" | "suspending" | "suspended" | "restoring";
   port: number | null;
   command: string | null;
   httpStatus: number | null;
   proxyPath: string;
+  leaseRemainingSec?: number | null;
+  canRestart?: boolean;
+  filesPreserved?: boolean;
   logs: string[];
 }
 
@@ -117,7 +132,10 @@ export function InteractivePreviewApp({
     void refreshServerStatus();
   }, [refreshServerStatus, files]);
 
-  const handleServerAction = async (action: "start" | "stop" | "restart", command?: string) => {
+  const handleServerAction = async (
+    action: "start" | "stop" | "restart" | "keepalive",
+    command?: string,
+  ) => {
     setServerBusy(true);
     setServerError(null);
     try {
@@ -140,6 +158,8 @@ export function InteractivePreviewApp({
       }
       if (action === "stop") {
         onNotify(`Stopped preview server for ${projectSlug}.`);
+      } else if (action === "keepalive") {
+        onNotify("Extended preview lease for 20 minutes.");
       } else if (data.ok && data.preview?.running) {
         setReloadNonce((n) => n + 1);
         onNotify(`Preview server live (HTTP ${data.preview.httpStatus ?? 200}).`);
@@ -298,15 +318,37 @@ export function InteractivePreviewApp({
           )}
 
           {serverState?.running ? (
-            <button
-              type="button"
-              disabled={serverBusy}
-              onClick={() => void handleServerAction("stop")}
-              className="inline-flex items-center gap-1 rounded-md border border-rose-500/40 bg-rose-500/10 px-2 py-1 text-[11px] font-medium text-rose-300 hover:bg-rose-500/20 cursor-pointer"
-            >
-              <Square className="h-2.5 w-2.5 fill-current" />
-              <span>Stop Server</span>
-            </button>
+            <>
+              {typeof serverState.leaseRemainingSec === "number" && (
+                <button
+                  type="button"
+                  disabled={serverBusy}
+                  onClick={() => void handleServerAction("keepalive")}
+                  title="Preview pauses automatically after 20m of inactivity. Click to extend."
+                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 font-mono text-[10.5px] tabular-nums cursor-pointer transition-colors ${
+                    serverState.lifecycleState === "idle"
+                      ? "border-amber-500/35 bg-amber-500/10 text-amber-300"
+                      : dark
+                        ? "border-white/10 text-zinc-300 hover:bg-white/6"
+                        : "border-zinc-200 text-zinc-700 hover:bg-zinc-100"
+                  }`}
+                >
+                  <span>
+                    {serverState.lifecycleState === "idle" ? "Idle" : "Active"} ·{" "}
+                    {Math.max(1, Math.ceil(serverState.leaseRemainingSec / 60))}m
+                  </span>
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={serverBusy}
+                onClick={() => void handleServerAction("stop")}
+                className="inline-flex items-center gap-1 rounded-md border border-rose-500/40 bg-rose-500/10 px-2 py-1 text-[11px] font-medium text-rose-300 hover:bg-rose-500/20 cursor-pointer"
+              >
+                <Square className="h-2.5 w-2.5 fill-current" />
+                <span>Stop Server</span>
+              </button>
+            </>
           ) : (
             <button
               type="button"
@@ -315,7 +357,13 @@ export function InteractivePreviewApp({
               className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-500 disabled:opacity-50 cursor-pointer"
             >
               {serverBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Play className="h-3 w-3 fill-current" />}
-              <span>{serverBusy ? "Starting…" : "Start Server"}</span>
+              <span>
+                {serverBusy
+                  ? "Restarting…"
+                  : serverState?.lifecycleState === "suspended"
+                    ? "Restart Preview"
+                    : "Start Server"}
+              </span>
             </button>
           )}
 
@@ -385,6 +433,37 @@ export function InteractivePreviewApp({
           </button>
         </div>
       </div>
+
+      {/* Restrained Suspended Preview / Sandbox Notice (20m inactivity policy) */}
+      {(serverState?.lifecycleState === "suspended" ||
+        serverState?.sandboxState === "suspended") &&
+        !serverState?.running && (
+          <div
+            data-preview-suspended-banner="true"
+            className={`flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-3.5 py-2 text-[12px] ${
+              dark
+                ? "border-amber-500/25 bg-amber-950/25 text-amber-100"
+                : "border-amber-300 bg-amber-50 text-amber-950"
+            }`}
+          >
+            <span className="min-w-0 flex-1">
+              Preview paused after 20m of inactivity. Your project files and configuration are preserved.
+            </span>
+            <button
+              type="button"
+              disabled={serverBusy}
+              onClick={() => void handleServerAction("start")}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#2563EB] px-3 py-1 text-[11.5px] font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-50 cursor-pointer"
+            >
+              {serverBusy ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : (
+                <Play className="h-3 w-3 fill-current" />
+              )}
+              <span>Restart Preview</span>
+            </button>
+          </div>
+        )}
 
       {/* Collapsible Live Process Logs Drawer */}
       {(showLogs || serverError) && (
@@ -468,11 +547,13 @@ export function InteractivePreviewApp({
               sandbox="allow-scripts allow-forms allow-same-origin allow-popups"
               className="w-full flex-1 border-0 bg-white"
             />
-          ) : !serverChecked ? (
-            <div className="flex flex-1 items-center justify-center p-6 text-xs text-zinc-400">
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              Checking workspace preview runtime…
-            </div>
+          ) : !serverChecked || serverBusy ? (
+            <GyraPreBootScreen
+              fullScreen={false}
+              scale={0.55}
+              dark={dark}
+              label={serverBusy ? "Starting preview server…" : "Checking workspace preview runtime…"}
+            />
           ) : htmlEntry ? (
             <iframe
               key={`raw-html-${htmlEntry.path}-${reloadNonce}`}

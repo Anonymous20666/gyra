@@ -448,15 +448,17 @@ export function UnifiedSettingsModal({
                     <div className="text-right font-mono text-[12px] font-semibold tabular-nums">
                       <span>{tokenUsage.formattedUsed}</span>
                       <span className={muted}> / {tokenUsage.formattedLimit}</span>
-                      <span className={`ml-2 ${tokenUsage.percentUsed > 75 ? "text-amber-400" : "text-emerald-400"}`}>
-                        {tokenUsage.percentUsed}%
+                      <span className={`ml-2 ${!tokenUsage.unlimited && tokenUsage.percentUsed > 75 ? "text-amber-400" : "text-emerald-400"}`}>
+                        {tokenUsage.unlimited ? "Unlimited" : `${tokenUsage.percentUsed}%`}
                       </span>
                     </div>
                   </div>
 
                   <div className={`h-2 w-full overflow-hidden rounded-full ${dark ? "bg-white/[0.08]" : "bg-black/[0.08]"}`}>
                     <div
-                      style={{ width: `${Math.max(4, Math.min(100, tokenUsage.percentUsed))}%` }}
+                      style={{
+                        width: `${tokenUsage.unlimited ? 24 : Math.max(4, Math.min(100, tokenUsage.percentUsed))}%`,
+                      }}
                       className={`h-full rounded-full transition-all ${
                         tokenUsage.severity === "critical"
                           ? "bg-rose-500"
@@ -472,11 +474,13 @@ export function UnifiedSettingsModal({
                       Workspace footprint: {Object.keys(files).length} files indexed · {changedFiles.length} modified
                     </span>
                     <span className="font-mono tabular-nums">
-                      {tokenUsage.severity === "healthy"
-                        ? "Optimal headroom"
-                        : tokenUsage.severity === "caution"
-                          ? "Consider starting a fresh conversation soon"
-                          : "Near limit — start a new thread"}
+                      {tokenUsage.unlimited
+                        ? "Unlimited · automatic context compaction"
+                        : tokenUsage.severity === "healthy"
+                          ? "Optimal headroom"
+                          : tokenUsage.severity === "caution"
+                            ? "Consider starting a fresh conversation soon"
+                            : "Near limit — start a new thread"}
                     </span>
                   </div>
                 </div>

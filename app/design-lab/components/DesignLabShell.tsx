@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AlertCircle, CheckCircle2, GitFork, Loader2, Mail, X } from "lucide-react";
-import GyraMark from "@/app/components/GyraMark";
+import { GyraPreBootScreen } from "@/app/components/GyraOrbitalLoader";
 import { isSupabaseConfigured, supabase } from "@/app/supabase";
 import { ConnectorsModal } from "./ConnectorsModal";
 import { ModelEndpointModal } from "./ModelEndpointModal";
@@ -20,6 +20,7 @@ import {
   createPendingLiveAgentRun,
   mapVpsFilesToWorkspaceFiles,
   mapVpsProjectsToPrototypeProjects,
+  mergePreservedRunSnapshot,
   parseAgUiSseEvents,
   resolveLiveProviderHeaders,
   setWorkspaceUserAuthToken,
@@ -43,6 +44,7 @@ import {
   updateIsolatedProjectFile,
   type ActiveQuestionFlow,
   type AgentRun,
+  type AgentSmartSuggestion,
   type ConnectorItem,
   type ConversationThread,
   type DiffSuggestion,
@@ -52,6 +54,7 @@ import {
   type ProjectWorkspaceBucket,
   type PrototypeProject,
   type PrototypeSettingsState,
+  type QueuedPromptItem,
   type ShipModalTab,
   type StageTab,
   type TerminalEntry,
@@ -81,6 +84,8 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
   );
   const [gyraAccount, setGyraAccount] = useState<SyncedGyraAccount | null>(null);
   const [syncedMainProjectSlug, setSyncedMainProjectSlug] = useState<string | undefined>(undefined);
+  const [workspaceBooting, setWorkspaceBooting] = useState(true);
+  const bootStartedAtRef = useRef<number>(Date.now());
 
   const redirectToMainLogin = useCallback(() => {
     setWorkspaceUserAuthToken(null);
@@ -285,6 +290,45 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
   const [activeModelId, setActiveModelId] = useState<string>(INITIAL_MODEL_ENDPOINTS[0].id);
   const [modelModalOpen, setModelModalOpen] = useState(false);
   const [questionFlow, setQuestionFlow] = useState<ActiveQuestionFlow | null>(null);
+  const [aiSuggestions, setAiSuggestions] = useState<AgentSmartSuggestion[]>([]);
+  const [aiSuggestionsLoading, setAiSuggestionsLoading] = useState(false);
+  const [aiSuggestionsSource, setAiSuggestionsSource] = useState<"ai" | "workspace_analysis">("ai");
+  const [aiSuggestionsDismissed, setAiSuggestionsDismissed] = useState(false);
+  const lastSuggestedKeyRef = useRef<string>("");
+  const suggestionsAbortRef = useRef<AbortController | null>(null);
+  const [composerExternalInsert, setComposerExternalInsert] = useState<{
+    text: string;
+    nonce: number;
+    replace?: boolean;
+  } | null>(null);
+  const [queuedPromptsByConv, setQueuedPromptsByConv] = useState<
+    Record<string, QueuedPromptItem[]>
+  >(() => {
+    if (typeof window === "undefined") return {};
+    try {
+      const raw = window.localStorage.getItem("gyra_queued_prompts_v1");
+      if (!raw) return {};
+      const parsed = JSON.parse(raw) as Record<string, QueuedPromptItem[]>;
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch {
+      return {};
+    }
+  });
+  const queuedPromptsByConvRef = useRef<Record<string, QueuedPromptItem[]>>(queuedPromptsByConv);
+  useEffect(() => {
+    queuedPromptsByConvRef.current = queuedPromptsByConv;
+    if (typeof window === "undefined") return;
+    try {
+      window.localStorage.setItem("gyra_queued_prompts_v1", JSON.stringify(queuedPromptsByConv));
+    } catch {
+      // ignore storage quota
+    }
+  }, [queuedPromptsByConv]);
+  const handleSubmitPromptRef = useRef<
+    ((prompt: string, mode: ExecutionMode, resumeRunId?: string, opts?: { bypassQueue?: boolean }) => void) | null
+  >(null);
+  const lastAutoDrainedRunIdRef = useRef<string | null>(null);
+  const queueDrainInFlightRef = useRef<boolean>(false);
   const [toast, setToast] = useState<string | null>(null);
   const [settings, setSettings] = useState<PrototypeSettingsState>({
     theme: "dark",
@@ -305,6 +349,35 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
   const diffPreviousContentRef = useRef<Record<string, string>>({});
   const abortControllerRef = useRef<AbortController | null>(null);
   const saveDebounceRef = useRef<Record<string, number>>({});
+  const durableTaskMetaRef = useRef<
+    Record<
+      string,
+      {
+        taskId?: string;
+        clientRequestId: string;
+        lastAckSeq: number;
+        convId: string;
+        projectSlug: string;
+        stopped?: boolean;
+      }
+    >
+  >({});
+  const attachedTaskIdsRef = useRef<Set<string>>(new Set());
+  const syncDebounceTimerRef = useRef<number | null>(null);
+  const runDurableStreamLoopRef = useRef<
+    ((opts: {
+      runId: string;
+      convId: string;
+      projectSlug: string;
+      clientRequestId: string;
+      initialTaskId?: string;
+      initialAfterSeq?: number;
+      includeSnapshotFirst?: boolean;
+      detachSignal: AbortSignal;
+      initialPostPayload?: Record<string, unknown>;
+      initialHeaders?: Record<string, string>;
+    }) => Promise<void>) | null
+  >(null);
 
   const activeProject =
     projects.find((p) => p.id === activeProjectId) ?? projects[0];
@@ -364,35 +437,84 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
 
   // Hydrate real workspaces, session cookie & persisted threads from /api/coding/live/*
   const threadsHydratedRef = useRef(false);
+  const hydrationSeqRef = useRef(0);
+  const bootUnlockTimerRef = useRef<number | null>(null);
 
   const hydrateVpsWorkspace = useCallback(
-    async (requestedSlug?: string) => {
+    async (requestedSlug?: string, retryAttempt = 0): Promise<VpsWorkspaceBootstrap | null> => {
+      const seq = ++hydrationSeqRef.current;
+      let redirecting = false;
+      let shouldUnlockBoot = false;
+
       try {
         const sessRes = await fetch("/api/coding/live/session", {
           method: "POST",
           headers: workspaceClientHeaders(),
         }).catch(() => null);
+        if (seq !== hydrationSeqRef.current) return null;
         if (sessRes && sessRes.status === 401 && isSupabaseConfigured) {
+          redirecting = true;
           redirectToMainLogin();
           return null;
         }
 
-        const query = requestedSlug ? `?project=${encodeURIComponent(requestedSlug)}` : "";
-        const res = await fetch(`/api/coding/live/workspace${query}`, {
+        const qs = new URLSearchParams();
+        qs.set("includeThreads", "1");
+        if (requestedSlug) qs.set("project", requestedSlug);
+        const res = await fetch(`/api/coding/live/workspace?${qs.toString()}`, {
           headers: workspaceClientHeaders(),
           cache: "no-store",
         });
+        if (seq !== hydrationSeqRef.current) return null;
         if (res.status === 401 && isSupabaseConfigured) {
+          redirecting = true;
           redirectToMainLogin();
           return null;
         }
-        if (!res.ok) return null;
+        if (!res.ok) {
+          if (retryAttempt < 1) {
+            await new Promise((r) => window.setTimeout(r, 900));
+            if (seq === hydrationSeqRef.current) {
+              return hydrateVpsWorkspace(requestedSlug, retryAttempt + 1);
+            }
+            return null;
+          }
+          shouldUnlockBoot = true;
+          return null;
+        }
         const data = (await res.json()) as VpsWorkspaceBootstrap;
-        if (!data.ok || !Array.isArray(data.projects) || data.projects.length === 0) return null;
+        if (seq !== hydrationSeqRef.current) return null;
+        if (!data.ok || !Array.isArray(data.projects) || data.projects.length === 0) {
+          shouldUnlockBoot = true;
+          return null;
+        }
+
+        // Prefer atomic bundled threads from /api/coding/live/workspace?includeThreads=1;
+        // fall back to /api/coding/live/threads only if omitted.
+        let td: {
+          conversations?: ConversationThread[] | null;
+          settings?: Partial<PrototypeSettingsState> | null;
+        } | null = data.threads ?? null;
+
+        if (!td) {
+          const threadsRes = await fetch(
+            `/api/coding/live/threads?project=${encodeURIComponent(data.activeProjectSlug)}`,
+            { headers: workspaceClientHeaders(), cache: "no-store" },
+          ).catch(() => null);
+          if (seq !== hydrationSeqRef.current) return null;
+          if (threadsRes && threadsRes.ok) {
+            td = (await threadsRes.json()) as {
+              conversations?: ConversationThread[] | null;
+              settings?: Partial<PrototypeSettingsState> | null;
+            };
+          }
+        }
 
         const mappedFiles = mapVpsFilesToWorkspaceFiles(data.files);
         const fileCount = Object.keys(mappedFiles).length;
 
+        // Commit workspace projects/files + saved conversations + runs in ONE atomic React batch
+        // so the UI NEVER renders an intermediate frame with empty chat before threads commit.
         setProjectBuckets((prevBuckets) => {
           const mappedProjects = mapVpsProjectsToPrototypeProjects(
             data.projects,
@@ -430,16 +552,7 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
           return nextBuckets;
         });
 
-        // Restore persisted conversation threads & settings for this project
-        const threadsRes = await fetch(
-          `/api/coding/live/threads?project=${encodeURIComponent(data.activeProjectSlug)}`,
-          { headers: workspaceClientHeaders(), cache: "no-store" },
-        ).catch(() => null);
-        if (threadsRes && threadsRes.ok) {
-          const td = (await threadsRes.json()) as {
-            conversations?: ConversationThread[] | null;
-            settings?: Partial<PrototypeSettingsState> | null;
-          };
+        if (td) {
           if (Array.isArray(td.conversations) && td.conversations.length > 0) {
             const ownerWs = data.ownerConversationWorkspace;
             const enrichedConvs = ownerWs
@@ -465,7 +578,9 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
             const firstConv = projConvs[0] ?? enrichedConvs[0];
             if (firstConv) {
               setActiveConversationId(firstConv.id);
-              setRuns(firstConv.runs ?? []);
+              const nextRuns = firstConv.runs ?? [];
+              setRuns(nextRuns);
+              setActiveRunId(nextRuns[nextRuns.length - 1]?.id ?? "");
             }
           } else {
             const ownerWs = data.ownerConversationWorkspace;
@@ -486,6 +601,8 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
               ),
             );
             setActiveConversationId(targetConvId);
+            setRuns([]);
+            setActiveRunId("");
           }
           if (td.settings && !threadsHydratedRef.current) {
             setSettings((prev) => ({ ...prev, ...td.settings }));
@@ -493,13 +610,61 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
           threadsHydratedRef.current = true;
         }
 
+        shouldUnlockBoot = true;
         return data;
       } catch {
+        if (seq === hydrationSeqRef.current && retryAttempt < 1) {
+          await new Promise((r) => window.setTimeout(r, 900));
+          if (seq === hydrationSeqRef.current) {
+            return hydrateVpsWorkspace(requestedSlug, retryAttempt + 1);
+          }
+          return null;
+        }
+        if (seq === hydrationSeqRef.current) {
+          shouldUnlockBoot = true;
+        }
         return null;
+      } finally {
+        if (shouldUnlockBoot && !redirecting && seq === hydrationSeqRef.current) {
+          if (bootUnlockTimerRef.current !== null) {
+            window.clearTimeout(bootUnlockTimerRef.current);
+            bootUnlockTimerRef.current = null;
+          }
+          const elapsed = Date.now() - bootStartedAtRef.current;
+          const remainingMinMs = Math.max(0, 550 - elapsed);
+          if (remainingMinMs > 0) {
+            bootUnlockTimerRef.current = window.setTimeout(() => {
+              bootUnlockTimerRef.current = null;
+              if (seq === hydrationSeqRef.current) {
+                setWorkspaceBooting(false);
+              }
+            }, remainingMinMs);
+          } else {
+            setWorkspaceBooting(false);
+          }
+        }
       }
     },
     [redirectToMainLogin],
   );
+
+  // Clean up any pending pre-boot unlock timer on unmount
+  useEffect(() => {
+    return () => {
+      if (bootUnlockTimerRef.current !== null) {
+        window.clearTimeout(bootUnlockTimerRef.current);
+        bootUnlockTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  // Generous dead-hang fallback ONLY after authentication completes (30s) so slow mobile networks
+  // stay cleanly on the pre-boot screen until workspace + saved chat history finish loading.
+  useEffect(() => {
+    if (!workspaceBooting || authPhase !== "authenticated") return;
+    const guard = window.setTimeout(() => setWorkspaceBooting(false), 30000);
+    return () => window.clearTimeout(guard);
+  }, [authPhase, workspaceBooting]);
 
   // Persist conversations & settings automatically once streaming finishes (never serialize mid-stream)
   useEffect(() => {
@@ -1061,27 +1226,81 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
   );
 
   const handleSubmitPrompt = useCallback(
-    (prompt: string, mode: ExecutionMode, resumeRunId?: string) => {
+    (
+      prompt: string,
+      mode: ExecutionMode,
+      resumeRunId?: string,
+      opts?: { bypassQueue?: boolean },
+    ) => {
       const trimmed = prompt.trim();
       if (!trimmed) return;
 
-      // Explicit Guided Q&A slash trigger
-      if (!resumeRunId && /^\/ask\b/i.test(trimmed)) {
+      // Bare `/ask` opens instant starter Q&A; `/ask <topic>` goes to Gyra so the AI generates tailored Q&A via ask_clarification!
+      if (!resumeRunId && /^\/ask\s*$/i.test(trimmed)) {
         setQuestionFlow(INITIAL_QUESTION_FLOW);
         notify("Opened Guided Q&A — pick your choices and I will build it.");
         return;
       }
 
-      const currentModel = models.find((m) => m.id === activeModelId) ?? models[0];
-      const runId = resumeRunId || `run-${Date.now()}`;
       const convId = activeConversationId;
 
-      const pendingRun = createPendingLiveAgentRun({
-        id: runId,
-        prompt: trimmed,
-        mode,
-        modelLabel: currentModel?.label ?? "Gyra",
-      });
+      // If Gyra is actively working on this thread, queue new prompts cleanly instead of stopping or colliding!
+      const hasActiveRunning =
+        !resumeRunId &&
+        !opts?.bypassQueue &&
+        !trimmed.startsWith("!") &&
+        runs.some((r) => r.status === "running");
+
+      if (hasActiveRunning) {
+        const queuedItem: QueuedPromptItem = {
+          id: `q-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          text: trimmed,
+          mode,
+          status: "queued",
+          createdAt: Date.now(),
+        };
+        setQueuedPromptsByConv((prev) => ({
+          ...prev,
+          [convId]: [...(prev[convId] ?? []), queuedItem],
+        }));
+        return;
+      }
+
+      const currentModel = models.find((m) => m.id === activeModelId) ?? models[0];
+      const runId = resumeRunId || `run-${Date.now()}`;
+
+      // Capture an exact pre-turn workspace snapshot so reversing this prompt restores
+      // the sandbox on disk & UI cleanly as if the prompt was never sent.
+      const preTurnFilesSnapshot: Record<string, string> = {};
+      const preTurnExistingPaths: string[] = [];
+      if (!resumeRunId && activeBucket?.files) {
+        for (const [fp, wf] of Object.entries(activeBucket.files)) {
+          preTurnExistingPaths.push(fp);
+          if (!wf.isBinary && typeof wf.content === "string" && wf.content.length <= 260_000) {
+            preTurnFilesSnapshot[fp] = wf.content;
+          }
+        }
+      }
+
+      const clientRequestId = `req-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const pendingRun: AgentRun = {
+        ...createPendingLiveAgentRun({
+          id: runId,
+          prompt: trimmed,
+          mode,
+          modelLabel: currentModel?.label ?? "Gyra",
+        }),
+        clientRequestId,
+        lastAckSeq: 0,
+        connectionState: "live",
+        preTurnSnapshot: !resumeRunId
+          ? {
+              files: preTurnFilesSnapshot,
+              existingPaths: preTurnExistingPaths,
+              capturedAt: new Date().toISOString(),
+            }
+          : undefined,
+      };
 
       // Direct shell command shortcut (!ls, !npm test, etc.) executes live on VPS immediately
       if (!resumeRunId && trimmed.startsWith("!")) {
@@ -1207,10 +1426,11 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
         return;
       }
 
-      // Live streaming AI coding agent (/api/coding/live/agent)
+      // Live streaming durable AI coding agent (/api/coding/live/agent -> gyra-runtime.service)
+      // Detach any prior UI SSE reader cleanly WITHOUT cancelling background server execution!
       abortControllerRef.current?.abort();
-      const controller = new AbortController();
-      abortControllerRef.current = controller;
+      const detachController = new AbortController();
+      abortControllerRef.current = detachController;
 
       const activeConvThread = conversations.find((c) => c.id === convId);
       const scopedConvRuns = activeConvThread ? activeConvThread.runs : runs;
@@ -1252,15 +1472,58 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
       const priorRunsForHistory = resumeRunId
         ? scopedConvRuns.filter((r) => r.id !== resumeRunId)
         : scopedConvRuns;
+      const buildExactContinueCheckpointMessage = (r: AgentRun): string => {
+        const editedPaths = Array.from(
+          new Set([
+            ...(r.deliverables ?? []).map((d) => d.path || d.label).filter(Boolean),
+            ...(r.timelineItems ?? [])
+              .filter((it) => it.kind === "tool" && it.toolCategory === "edit" && it.targetFile)
+              .map((it) => (it.kind === "tool" ? it.targetFile! : "")),
+          ]),
+        ).slice(0, 14);
+        const doneSteps = (r.checklistSteps ?? [])
+          .filter((s) => s.status === "done")
+          .map((s) => s.title);
+        const remainingSteps = (r.checklistSteps ?? [])
+          .filter((s) => s.status !== "done")
+          .map((s) => s.title);
+        const completedToolTitles = (r.steps ?? [])
+          .filter((s) => s.status === "done")
+          .slice(-6)
+          .map((s) => s.title);
+
+        return [
+          "RESUME CHECKPOINT — DO NOT CLEAR, RESET, OR REDO COMPLETED WORK.",
+          editedPaths.length > 0
+            ? `Files already written/edited on disk before pause: ${editedPaths.join(", ")}.`
+            : "",
+          completedToolTitles.length > 0
+            ? `Last completed actions: ${completedToolTitles.join(" -> ")}.`
+            : "",
+          doneSteps.length > 0 ? `Completed checklist items: ${doneSteps.join("; ")}.` : "",
+          remainingSteps.length > 0 ? `Remaining checklist items: ${remainingSteps.join("; ")}.` : "",
+          "Inspect the current files on disk only if needed, preserve everything already created, and continue seamlessly from the exact spot where execution stopped.",
+        ]
+          .filter(Boolean)
+          .join("\n");
+      };
+
+      const hasResumeProgress = Boolean(
+        existingResumeRun &&
+          (existingResumeRun.steps.length > 0 ||
+            existingResumeRun.summary.trim().length > 0 ||
+            (existingResumeRun.timelineItems ?? []).some(
+              (it) => it.kind === "tool" || (it.kind === "prose" && it.text.trim().length > 0),
+            )),
+      );
       const resumedPartialContext =
-        existingResumeRun && (existingResumeRun.steps.length > 0 || existingResumeRun.summary.trim().length > 0)
+        existingResumeRun && hasResumeProgress
           ? [
               { role: "user", content: existingResumeRun.prompt },
               { role: "assistant", content: formatHistoricalAssistantTurn(existingResumeRun) },
               {
                 role: "user",
-                content:
-                  "Continue and complete the remaining work cleanly from where the previous run was interrupted, without repeating already completed steps.",
+                content: buildExactContinueCheckpointMessage(existingResumeRun),
               },
             ]
           : [{ role: "user", content: trimmed }];
@@ -1278,68 +1541,648 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
         ...resumedPartialContext,
       ].slice(-44);
 
+      durableTaskMetaRef.current[runId] = {
+        clientRequestId,
+        lastAckSeq: 0,
+        convId,
+        projectSlug: activeProject.slug,
+        stopped: false,
+      };
+
+      setAiSuggestionsDismissed(false);
+
       setRuns((prev) => {
         const next = resumeRunId
-          ? prev.map((r) =>
-              r.id === resumeRunId
-                ? {
-                    ...r,
-                    status: "running" as const,
-                    errorMessage: undefined,
-                    timelineItems: (r.timelineItems ?? []).filter((it) => it.kind !== "error"),
-                  }
-                : r,
-            )
+          ? prev.map((r) => {
+              if (r.id !== resumeRunId) return r;
+              const frozenPrior = (r.timelineItems ?? [])
+                .filter((it) => it.kind !== "error")
+                .map((it) =>
+                  (it.kind === "thought" || it.kind === "prose") && it.status === "streaming"
+                    ? { ...it, status: "done" as const }
+                    : it.kind === "tool" && it.status === "running"
+                      ? { ...it, status: "done" as const }
+                      : it,
+                );
+              return {
+                ...r,
+                clientRequestId,
+                taskId: undefined,
+                lastAckSeq: 0,
+                connectionState: "live" as const,
+                status: "running" as const,
+                errorMessage: undefined,
+                preservedTimelinePrefix: frozenPrior.length > 0 ? frozenPrior : r.preservedTimelinePrefix,
+                preservedSummaryPrefix: r.summary.trim() ? r.summary : r.preservedSummaryPrefix,
+                timelineItems: frozenPrior,
+                nextTimelineSeq: Math.max(r.nextTimelineSeq ?? 1, frozenPrior.length + 1),
+              };
+            })
           : [pendingRun, ...prev];
         syncConversationRuns(convId, next, resumeRunId ? undefined : trimmed);
         return next;
       });
       setActiveRunId(runId);
 
-      void (async () => {
-        try {
-          const effectiveMode =
-            settings.autonomy === "plan_first" && mode === "build" && !trimmed.startsWith("Proceed with the approved plan")
-              ? "plan"
-              : mode;
-          const apiAutonomy =
-            settings.autonomy === "plan_first"
-              ? "supervised"
-              : settings.autonomy === "auto_workspace"
-                ? "autonomous"
-                : "balanced";
+      const effectiveMode =
+        settings.autonomy === "plan_first" && mode === "build" && !trimmed.startsWith("Proceed with the approved plan")
+          ? "plan"
+          : mode;
+      const apiAutonomy =
+        settings.autonomy === "plan_first"
+          ? "supervised"
+          : settings.autonomy === "auto_workspace"
+            ? "autonomous"
+            : "balanced";
 
-          const res = await fetch("/api/coding/live/agent", {
-            method: "POST",
-            headers: resolveLiveProviderHeaders(currentModel),
-            signal: controller.signal,
-            body: JSON.stringify({
-              project: activeProject.slug,
-              conversationId: convId,
-              mode: effectiveMode,
-              autonomy: apiAutonomy,
-              modelId: currentModel?.modelId,
-              messages: historyMessages,
-            }),
+      void runDurableStreamLoopRef.current?.({
+        runId,
+        convId,
+        projectSlug: activeProject.slug,
+        clientRequestId,
+        detachSignal: detachController.signal,
+        initialPostPayload: {
+          clientRequestId,
+          project: activeProject.slug,
+          conversationId: convId,
+          mode: effectiveMode,
+          autonomy: apiAutonomy,
+          modelId: currentModel?.modelId,
+          messages: historyMessages,
+        },
+        initialHeaders: resolveLiveProviderHeaders(currentModel),
+      });
+    },
+    [
+      activeConversationId,
+      activeModelId,
+      activeProject.id,
+      activeProject.slug,
+      conversations,
+      models,
+      notify,
+      runs,
+      settings.autonomy,
+      syncConversationRuns,
+    ],
+  );
+  handleSubmitPromptRef.current = handleSubmitPrompt;
+
+  const resolveActiveRunningTaskId = useCallback(async (): Promise<{
+    runId: string | null;
+    taskId: string | null;
+  }> => {
+    const runningRun = runs.find((r) => r.status === "running");
+    if (!runningRun) return { runId: null, taskId: null };
+    const existing = durableTaskMetaRef.current[runningRun.id]?.taskId ?? runningRun.taskId;
+    if (existing) return { runId: runningRun.id, taskId: existing };
+    // Briefly wait for gyra:task_accepted if the user clicked Steer right after launch
+    for (let i = 0; i < 15; i += 1) {
+      await new Promise((r) => window.setTimeout(r, 100));
+      const metaTid = durableTaskMetaRef.current[runningRun.id]?.taskId;
+      if (metaTid) return { runId: runningRun.id, taskId: metaTid };
+    }
+    return { runId: runningRun.id, taskId: null };
+  }, [runs]);
+
+  const handleRevertSteeringToPrompt = useCallback(
+    async (id: string) => {
+      const convId = activeConversationId;
+      const list = queuedPromptsByConvRef.current[convId] ?? [];
+      const item = list.find((q) => q.id === id);
+      if (!item) return;
+
+      if (item.status === "steering") {
+        const { taskId } = await resolveActiveRunningTaskId();
+        if (taskId) {
+          try {
+            const res = await fetch("/api/coding/live/agent", {
+              method: "PATCH",
+              headers: workspaceClientHeaders(),
+              body: JSON.stringify({ action: "unsteer", taskId, steerId: item.id }),
+            });
+            const data = (await res.json().catch(() => ({}))) as {
+              withdrawn?: boolean;
+              alreadyConsumed?: boolean;
+            };
+            if (data.alreadyConsumed) {
+              setQueuedPromptsByConv((prev) => ({
+                ...prev,
+                [convId]: (prev[convId] ?? []).filter((q) => q.id !== id),
+              }));
+              notify("Already picked up by Gyra on the active step.");
+              return;
+            }
+          } catch {
+            // proceed to restore cleanly
+          }
+        }
+      }
+
+      setQueuedPromptsByConv((prev) => ({
+        ...prev,
+        [convId]: (prev[convId] ?? []).filter((q) => q.id !== id),
+      }));
+      setComposerExternalInsert({ text: item.text, nonce: Date.now(), replace: true });
+    },
+    [activeConversationId, notify, resolveActiveRunningTaskId],
+  );
+
+  const handleEditQueuedPrompt = useCallback(
+    (id: string) => {
+      void handleRevertSteeringToPrompt(id);
+    },
+    [handleRevertSteeringToPrompt],
+  );
+
+  const handleDeleteQueuedPrompt = useCallback(
+    async (id: string) => {
+      const convId = activeConversationId;
+      const list = queuedPromptsByConvRef.current[convId] ?? [];
+      const item = list.find((q) => q.id === id);
+      if (!item) return;
+
+      if (item.status === "steering") {
+        const { taskId } = await resolveActiveRunningTaskId();
+        if (taskId) {
+          try {
+            const res = await fetch("/api/coding/live/agent", {
+              method: "PATCH",
+              headers: workspaceClientHeaders(),
+              body: JSON.stringify({ action: "unsteer", taskId, steerId: item.id }),
+            });
+            const data = (await res.json().catch(() => ({}))) as {
+              alreadyConsumed?: boolean;
+            };
+            if (data.alreadyConsumed) {
+              notify("Already picked up by Gyra on the active step.");
+            }
+          } catch {
+            // ignore network error on cancel
+          }
+        }
+      }
+
+      setQueuedPromptsByConv((prev) => ({
+        ...prev,
+        [convId]: (prev[convId] ?? []).filter((q) => q.id !== id),
+      }));
+    },
+    [activeConversationId, notify, resolveActiveRunningTaskId],
+  );
+
+  const handleSteerQueuedPrompt = useCallback(
+    async (id: string) => {
+      const convId = activeConversationId;
+      const list = queuedPromptsByConvRef.current[convId] ?? [];
+      const item = list.find((q) => q.id === id);
+      if (!item || item.status === "steering") return;
+
+      const { runId: activeRunningRunId, taskId } = await resolveActiveRunningTaskId();
+      if (!activeRunningRunId || !taskId) {
+        // Active run finished — dispatch cleanly as the next normal prompt
+        setQueuedPromptsByConv((prev) => ({
+          ...prev,
+          [convId]: (prev[convId] ?? []).filter((q) => q.id !== id),
+        }));
+        handleSubmitPromptRef.current?.(item.text, item.mode, undefined, { bypassQueue: true });
+        return;
+      }
+
+      // Optimistically show compact reversible Steering state
+      setQueuedPromptsByConv((prev) => ({
+        ...prev,
+        [convId]: (prev[convId] ?? []).map((q) =>
+          q.id === id ? { ...q, status: "steering" as const } : q,
+        ),
+      }));
+
+      try {
+        const res = await fetch("/api/coding/live/agent", {
+          method: "PATCH",
+          headers: workspaceClientHeaders(),
+          body: JSON.stringify({
+            action: "steer",
+            taskId,
+            steerId: item.id,
+            text: item.text,
+          }),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          status?: string;
+        };
+        if (!res.ok || data.status === "not_running") {
+          setQueuedPromptsByConv((prev) => ({
+            ...prev,
+            [convId]: (prev[convId] ?? []).filter((q) => q.id !== id),
+          }));
+          handleSubmitPromptRef.current?.(item.text, item.mode, undefined, { bypassQueue: true });
+        }
+      } catch {
+        // Roll back to queued state on transient network failure so nothing is lost
+        setQueuedPromptsByConv((prev) => ({
+          ...prev,
+          [convId]: (prev[convId] ?? []).map((q) =>
+            q.id === id ? { ...q, status: "queued" as const } : q,
+          ),
+        }));
+        notify("Could not reach runtime to steer — prompt remains queued.");
+      }
+    },
+    [activeConversationId, notify, resolveActiveRunningTaskId],
+  );
+
+  const applyWorkspaceSideEffectEvent = useCallback(
+    (ev: ReturnType<typeof parseAgUiSseEvents>["events"][number], convId: string, fallbackSlug: string) => {
+      const targetDefaultProjId = `vps-${fallbackSlug}`;
+      if (ev.type === "CUSTOM" && ev.name === "gyra:project_created" && ev.value && typeof ev.value === "object") {
+        const pv = ev.value as {
+          project?: { id: string; slug: string; name: string; rootPath: string; port?: number };
+          files?: Record<string, VpsFileRecord>;
+          directories?: string[];
+          setActive?: boolean;
+        };
+        if (pv.project) {
+          const newProj: PrototypeProject = {
+            id: pv.project.id || `vps-${pv.project.slug}`,
+            slug: pv.project.slug,
+            name: pv.project.name || pv.project.slug,
+            category: "coding",
+            summary: `Isolated cloud workspace at ${pv.project.rootPath}`,
+            runtime: "Gyra Cloud Runtime",
+            status: "active",
+            fileCount: Object.keys(pv.files ?? {}).length,
+            port: pv.project.port,
+            updatedAt: "live",
+            lastRunTitle: "Created by Gyra Agent",
+          };
+          const mappedNewFiles = mapVpsFilesToWorkspaceFiles(pv.files ?? {});
+          setProjects((prev) =>
+            prev.some((p) => p.id === newProj.id)
+              ? prev.map((p) => (p.id === newProj.id ? newProj : p))
+              : [newProj, ...prev],
+          );
+          setProjectBuckets((prev) => ({
+            ...prev,
+            [newProj.id]: buildLiveProjectBucket(
+              newProj,
+              mappedNewFiles,
+              pv.project?.rootPath,
+              undefined,
+              { directories: pv.directories ?? [] },
+            ),
+          }));
+          setConversations((prev) =>
+            prev.map((c) =>
+              c.id === convId
+                ? {
+                    ...c,
+                    projectIds: Array.from(new Set([...(c.projectIds ?? [c.projectId]), newProj.id])),
+                  }
+                : c,
+            ),
+          );
+          if (pv.setActive !== false) {
+            setActiveProjectId(newProj.id);
+          }
+        }
+      }
+
+      if (ev.type === "CUSTOM" && ev.name === "gyra:directory_created" && ev.value && typeof ev.value === "object") {
+        const dv = ev.value as { project?: string; path?: string };
+        if (dv.path) {
+          const targetProjId = dv.project ? `vps-${dv.project}` : targetDefaultProjId;
+          const cleanD = dv.path.replace(/^\/+|\/+$/g, "");
+          setProjectBuckets((prev) => {
+            const b = prev[targetProjId];
+            if (!b) return prev;
+            return {
+              ...prev,
+              [targetProjId]: {
+                ...b,
+                directories: Array.from(new Set([...(b.directories ?? []), cleanD])).sort(),
+              },
+            };
           });
+        }
+      }
+
+      if (
+        ev.type === "CUSTOM" &&
+        (ev.name === "gyra:file_updated" || ev.name === "gyra:file_written") &&
+        ev.value &&
+        typeof ev.value === "object"
+      ) {
+        const fv = ev.value as { project?: string; path?: string; content?: string };
+        if (fv.path && typeof fv.content === "string") {
+          const targetProjId = fv.project ? `vps-${fv.project}` : targetDefaultProjId;
+          const cleanP = fv.path.replace(/^\/+/, "");
+          const fileContent = fv.content;
+          setProjectBuckets((prevBuckets) => {
+            const bucket = prevBuckets[targetProjId];
+            if (!bucket) return prevBuckets;
+            const prevFile = bucket.files[cleanP];
+            const nextFiles = {
+              ...bucket.files,
+              [cleanP]: {
+                path: cleanP,
+                language: detectFileLanguage(cleanP),
+                originalContent: prevFile?.originalContent ?? "",
+                content: fileContent,
+              },
+            };
+            const nextTabs = settings.liveFollowAgent
+              ? Array.from(new Set([...(bucket.openTabs ?? []), cleanP]))
+              : bucket.openTabs;
+            const cpId = `${targetProjId}-cp-${Date.now()}`;
+            const snap = Object.fromEntries(
+              Object.entries(nextFiles).map(([k, v]) => [k, v.content]),
+            );
+            const nextCps = [
+              ...bucket.checkpoints.slice(-5),
+              {
+                id: cpId,
+                label: `v${bucket.checkpoints.length + 1} ${cleanP.split("/").pop()}`,
+                timestamp: new Date().toTimeString().slice(0, 5),
+                note: `Updated ${cleanP}`,
+                filesSnapshot: snap,
+              },
+            ];
+            return {
+              ...prevBuckets,
+              [targetProjId]: {
+                ...bucket,
+                files: nextFiles,
+                openTabs: nextTabs,
+                activeFilePath: settings.liveFollowAgent ? cleanP : (bucket.activeFilePath || cleanP),
+                checkpoints: nextCps,
+                activeCheckpointId: cpId,
+              },
+            };
+          });
+        }
+      }
+
+      if (ev.type === "CUSTOM" && ev.name === "gyra:file_deleted" && ev.value && typeof ev.value === "object") {
+        const dv = ev.value as { project?: string; path?: string };
+        if (dv.path) {
+          const targetProjId = dv.project ? `vps-${dv.project}` : targetDefaultProjId;
+          const cleanP = dv.path.replace(/^\/+/, "");
+          setProjectBuckets((prevBuckets) => {
+            const bucket = prevBuckets[targetProjId];
+            if (!bucket) return prevBuckets;
+            const nextFiles = { ...bucket.files };
+            delete nextFiles[cleanP];
+            return {
+              ...prevBuckets,
+              [targetProjId]: {
+                ...bucket,
+                files: nextFiles,
+                openTabs: (bucket.openTabs ?? []).filter((t) => t !== cleanP),
+              },
+            };
+          });
+        }
+      }
+
+      if (ev.type === "CUSTOM" && ev.name === "gyra:question_asked" && ev.value && typeof ev.value === "object") {
+        const qv = ev.value as {
+          id?: string;
+          title?: string;
+          questions?: ActiveQuestionFlow["questions"];
+        };
+        if (Array.isArray(qv.questions) && qv.questions.length > 0) {
+          setQuestionFlow({
+            id: qv.id || `qflow-${Date.now()}`,
+            title: qv.title || "Quick clarification",
+            questions: qv.questions,
+            currentIndex: 0,
+            answers: {},
+          });
+        }
+      }
+
+      if (ev.type === "CUSTOM" && ev.name === "gyra:browser_frame" && ev.value && typeof ev.value === "object") {
+        const bv = ev.value as { url?: string };
+        if (bv.url) setBrowserUrl(bv.url);
+      }
+
+      if (ev.type === "STATE_SNAPSHOT" && ev.files && typeof ev.files === "object") {
+        const snapSlug = typeof ev.project === "string" && ev.project ? ev.project : fallbackSlug;
+        const snapProjId = `vps-${snapSlug}`;
+        const mapped = mapVpsFilesToWorkspaceFiles(ev.files as Record<string, VpsFileRecord>);
+        const mappedCount = Object.keys(mapped).length;
+        setProjectBuckets((prevBuckets) => {
+          const bucket = prevBuckets[snapProjId];
+          if (!bucket) return prevBuckets;
+          // NEVER wipe an existing project's files if an empty/failed snapshot arrives!
+          if (mappedCount === 0 && Object.keys(bucket.files).length > 0) {
+            return prevBuckets;
+          }
+          const nextFiles: Record<string, WorkspaceFile> = {};
+          for (const [p, f] of Object.entries(mapped)) {
+            nextFiles[p] = {
+              ...f,
+              originalContent: bucket.files[p]?.originalContent ?? f.originalContent,
+            };
+          }
+          return {
+            ...prevBuckets,
+            [snapProjId]: {
+              ...bucket,
+              files: nextFiles,
+              activeFilePath:
+                bucket.activeFilePath && nextFiles[bucket.activeFilePath]
+                  ? bucket.activeFilePath
+                  : (Object.keys(nextFiles).sort()[0] ?? ""),
+            },
+          };
+        });
+        if (mappedCount > 0) {
+          setProjects((prevProjects) =>
+            prevProjects.map((p) =>
+              p.id === snapProjId ? { ...p, fileCount: mappedCount } : p,
+            ),
+          );
+        }
+      }
+
+      if (
+        ev.type === "TOOL_CALL_RESULT" &&
+        ev.toolName === "run_command" &&
+        ev.result &&
+        typeof ev.result === "object"
+      ) {
+        const resObj = ev.result as Record<string, unknown>;
+        const cmdStr = String(resObj.command ?? "");
+        const outStr = [resObj.stdout, resObj.stderr]
+          .filter((x) => typeof x === "string" && x.trim().length > 0)
+          .join("\n")
+          .trim();
+        const exitCode = Number(resObj.exitCode ?? 0);
+        setTerminalEntries((prev) => [
+          ...prev,
+          {
+            id: `term-ag-${Date.now()}`,
+            kind: exitCode === 0 ? "success" : "error",
+            text: `$ ${cmdStr}\n${outStr || "(no output)"}`,
+            timestamp: new Date().toTimeString().slice(0, 8),
+          },
+        ]);
+      }
+    },
+    [settings.liveFollowAgent],
+  );
+
+  const runDurableStreamLoop = useCallback(
+    async (opts: {
+      runId: string;
+      convId: string;
+      projectSlug: string;
+      clientRequestId: string;
+      initialTaskId?: string;
+      initialAfterSeq?: number;
+      includeSnapshotFirst?: boolean;
+      detachSignal: AbortSignal;
+      initialPostPayload?: Record<string, unknown>;
+      initialHeaders?: Record<string, string>;
+    }) => {
+      const {
+        runId,
+        convId,
+        projectSlug,
+        clientRequestId,
+        detachSignal,
+        initialPostPayload,
+        initialHeaders,
+      } = opts;
+      let curTaskId = opts.initialTaskId;
+      let curAfterSeq = opts.initialAfterSeq ?? 0;
+      let reachedTerminal = false;
+      const maxReconnects = 16;
+
+      if (curTaskId) {
+        attachedTaskIdsRef.current.add(curTaskId);
+      }
+
+      const scheduleConversationSync = (nextRuns: AgentRun[], immediate = false) => {
+        if (syncDebounceTimerRef.current) {
+          window.clearTimeout(syncDebounceTimerRef.current);
+          syncDebounceTimerRef.current = null;
+        }
+        if (immediate) {
+          syncConversationRuns(convId, nextRuns);
+          return;
+        }
+        syncDebounceTimerRef.current = window.setTimeout(() => {
+          syncConversationRuns(convId, nextRuns);
+          syncDebounceTimerRef.current = null;
+        }, 1200);
+      };
+
+      const waitReconnectBackoff = (attempt: number) =>
+        new Promise<void>((resolve) => {
+          const delayMs = Math.min(8_000, 1_000 * Math.pow(2, Math.min(attempt, 3)));
+          let settled = false;
+          const finish = () => {
+            if (settled) return;
+            settled = true;
+            window.clearTimeout(timer);
+            window.removeEventListener("online", finish);
+            document.removeEventListener("visibilitychange", onVis);
+            detachSignal.removeEventListener("abort", finish);
+            resolve();
+          };
+          const onVis = () => {
+            if (document.visibilityState === "visible") finish();
+          };
+          const timer = window.setTimeout(finish, delayMs);
+          window.addEventListener("online", finish, { once: true });
+          document.addEventListener("visibilitychange", onVis);
+          detachSignal.addEventListener("abort", finish, { once: true });
+        });
+
+      try {
+        for (let attempt = 0; attempt <= maxReconnects && !reachedTerminal; attempt++) {
+          const meta = durableTaskMetaRef.current[runId];
+          if (detachSignal.aborted || meta?.stopped) break;
+
+          if (attempt > 0) {
+            setRuns((prev) =>
+              prev.map((r) =>
+                r.id === runId && r.status === "running"
+                  ? { ...r, connectionState: "reconnecting" }
+                  : r,
+              ),
+            );
+            await waitReconnectBackoff(attempt - 1);
+            if (detachSignal.aborted || durableTaskMetaRef.current[runId]?.stopped) break;
+          }
+
+          let res: Response;
+          try {
+            if (!curTaskId && initialPostPayload) {
+              res = await fetch("/api/coding/live/agent", {
+                method: "POST",
+                headers: initialHeaders ?? workspaceClientHeaders(),
+                signal: detachSignal,
+                body: JSON.stringify({ ...initialPostPayload, clientRequestId }),
+              });
+            } else if (curTaskId) {
+              const snapFlag =
+                curAfterSeq === 0 && (opts.includeSnapshotFirst || attempt > 0) ? "1" : "0";
+              res = await fetch(
+                `/api/coding/live/agent?taskId=${encodeURIComponent(curTaskId)}&stream=1&afterSeq=${curAfterSeq}&snapshot=${snapFlag}`,
+                {
+                  method: "GET",
+                  headers: {
+                    ...workspaceClientHeaders(),
+                    Accept: "text/event-stream",
+                    ...(curAfterSeq > 0 ? { "Last-Event-ID": String(curAfterSeq) } : {}),
+                  },
+                  signal: detachSignal,
+                  cache: "no-store",
+                },
+              );
+            } else {
+              break;
+            }
+          } catch (fetchErr) {
+            if (detachSignal.aborted || durableTaskMetaRef.current[runId]?.stopped) break;
+            // Network drop / offline — keep retrying without marking the durable task failed!
+            if (attempt >= maxReconnects) {
+              const msg = fetchErr instanceof Error ? fetchErr.message : "Network connection lost.";
+              setRuns((prev) => {
+                const next = prev.map((r) =>
+                  r.id === runId
+                    ? applyAgUiEventToRun(r, { type: "RUN_ERROR", message: msg }, projectSlug)
+                    : r,
+                );
+                scheduleConversationSync(next, true);
+                return next;
+              });
+            }
+            continue;
+          }
 
           if (res.status === 401 && isSupabaseConfigured) {
             redirectToMainLogin();
             return;
           }
 
-          if (res.status === 503) {
+          if (res.status === 503 && !curTaskId) {
             const info = (await res.json().catch(() => ({}))) as { error?: string };
             const msg =
               info.error ||
-              "Live AI execution needs an active model API key. Click Model Manager in the prompt bar or Settings to add your Groq, OpenAI, DeepSeek, or OpenRouter key — or run shell commands directly with !command (e.g. !ls -la).";
+              "Live AI execution needs an active model API key. Open Model Manager to connect a key.";
             setRuns((prev) => {
               const next = prev.map((r) =>
                 r.id === runId
-                  ? applyAgUiEventToRun(r, { type: "RUN_ERROR", message: msg }, activeProject.slug)
+                  ? applyAgUiEventToRun(r, { type: "RUN_ERROR", message: msg }, projectSlug)
                   : r,
               );
-              syncConversationRuns(convId, next);
+              scheduleConversationSync(next, true);
               return next;
             });
             notify("Connect an AI model key in Model Manager to enable live AI runs.");
@@ -1347,319 +2190,418 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
           }
 
           if (!res.ok || !res.body) {
-            const errText = await res.text().catch(() => "Live agent request failed.");
-            const msg = `Live agent error (${res.status}): ${errText}`;
+            // Retry on transient 502/503/504 gateway errors while backend task keeps running
+            if (res.status >= 500 && attempt < maxReconnects) {
+              continue;
+            }
+            const rawErrText = await res.text().catch(() => "Live agent request failed.");
+            const isHtmlGatewayErr =
+              res.status === 502 ||
+              res.status === 503 ||
+              res.status === 504 ||
+              /<(?:!doctype|html|head|body)\b/i.test(rawErrText);
+            const msg = isHtmlGatewayErr
+              ? "Connection briefly interrupted while the server reloaded. Click Retry to continue."
+              : `Request failed (HTTP ${res.status}): ${rawErrText.slice(0, 220)}`;
             setRuns((prev) => {
               const next = prev.map((r) =>
                 r.id === runId
-                  ? applyAgUiEventToRun(r, { type: "RUN_ERROR", message: msg }, activeProject.slug)
+                  ? applyAgUiEventToRun(r, { type: "RUN_ERROR", message: msg }, projectSlug)
                   : r,
               );
-              syncConversationRuns(convId, next);
+              scheduleConversationSync(next, true);
               return next;
             });
             return;
           }
 
+          // Smooth 30fps-coalesced SSE consumer (prevents heavy ReactMarkdown thrashing while keeping tools & completion instant)
           const reader = res.body.getReader();
           const decoder = new TextDecoder();
           let buffer = "";
+          let queuedEvents: ReturnType<typeof parseAgUiSseEvents>["events"] = [];
+          let rafHandle: number | null = null;
+          let coalesceTimer: number | null = null;
+          let lastFlushEpoch = 0;
 
-          while (true) {
-            const { value, done } = await reader.read();
-            if (done) break;
-            buffer += decoder.decode(value, { stream: true });
-            const { events, remainder } = parseAgUiSseEvents(buffer);
-            buffer = remainder;
+          const flushBatch = (immediateSync = false) => {
+            if (rafHandle !== null) {
+              window.cancelAnimationFrame(rafHandle);
+              rafHandle = null;
+            }
+            if (coalesceTimer !== null) {
+              window.clearTimeout(coalesceTimer);
+              coalesceTimer = null;
+            }
+            lastFlushEpoch = performance.now();
+            if (queuedEvents.length === 0) return;
+            const batch = queuedEvents;
+            queuedEvents = [];
 
-            if (events.length === 0) continue;
-
-            for (const ev of events) {
-              if (ev.type === "CUSTOM" && ev.name === "gyra:project_created" && ev.value && typeof ev.value === "object") {
-                const pv = ev.value as {
-                  project?: { id: string; slug: string; name: string; rootPath: string; port?: number };
-                  files?: Record<string, VpsFileRecord>;
-                  directories?: string[];
-                  setActive?: boolean;
-                };
-                if (pv.project) {
-                  const newProj: PrototypeProject = {
-                    id: pv.project.id || `vps-${pv.project.slug}`,
-                    slug: pv.project.slug,
-                    name: pv.project.name || pv.project.slug,
-                    category: "coding",
-                    summary: `Isolated cloud workspace at ${pv.project.rootPath}`,
-                    runtime: "Gyra Cloud Runtime",
-                    status: "active",
-                    fileCount: Object.keys(pv.files ?? {}).length,
-                    port: pv.project.port,
-                    updatedAt: "live",
-                    lastRunTitle: "Created by Gyra Agent",
-                  };
-                  const mappedNewFiles = mapVpsFilesToWorkspaceFiles(pv.files ?? {});
-                  setProjects((prev) =>
-                    prev.some((p) => p.id === newProj.id)
-                      ? prev.map((p) => (p.id === newProj.id ? newProj : p))
-                      : [newProj, ...prev],
-                  );
-                  setProjectBuckets((prev) => ({
-                    ...prev,
-                    [newProj.id]: buildLiveProjectBucket(
-                      newProj,
-                      mappedNewFiles,
-                      pv.project?.rootPath,
-                      undefined,
-                      { directories: pv.directories ?? [] },
-                    ),
-                  }));
-                  setConversations((prev) =>
-                    prev.map((c) =>
-                      c.id === convId
-                        ? {
-                            ...c,
-                            projectIds: Array.from(
-                              new Set([...(c.projectIds ?? [c.projectId]), newProj.id]),
-                            ),
-                          }
-                        : c,
-                    ),
-                  );
-                  if (pv.setActive !== false) {
-                    setActiveProjectId(newProj.id);
+            let sawTerminalInBatch = false;
+            for (const ev of batch) {
+              if (ev.type === "CUSTOM" && ev.name === "gyra:task_accepted" && ev.value && typeof ev.value === "object") {
+                const tid = (ev.value as { taskId?: string }).taskId;
+                if (typeof tid === "string" && tid) {
+                  curTaskId = tid;
+                  attachedTaskIdsRef.current.add(tid);
+                  if (durableTaskMetaRef.current[runId]) {
+                    durableTaskMetaRef.current[runId].taskId = tid;
                   }
                 }
               }
-
-              if (ev.type === "CUSTOM" && ev.name === "gyra:directory_created" && ev.value && typeof ev.value === "object") {
-                const dv = ev.value as { project?: string; path?: string };
-                if (dv.path) {
-                  const targetProjId = dv.project ? `vps-${dv.project}` : activeProject.id;
-                  const cleanD = dv.path.replace(/^\/+|\/+$/g, "");
-                  setProjectBuckets((prev) => {
-                    const b = prev[targetProjId];
-                    if (!b) return prev;
+              if (ev.type === "CUSTOM" && ev.name === "gyra:task_snapshot" && ev.value && typeof ev.value === "object") {
+                const sv = ev.value as { taskId?: string; lastSeq?: number; status?: string };
+                if (typeof sv.taskId === "string" && sv.taskId) {
+                  curTaskId = sv.taskId;
+                  attachedTaskIdsRef.current.add(sv.taskId);
+                }
+                if (typeof sv.lastSeq === "number" && sv.lastSeq > curAfterSeq) {
+                  curAfterSeq = sv.lastSeq;
+                }
+                if (sv.status === "completed" || sv.status === "failed" || sv.status === "cancelled" || sv.status === "waiting_approval") {
+                  reachedTerminal = true;
+                  sawTerminalInBatch = true;
+                }
+              }
+              if (typeof ev.seq === "number" && ev.seq > curAfterSeq) {
+                curAfterSeq = ev.seq;
+                if (durableTaskMetaRef.current[runId]) {
+                  durableTaskMetaRef.current[runId].lastAckSeq = curAfterSeq;
+                }
+              }
+              if (ev.type === "CUSTOM" && ev.name === "gyra:steer_applied" && ev.value && typeof ev.value === "object") {
+                const sv = ev.value as { steerIds?: string[] };
+                const appliedIds = Array.isArray(sv.steerIds) ? sv.steerIds.map(String) : [];
+                if (appliedIds.length > 0) {
+                  setQueuedPromptsByConv((prev) => {
+                    const list = prev[convId];
+                    if (!list || list.length === 0) return prev;
                     return {
                       ...prev,
-                      [targetProjId]: {
-                        ...b,
-                        directories: Array.from(new Set([...(b.directories ?? []), cleanD])).sort(),
-                      },
+                      [convId]: list.filter((q) => !appliedIds.includes(q.id)),
                     };
                   });
                 }
               }
-
-              if (ev.type === "CUSTOM" && ev.name === "gyra:file_updated" && ev.value && typeof ev.value === "object") {
-                const fv = ev.value as { project?: string; path?: string; content?: string };
-                if (fv.path && typeof fv.content === "string") {
-                  const targetProjId = fv.project ? `vps-${fv.project}` : activeProject.id;
-                  const cleanP = fv.path.replace(/^\/+/, "");
-                  const fileContent = fv.content;
-                  setProjectBuckets((prevBuckets) => {
-                    const bucket = prevBuckets[targetProjId];
-                    if (!bucket) return prevBuckets;
-                    const prevFile = bucket.files[cleanP];
-                    const nextFiles = {
-                      ...bucket.files,
-                      [cleanP]: {
-                        path: cleanP,
-                        language: detectFileLanguage(cleanP),
-                        originalContent: prevFile?.originalContent ?? "",
-                        content: fileContent,
-                      },
-                    };
-                    const nextTabs = settings.liveFollowAgent
-                      ? Array.from(new Set([...(bucket.openTabs ?? []), cleanP]))
-                      : bucket.openTabs;
-                    const cpId = `${targetProjId}-cp-${Date.now()}`;
-                    const snap = Object.fromEntries(
-                      Object.entries(nextFiles).map(([k, v]) => [k, v.content]),
-                    );
-                    const nextCps = [
-                      ...bucket.checkpoints.slice(-5),
-                      {
-                        id: cpId,
-                        label: `v${bucket.checkpoints.length + 1} ${cleanP.split("/").pop()}`,
-                        timestamp: new Date().toTimeString().slice(0, 5),
-                        note: `Updated ${cleanP}`,
-                        filesSnapshot: snap,
-                      },
-                    ];
-                    return {
-                      ...prevBuckets,
-                      [targetProjId]: {
-                        ...bucket,
-                        files: nextFiles,
-                        openTabs: nextTabs,
-                        activeFilePath: settings.liveFollowAgent ? cleanP : (bucket.activeFilePath || cleanP),
-                        checkpoints: nextCps,
-                        activeCheckpointId: cpId,
-                      },
-                    };
-                  });
-                }
+              if (ev.type === "RUN_FINISHED" || ev.type === "RUN_ERROR") {
+                reachedTerminal = true;
+                sawTerminalInBatch = true;
               }
-
-              if (ev.type === "CUSTOM" && ev.name === "gyra:file_deleted" && ev.value && typeof ev.value === "object") {
-                const dv = ev.value as { project?: string; path?: string };
-                if (dv.path) {
-                  const targetProjId = dv.project ? `vps-${dv.project}` : activeProject.id;
-                  const cleanP = dv.path.replace(/^\/+/, "");
-                  setProjectBuckets((prevBuckets) => {
-                    const bucket = prevBuckets[targetProjId];
-                    if (!bucket) return prevBuckets;
-                    const nextFiles = { ...bucket.files };
-                    delete nextFiles[cleanP];
-                    return {
-                      ...prevBuckets,
-                      [targetProjId]: {
-                        ...bucket,
-                        files: nextFiles,
-                        openTabs: (bucket.openTabs ?? []).filter((t) => t !== cleanP),
-                      },
-                    };
-                  });
-                }
-              }
-
-              if (ev.type === "CUSTOM" && ev.name === "gyra:question_asked" && ev.value && typeof ev.value === "object") {
-                const qv = ev.value as {
-                  id?: string;
-                  title?: string;
-                  questions?: ActiveQuestionFlow["questions"];
-                };
-                if (Array.isArray(qv.questions) && qv.questions.length > 0) {
-                  setQuestionFlow({
-                    id: qv.id || `qflow-${Date.now()}`,
-                    title: qv.title || "Quick clarification",
-                    questions: qv.questions,
-                    currentIndex: 0,
-                    answers: {},
-                  });
-                }
-              }
-
-              if (ev.type === "CUSTOM" && ev.name === "gyra:browser_frame" && ev.value && typeof ev.value === "object") {
-                const bv = ev.value as { url?: string };
-                if (bv.url) setBrowserUrl(bv.url);
-              }
-
-              if (ev.type === "STATE_SNAPSHOT" && ev.files && typeof ev.files === "object") {
-                const snapSlug = typeof ev.project === "string" && ev.project ? ev.project : activeProject.slug;
-                const snapProjId = `vps-${snapSlug}`;
-                const mapped = mapVpsFilesToWorkspaceFiles(
-                  ev.files as Record<string, VpsFileRecord>,
-                );
-                setProjectBuckets((prevBuckets) => {
-                  const bucket = prevBuckets[snapProjId];
-                  if (!bucket) return prevBuckets;
-                  const nextFiles: Record<string, WorkspaceFile> = {};
-                  for (const [p, f] of Object.entries(mapped)) {
-                    nextFiles[p] = {
-                      ...f,
-                      // Preserve baseline originalContent so Review diff tab continues showing session deltas!
-                      originalContent: bucket.files[p]?.originalContent ?? f.originalContent,
-                    };
-                  }
-                  return {
-                    ...prevBuckets,
-                    [snapProjId]: {
-                      ...bucket,
-                      files: nextFiles,
-                      activeFilePath:
-                        bucket.activeFilePath && nextFiles[bucket.activeFilePath]
-                          ? bucket.activeFilePath
-                          : (Object.keys(nextFiles).sort()[0] ?? ""),
-                    },
-                  };
-                });
-                setProjects((prevProjects) =>
-                  prevProjects.map((p) =>
-                    p.id === snapProjId
-                      ? { ...p, fileCount: Object.keys(mapped).length }
-                      : p,
-                  ),
-                );
-              }
-
-              if (
-                ev.type === "TOOL_CALL_RESULT" &&
-                ev.toolName === "run_command" &&
-                ev.result &&
-                typeof ev.result === "object"
-              ) {
-                const resObj = ev.result as Record<string, unknown>;
-                const cmdStr = String(resObj.command ?? "");
-                const outStr = [resObj.stdout, resObj.stderr]
-                  .filter((x) => typeof x === "string" && x.trim().length > 0)
-                  .join("\n")
-                  .trim();
-                const exitCode = Number(resObj.exitCode ?? 0);
-                setTerminalEntries((prev) => [
-                  ...prev,
-                  {
-                    id: `term-ag-${Date.now()}`,
-                    kind: exitCode === 0 ? "success" : "error",
-                    text: `$ ${cmdStr}\n${outStr || "(no output)"}`,
-                    timestamp: new Date().toTimeString().slice(0, 8),
-                  },
-                ]);
-              }
+              applyWorkspaceSideEffectEvent(ev, convId, projectSlug);
             }
+
+            const sawCleanFinish = batch.some(
+              (ev) => ev.type === "RUN_FINISHED" && !ev.pausedForApproval,
+            );
 
             setRuns((prev) => {
               const next = prev.map((r) => {
                 if (r.id !== runId) return r;
                 let updated = r;
-                for (const ev of events) {
-                  updated = applyAgUiEventToRun(updated, ev, activeProject.slug);
+                for (const ev of batch) {
+                  updated = applyAgUiEventToRun(updated, ev, projectSlug);
                 }
                 return updated;
               });
-              syncConversationRuns(convId, next);
+              scheduleConversationSync(next, immediateSync || sawTerminalInBatch);
               return next;
             });
+            void sawCleanFinish;
+          };
+
+          try {
+            while (true) {
+              const { value, done } = await reader.read();
+              if (done) break;
+              buffer += decoder.decode(value, { stream: true });
+              const { events, remainder } = parseAgUiSseEvents(buffer);
+              buffer = remainder;
+              if (events.length === 0) continue;
+              queuedEvents.push(...events);
+              const hasUrgent = events.some(
+                (e) =>
+                  e.type === "RUN_FINISHED" ||
+                  e.type === "RUN_ERROR" ||
+                  e.type === "TOOL_CALL_START" ||
+                  e.type === "TOOL_CALL_RESULT" ||
+                  (e.type === "CUSTOM" &&
+                    (e.name === "gyra:task_accepted" ||
+                      e.name === "gyra:task_snapshot" ||
+                      e.name === "gyra:steer_applied")),
+              );
+              if (hasUrgent) {
+                flushBatch(true);
+              } else if (rafHandle === null && coalesceTimer === null) {
+                const elapsed = performance.now() - lastFlushEpoch;
+                if (elapsed >= 34) {
+                  rafHandle = window.requestAnimationFrame(() => flushBatch(false));
+                } else {
+                  coalesceTimer = window.setTimeout(() => {
+                    coalesceTimer = null;
+                    rafHandle = window.requestAnimationFrame(() => flushBatch(false));
+                  }, Math.max(8, 34 - elapsed));
+                }
+              }
+            }
+            flushBatch(true);
+          } catch {
+            flushBatch(true);
+            // Stream dropped mid-flight — outer reconnect loop resumes cleanly from `curAfterSeq`!
           }
 
-          setRuns((prev) => {
-            const next = prev.map((r) =>
-              r.id === runId && r.status === "running"
-                ? applyAgUiEventToRun(r, { type: "RUN_FINISHED" }, activeProject.slug)
-                : r,
+          // If SSE ended cleanly without RUN_FINISHED/RUN_ERROR, verify authoritative task status before retrying
+          if (!reachedTerminal && curTaskId && !detachSignal.aborted && !durableTaskMetaRef.current[runId]?.stopped) {
+            try {
+              const checkRes = await fetch(
+                `/api/coding/live/agent?taskId=${encodeURIComponent(curTaskId)}`,
+                { headers: workspaceClientHeaders(), cache: "no-store" },
+              );
+              if (checkRes.ok) {
+                const checkData = (await checkRes.json()) as {
+                  task?: { status?: string; lastSeq?: number; snapshot?: AgentRun | null };
+                };
+                const st = checkData.task?.status;
+                if (st === "completed" || st === "failed" || st === "cancelled" || st === "waiting_approval") {
+                  reachedTerminal = true;
+                  if (checkData.task?.snapshot) {
+                    const snap = checkData.task.snapshot;
+                    const finalSeq = checkData.task.lastSeq ?? curAfterSeq;
+                    setRuns((prev) => {
+                      const next = prev.map((r) =>
+                        r.id === runId
+                          ? mergePreservedRunSnapshot(r, snap, {
+                              taskId: curTaskId,
+                              lastAckSeq: finalSeq,
+                              connectionState: "live",
+                            })
+                          : r,
+                      );
+                      scheduleConversationSync(next, true);
+                      return next;
+                    });
+                  }
+                }
+              }
+            } catch {
+              // continue reconnect backoff
+            }
+          }
+        }
+      } finally {
+        if (curTaskId) {
+          attachedTaskIdsRef.current.delete(curTaskId);
+        }
+      }
+    },
+    [applyWorkspaceSideEffectEvent, notify, redirectToMainLogin, syncConversationRuns],
+  );
+  runDurableStreamLoopRef.current = runDurableStreamLoop;
+
+  // Reconcile durable background tasks when entering the chat dash, switching threads, or waking from offline/background
+  const reconcileDurableConversationTasks = useCallback(
+    async (convId: string, projectSlug: string) => {
+      if (!convId || !projectSlug) return;
+      try {
+        const res = await fetch(
+          `/api/coding/live/agent?conversationId=${encodeURIComponent(convId)}&project=${encodeURIComponent(projectSlug)}&limit=10`,
+          { headers: workspaceClientHeaders(), cache: "no-store" },
+        );
+        if (!res.ok) return;
+        const data = (await res.json()) as {
+          ok?: boolean;
+          tasks?: Array<{
+            id: string;
+            clientRequestId: string;
+            status: "queued" | "running" | "waiting_approval" | "completed" | "failed" | "cancelled";
+            lastSeq: number;
+            snapshot: AgentRun | null;
+          }>;
+        };
+        if (!data.ok || !Array.isArray(data.tasks) || data.tasks.length === 0) return;
+
+        let taskToAttach: {
+          runId: string;
+          taskId: string;
+          clientRequestId: string;
+          afterSeq: number;
+        } | null = null;
+
+        setRuns((prev) => {
+          let changed = false;
+          const next = [...prev];
+          for (const dt of data.tasks ?? []) {
+            if (!dt.snapshot) continue;
+            if (
+              reversedRunIdsRef.current.has(dt.id) ||
+              (dt.clientRequestId && reversedRunIdsRef.current.has(dt.clientRequestId))
+            ) {
+              continue;
+            }
+            const existingIdx = next.findIndex(
+              (r) =>
+                r.taskId === dt.id ||
+                r.id === dt.id ||
+                (dt.clientRequestId && r.clientRequestId === dt.clientRequestId),
             );
+            const isActiveOnServer = dt.status === "running" || dt.status === "queued";
+            if (existingIdx >= 0) {
+              const local = next[existingIdx];
+              const localSeq = local.lastAckSeq ?? 0;
+              if (dt.lastSeq > localSeq || (local.status === "running" && !isActiveOnServer)) {
+                next[existingIdx] = mergePreservedRunSnapshot(local, dt.snapshot, {
+                  taskId: dt.id,
+                  lastAckSeq: dt.lastSeq,
+                  connectionState: isActiveOnServer ? "catching_up" : "live",
+                });
+                changed = true;
+              }
+              if (isActiveOnServer && !attachedTaskIdsRef.current.has(dt.id) && !taskToAttach) {
+                taskToAttach = {
+                  runId: local.id,
+                  taskId: dt.id,
+                  clientRequestId: dt.clientRequestId || local.clientRequestId || dt.id,
+                  afterSeq: Math.max(localSeq, dt.lastSeq),
+                };
+              }
+            } else if (isActiveOnServer) {
+              const restoredRun: AgentRun = {
+                ...dt.snapshot,
+                id: dt.id,
+                taskId: dt.id,
+                clientRequestId: dt.clientRequestId,
+                lastAckSeq: dt.lastSeq,
+                connectionState: "catching_up",
+              };
+              next.unshift(restoredRun);
+              changed = true;
+              if (!attachedTaskIdsRef.current.has(dt.id) && !taskToAttach) {
+                taskToAttach = {
+                  runId: dt.id,
+                  taskId: dt.id,
+                  clientRequestId: dt.clientRequestId || dt.id,
+                  afterSeq: dt.lastSeq,
+                };
+              }
+            }
+          }
+          if (changed) {
             syncConversationRuns(convId, next);
             return next;
-          });
-        } catch (err) {
-          const isAbort = (err as Error)?.name === "AbortError";
-          const msg = isAbort
-            ? "Stopped."
-            : err instanceof Error
-              ? err.message
-              : "Connection interrupted.";
-          setRuns((prev) => {
-            const next = prev.map((r) =>
-              r.id === runId
-                ? applyAgUiEventToRun(r, { type: "RUN_ERROR", message: msg }, activeProject.slug)
-                : r,
-            );
-            syncConversationRuns(convId, next);
-            return next;
+          }
+          return prev;
+        });
+
+        if (taskToAttach) {
+          const t = taskToAttach as {
+            runId: string;
+            taskId: string;
+            clientRequestId: string;
+            afterSeq: number;
+          };
+          abortControllerRef.current?.abort();
+          const detachController = new AbortController();
+          abortControllerRef.current = detachController;
+          durableTaskMetaRef.current[t.runId] = {
+            taskId: t.taskId,
+            clientRequestId: t.clientRequestId,
+            lastAckSeq: t.afterSeq,
+            convId,
+            projectSlug,
+            stopped: false,
+          };
+          void runDurableStreamLoop({
+            runId: t.runId,
+            convId,
+            projectSlug,
+            clientRequestId: t.clientRequestId,
+            initialTaskId: t.taskId,
+            initialAfterSeq: t.afterSeq,
+            includeSnapshotFirst: t.afterSeq === 0,
+            detachSignal: detachController.signal,
           });
         }
-      })();
+      } catch {
+        // offline or transient failure — will retry automatically on window.online
+      }
     },
-    [
-      activeConversationId,
-      activeModelId,
-      activeProject.id,
-      activeProject.slug,
-      models,
-      notify,
-      runs,
-      syncConversationRuns,
-    ],
+    [runDurableStreamLoop, syncConversationRuns],
   );
+
+  // Strict one-by-one FIFO queue auto-dispatcher:
+  // Whenever the active run completes cleanly (not stopped, not errored, not awaiting plan/Q&A),
+  // pop ONLY the first queued prompt (preserving any attached image/video paths) and run it next.
+  useEffect(() => {
+    if (authPhase !== "authenticated" || workspaceBooting || !activeConversationId) return;
+    if (questionFlow) return;
+    const anyRunning = runs.some((r) => r.status === "running");
+    if (anyRunning) {
+      queueDrainInFlightRef.current = false;
+      return;
+    }
+    const latestRun = runs[0];
+    if (!latestRun || latestRun.status !== "completed") return;
+    if (latestRun.executionPhase === "waiting_approval") return;
+    if (durableTaskMetaRef.current[latestRun.id]?.stopped) return;
+    if (lastAutoDrainedRunIdRef.current === latestRun.id) return;
+    if (queueDrainInFlightRef.current) return;
+
+    const convQueue = queuedPromptsByConv[activeConversationId] ?? [];
+    const nextQueued = convQueue.find((q) => q.status === "queued");
+    if (!nextQueued) return;
+
+    lastAutoDrainedRunIdRef.current = latestRun.id;
+    queueDrainInFlightRef.current = true;
+    const targetConvId = activeConversationId;
+
+    const timer = window.setTimeout(() => {
+      const latestList = queuedPromptsByConvRef.current[targetConvId] ?? [];
+      const stillQueued = latestList.find((q) => q.id === nextQueued.id && q.status === "queued");
+      if (!stillQueued) {
+        queueDrainInFlightRef.current = false;
+        return;
+      }
+      setQueuedPromptsByConv((prev) => ({
+        ...prev,
+        [targetConvId]: (prev[targetConvId] ?? []).filter((q) => q.id !== stillQueued.id),
+      }));
+      handleSubmitPromptRef.current?.(stillQueued.text, stillQueued.mode, undefined, {
+        bypassQueue: true,
+      });
+      window.setTimeout(() => {
+        queueDrainInFlightRef.current = false;
+      }, 400);
+    }, 220);
+
+    return () => {
+      window.clearTimeout(timer);
+      queueDrainInFlightRef.current = false;
+    };
+  }, [activeConversationId, authPhase, questionFlow, queuedPromptsByConv, runs, workspaceBooting]);
+
+  // Auto-reconcile active durable tasks whenever the conversation changes, network comes online, or tab returns to foreground
+  useEffect(() => {
+    if (
+      authPhase !== "authenticated" ||
+      workspaceBooting ||
+      !threadsHydratedRef.current ||
+      !activeConversationId ||
+      !activeProject?.slug
+    ) {
+      return;
+    }
+    void reconcileDurableConversationTasks(activeConversationId, activeProject.slug);
+    const onResume = () => {
+      if (document.visibilityState === "hidden") return;
+      void reconcileDurableConversationTasks(activeConversationId, activeProject.slug);
+    };
+    window.addEventListener("online", onResume);
+    document.addEventListener("visibilitychange", onResume);
+    return () => {
+      window.removeEventListener("online", onResume);
+      document.removeEventListener("visibilitychange", onResume);
+    };
+  }, [activeConversationId, activeProject?.slug, authPhase, reconcileDurableConversationTasks, workspaceBooting]);
 
   const handleApprovePlan = useCallback(
     (runId: string, approvedSteps?: string[]) => {
@@ -1680,29 +2622,315 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
 
   const handleStopRun = useCallback(
     (runId: string) => {
+      const targetRun = runs.find((r) => r.id === runId);
+      const taskId = durableTaskMetaRef.current[runId]?.taskId ?? targetRun?.taskId;
+      if (durableTaskMetaRef.current[runId]) {
+        durableTaskMetaRef.current[runId].stopped = true;
+      } else {
+        durableTaskMetaRef.current[runId] = {
+          taskId,
+          clientRequestId: targetRun?.clientRequestId ?? runId,
+          lastAckSeq: targetRun?.lastAckSeq ?? 0,
+          convId: activeConversationId,
+          projectSlug: activeProject.slug,
+          stopped: true,
+        };
+      }
       abortControllerRef.current?.abort();
+      if (taskId) {
+        void fetch(`/api/coding/live/agent?taskId=${encodeURIComponent(taskId)}`, {
+          method: "DELETE",
+          headers: workspaceClientHeaders(),
+        }).catch(() => null);
+      }
       setRuns((prev) => {
         const next = prev.map((r) =>
           r.id === runId
-            ? applyAgUiEventToRun(r, { type: "RUN_ERROR", message: "Stopped." }, activeProject.slug)
+            ? applyAgUiEventToRun(r, { type: "RUN_ERROR", cancelled: true, message: "Stopped." }, activeProject.slug)
             : r,
         );
         syncConversationRuns(activeConversationId, next);
         return next;
       });
+      // Any unconsumed steering items return cleanly to normal queued state when user stops the run
+      setQueuedPromptsByConv((prev) => {
+        const list = prev[activeConversationId];
+        if (!list || !list.some((q) => q.status === "steering")) return prev;
+        return {
+          ...prev,
+          [activeConversationId]: list.map((q) =>
+            q.status === "steering" ? { ...q, status: "queued" as const } : q,
+          ),
+        };
+      });
       notify("Stopped active agent run.");
     },
-    [activeConversationId, activeProject.slug, notify, syncConversationRuns],
+    [activeConversationId, activeProject.slug, notify, runs, syncConversationRuns],
   );
 
   const handleRetryRun = useCallback(
     (runId: string) => {
       const target = runs.find((r) => r.id === runId);
       if (!target) return;
-      handleSubmitPrompt(target.prompt, target.mode, runId);
+      handleSubmitPrompt(target.prompt, target.mode, runId, { bypassQueue: true });
     },
     [handleSubmitPrompt, runs],
   );
+
+  const reversedRunIdsRef = useRef<Set<string>>(new Set());
+
+  const handleReverseRun = useCallback(
+    async (runId: string) => {
+      const targetIdx = runs.findIndex((r) => r.id === runId);
+      if (targetIdx < 0) return;
+
+      const target = runs[targetIdx];
+      // `runs` is stored newest-first, so indices 0..targetIdx are this prompt and any subsequent turns
+      const runsToRevert = runs.slice(0, targetIdx + 1);
+      const survivingRuns = runs.slice(targetIdx + 1);
+
+      // 1. Cancel any running tasks among the reversed runs and mark them so reconnect never resurrects them
+      for (const r of runsToRevert) {
+        reversedRunIdsRef.current.add(r.id);
+        if (r.taskId) reversedRunIdsRef.current.add(r.taskId);
+        if (r.clientRequestId) reversedRunIdsRef.current.add(r.clientRequestId);
+        const meta = durableTaskMetaRef.current[r.id];
+        if (meta) meta.stopped = true;
+        if (r.status === "running") {
+          abortControllerRef.current?.abort();
+        }
+        if (r.status === "running" || r.taskId) {
+          const tid = r.taskId || meta?.taskId;
+          if (tid) {
+            void fetch(
+              `/api/coding/live/agent?taskId=${encodeURIComponent(tid)}&project=${encodeURIComponent(activeProject.slug)}`,
+              { method: "DELETE", headers: workspaceClientHeaders() },
+            ).catch(() => {});
+          }
+        }
+      }
+
+      // 2. Remove the prompt + its AI work (and any subsequent turns) from UI & persist immediately
+      setRuns(survivingRuns);
+      setActiveRunId(survivingRuns[0]?.id ?? "");
+      syncConversationRuns(activeConversationId, survivingRuns);
+
+      // 3. Return the reversed prompt text right back into the composer box so the user can edit or discard it
+      setComposerExternalInsert({ text: target.prompt, nonce: Date.now() });
+
+      // 4. Restore workspace files on disk & in state to the exact pre-turn snapshot
+      let snapshotFiles: Record<string, string> | null = target.preTurnSnapshot?.files ?? null;
+      const existingPaths = target.preTurnSnapshot?.existingPaths;
+
+      // Fallback for legacy persisted runs without an explicit preTurnSnapshot:
+      // revert files touched by the reversed turns back to their originalContent if available.
+      if (!snapshotFiles && activeBucket?.files) {
+        const touched = new Set<string>();
+        for (const r of runsToRevert) {
+          for (const d of r.deliverables ?? []) {
+            if (d.path) touched.add(d.path);
+          }
+          for (const it of r.timelineItems ?? []) {
+            if (it.kind === "tool" && it.toolCategory === "edit" && it.targetFile) {
+              touched.add(it.targetFile);
+            }
+          }
+        }
+        if (touched.size > 0) {
+          snapshotFiles = {};
+          for (const fp of touched) {
+            const wf = activeBucket.files[fp];
+            if (wf && !wf.isBinary && typeof wf.originalContent === "string") {
+              snapshotFiles[fp] = wf.originalContent;
+            }
+          }
+        }
+      }
+
+      if (snapshotFiles && (Object.keys(snapshotFiles).length > 0 || (existingPaths && existingPaths.length > 0))) {
+        try {
+          const res = await fetch("/api/coding/live/workspace", {
+            method: "POST",
+            headers: workspaceClientHeaders(),
+            body: JSON.stringify({
+              action: "restore_snapshot",
+              project: activeProject.slug,
+              snapshotFiles,
+              existingPaths,
+            }),
+          });
+          if (res.ok) {
+            const data = (await res.json()) as {
+              ok?: boolean;
+              restoredCount?: number;
+              deletedCount?: number;
+              files?: Record<string, VpsFileRecord>;
+              directories?: string[];
+              gitStatus?: Record<string, "M" | "A" | "U" | "D">;
+            };
+            if (data.files) {
+              const mapped = mapVpsFilesToWorkspaceFiles(data.files);
+              setProjectBuckets((prev) => {
+                const bucket = prev[activeProjectId];
+                if (!bucket) return prev;
+                const nextActiveFile = mapped[bucket.activeFilePath]
+                  ? bucket.activeFilePath
+                  : Object.keys(mapped)[0] ?? "";
+                return {
+                  ...prev,
+                  [activeProjectId]: {
+                    ...bucket,
+                    files: mapped,
+                    directories: data.directories ?? bucket.directories,
+                    gitStatus: data.gitStatus ?? bucket.gitStatus,
+                    activeFilePath: nextActiveFile,
+                  },
+                };
+              });
+            }
+            const changedSummary =
+              (data.restoredCount || 0) + (data.deletedCount || 0) > 0
+                ? ` (${data.restoredCount ?? 0} restored, ${data.deletedCount ?? 0} removed)`
+                : "";
+            notify(`Reversed prompt & reverted workspace${changedSummary}.`);
+            return;
+          }
+        } catch {
+          // fall through to clean local notice
+        }
+      }
+
+      notify("Reversed prompt — removed turn and restored prompt to input.");
+    },
+    [
+      activeBucket?.files,
+      activeConversationId,
+      activeProject.slug,
+      activeProjectId,
+      notify,
+      runs,
+      syncConversationRuns,
+    ],
+  );
+
+  // Google AI Studio-style codebase-aware post-work suggestions (generated by the active AI model)
+  const fetchAiSuggestions = useCallback(
+    async (opts?: { forceRefresh?: boolean; runOverride?: AgentRun | null }) => {
+      const slug = activeProject?.slug;
+      if (!slug || authPhase !== "authenticated") return;
+      const latestRun = opts?.runOverride !== undefined ? opts.runOverride : runs[0] ?? null;
+      if (latestRun?.status === "running") return;
+
+      const cacheKey = `${slug}:${activeConversationId}:${latestRun?.id ?? "idle"}:${latestRun?.status ?? "none"}`;
+      if (!opts?.forceRefresh && lastSuggestedKeyRef.current === cacheKey && aiSuggestions.length > 0) {
+        return;
+      }
+
+      // If this completed run already has persisted AI suggestions and user didn't click Refresh, reuse immediately!
+      if (
+        !opts?.forceRefresh &&
+        latestRun?.smartSuggestions &&
+        latestRun.smartSuggestions.length > 0 &&
+        latestRun.smartSuggestions.some((s) => s.source === "ai")
+      ) {
+        lastSuggestedKeyRef.current = cacheKey;
+        setAiSuggestions(latestRun.smartSuggestions);
+        setAiSuggestionsSource("ai");
+        setAiSuggestionsDismissed(false);
+        return;
+      }
+
+      suggestionsAbortRef.current?.abort();
+      const ctrl = new AbortController();
+      suggestionsAbortRef.current = ctrl;
+      setAiSuggestionsLoading(true);
+      setAiSuggestionsDismissed(false);
+
+      try {
+        const currentModel = models.find((m) => m.id === activeModelId) ?? models[0];
+        const filesTouched = latestRun
+          ? Array.from(
+              new Set([
+                ...(latestRun.deliverables ?? []).map((d) => d.path || d.label).filter(Boolean),
+                ...(latestRun.timelineItems ?? [])
+                  .filter((it) => it.kind === "tool" && it.toolCategory === "edit" && it.targetFile)
+                  .map((it) => (it.kind === "tool" ? it.targetFile! : "")),
+              ]),
+            ).slice(0, 14)
+          : [];
+
+        const res = await fetch("/api/coding/live/suggestions", {
+          method: "POST",
+          headers: resolveLiveProviderHeaders(currentModel),
+          signal: ctrl.signal,
+          body: JSON.stringify({
+            project: slug,
+            conversationId: activeConversationId,
+            runId: latestRun?.id,
+            modelId: currentModel?.modelId,
+            lastPrompt: latestRun?.prompt,
+            lastSummary: latestRun?.summary?.slice(0, 600),
+            filesTouched,
+            forceRefresh: Boolean(opts?.forceRefresh),
+          }),
+        });
+        if (!res.ok) return;
+        const data = (await res.json()) as {
+          ok?: boolean;
+          suggestions?: AgentSmartSuggestion[];
+          source?: "ai" | "workspace_analysis";
+        };
+        if (ctrl.signal.aborted) return;
+        if (data.ok && Array.isArray(data.suggestions) && data.suggestions.length > 0) {
+          lastSuggestedKeyRef.current = cacheKey;
+          setAiSuggestions(data.suggestions);
+          setAiSuggestionsSource(data.source === "ai" ? "ai" : "workspace_analysis");
+          // Persist AI suggestions on the completed run so reloads preserve them cleanly
+          if (latestRun && latestRun.status === "completed") {
+            const targetRunId = latestRun.id;
+            const convId = activeConversationId;
+            setRuns((prev) => {
+              const next = prev.map((r) =>
+                r.id === targetRunId ? { ...r, smartSuggestions: data.suggestions } : r,
+              );
+              syncConversationRuns(convId, next);
+              return next;
+            });
+          }
+        }
+      } catch {
+        // non-fatal; keep existing suggestions if aborted/offline
+      } finally {
+        if (!ctrl.signal.aborted) {
+          setAiSuggestionsLoading(false);
+        }
+      }
+    },
+    [
+      activeConversationId,
+      activeModelId,
+      activeProject?.slug,
+      aiSuggestions.length,
+      authPhase,
+      models,
+      runs,
+      syncConversationRuns,
+    ],
+  );
+
+  // Trigger AI codebase-aware suggestions after a run completes or when loading an idle workspace
+  const latestRunId = runs[0]?.id ?? "";
+  const latestRunStatus = runs[0]?.status ?? "idle";
+  useEffect(() => {
+    if (authPhase !== "authenticated" || workspaceBooting) return;
+    if (latestRunStatus === "running" || latestRunStatus === "waiting_approval") return;
+    // Don't distract with suggestions on a failed/paused run where the user should click Continue
+    if (latestRunStatus === "error") return;
+    const timer = window.setTimeout(() => {
+      void fetchAiSuggestions();
+    }, 280);
+    return () => window.clearTimeout(timer);
+  }, [activeConversationId, activeProject?.slug, authPhase, fetchAiSuggestions, latestRunId, latestRunStatus, workspaceBooting]);
 
   const handleUpdateFile = useCallback(
     (path: string, content: string) => {
@@ -2319,7 +3547,22 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
     activeRunId,
     onSelectRun: setActiveRunId,
     onSubmitPrompt: (p: string, m: ExecutionMode) => handleSubmitPrompt(p, m),
+    aiSuggestions,
+    aiSuggestionsLoading,
+    aiSuggestionsSource,
+    aiSuggestionsDismissed,
+    onRefreshAiSuggestions: () => void fetchAiSuggestions({ forceRefresh: true }),
+    onDismissAiSuggestions: () => setAiSuggestionsDismissed(true),
+    queuedPrompts: queuedPromptsByConv[activeConversationId] ?? [],
+    onEditQueuedPrompt: handleEditQueuedPrompt,
+    onDeleteQueuedPrompt: (id: string) => void handleDeleteQueuedPrompt(id),
+    onSteerQueuedPrompt: (id: string) => void handleSteerQueuedPrompt(id),
+    onRevertSteeringToPrompt: (id: string) => void handleRevertSteeringToPrompt(id),
+    composerExternalInsert,
     onRetryRun: handleRetryRun,
+    onReverseRun: (runId: string) => {
+      void handleReverseRun(runId);
+    },
     onApprovePlan: handleApprovePlan,
     onStopRun: handleStopRun,
     appliedDiffIds,
@@ -2361,22 +3604,22 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
     onNotify: notify,
   };
 
-  if (authPhase !== "authenticated") {
+  if (authPhase !== "authenticated" || workspaceBooting) {
     return (
-      <div className="flex h-dvh w-full max-w-[100vw] flex-col items-center justify-center gap-3 overflow-hidden bg-[#0A0B0E] px-6 text-center text-white">
-        <GyraMark size={42} />
-        <div className="inline-flex items-center gap-2 text-sm font-medium text-zinc-200">
-          <Loader2 className="h-4 w-4 animate-spin text-sky-400" />
-          <span>
-            {authPhase === "unauthenticated"
-              ? "Redirecting to Gyra sign-in…"
-              : "Syncing your Gyra account & workspaces…"}
-          </span>
-        </div>
-        <p className="max-w-xs text-xs text-zinc-500">
-          Sign in with your Gyra account to access isolated coding sandboxes and live previews.
-        </p>
-      </div>
+      <GyraPreBootScreen
+        label={
+          authPhase === "unauthenticated"
+            ? "Redirecting to Gyra sign-in…"
+            : authPhase === "checking"
+              ? "Syncing your Gyra account…"
+              : "Booting your workspace…"
+        }
+        sublabel={
+          authPhase === "unauthenticated"
+            ? "Sign in with your Gyra account to access isolated coding sandboxes and live previews."
+            : "Loading isolated project files, saved chat history, and runtime status"
+        }
+      />
     );
   }
 

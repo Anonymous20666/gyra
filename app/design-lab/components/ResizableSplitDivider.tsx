@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 interface ResizableSplitDividerProps {
   /** "vertical" divides left/right panes (drag horizontally); "horizontal" divides top/bottom panes (drag vertically). */
@@ -8,6 +8,7 @@ interface ResizableSplitDividerProps {
   dark: boolean;
   ariaLabel: string;
   onDelta: (deltaPx: number) => void;
+  onDragStart?: () => void;
   onDragEnd?: () => void;
   onReset?: () => void;
   /** Highlights the slim grab button slightly when a pane is slid all the way to the edge so it is easy to pull back. */
@@ -16,56 +17,102 @@ interface ResizableSplitDividerProps {
 }
 
 /**
- * Clean, wall-free extendable split divider with a refined continuous line and a slim
- * centered tactile slide handle. Supports mouse, trackpad, touch (touch-none),
- * drag-to-edge auto-close, keyboard arrow nudging, and double-click reset.
+ * 60fps wall-free extendable split divider:
+ * - Accumulates sub-frame pointer deltas and flushes strictly inside requestAnimationFrame
+ * - Shields iframes/videos from stealing pointer events during drag (`html.gyra-resizing`)
+ * - Supports mouse, trackpad, touch, drag-to-edge auto-close, keyboard arrow nudging, and double-click reset
  */
 export function ResizableSplitDivider({
   orientation,
   dark,
   ariaLabel,
   onDelta,
+  onDragStart,
   onDragEnd,
   onReset,
   collapsedEdge = null,
   className = "",
 }: ResizableSplitDividerProps) {
   const [dragging, setDragging] = useState(false);
+  const draggingRef = useRef(false);
   const lastPosRef = useRef<number>(0);
+  const pendingDeltaRef = useRef<number>(0);
+  const rafRef = useRef<number | null>(null);
+  const onDeltaRef = useRef(onDelta);
+  onDeltaRef.current = onDelta;
 
   const isVertical = orientation === "vertical";
+
+  const flushPendingDelta = useCallback(() => {
+    rafRef.current = null;
+    const d = pendingDeltaRef.current;
+    if (d !== 0) {
+      pendingDeltaRef.current = 0;
+      onDeltaRef.current(d);
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+      }
+      document.documentElement.classList.remove("gyra-resizing");
+      document.body.style.userSelect = "";
+      document.body.style.cursor = "";
+    };
+  }, []);
 
   const handlePointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
       e.preventDefault();
       e.currentTarget.setPointerCapture(e.pointerId);
       lastPosRef.current = isVertical ? e.clientX : e.clientY;
+      pendingDeltaRef.current = 0;
+      draggingRef.current = true;
       setDragging(true);
+      document.documentElement.classList.add("gyra-resizing");
       document.body.style.userSelect = "none";
       document.body.style.cursor = isVertical ? "col-resize" : "row-resize";
+      onDragStart?.();
     },
-    [isVertical],
+    [isVertical, onDragStart],
   );
 
   const handlePointerMove = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
-      if (!dragging) return;
+      if (!draggingRef.current) return;
       const current = isVertical ? e.clientX : e.clientY;
       const delta = current - lastPosRef.current;
       if (delta !== 0) {
         lastPosRef.current = current;
-        onDelta(delta);
+        pendingDeltaRef.current += delta;
+        if (rafRef.current === null) {
+          rafRef.current = window.requestAnimationFrame(flushPendingDelta);
+        }
       }
     },
-    [dragging, isVertical, onDelta],
+    [flushPendingDelta, isVertical],
   );
 
   const finishDrag = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
+      if (!draggingRef.current) return;
+      draggingRef.current = false;
       if (e.currentTarget.hasPointerCapture(e.pointerId)) {
         e.currentTarget.releasePointerCapture(e.pointerId);
       }
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      if (pendingDeltaRef.current !== 0) {
+        const leftover = pendingDeltaRef.current;
+        pendingDeltaRef.current = 0;
+        onDeltaRef.current(leftover);
+      }
       setDragging(false);
+      document.documentElement.classList.remove("gyra-resizing");
       document.body.style.userSelect = "";
       document.body.style.cursor = "";
       onDragEnd?.();
@@ -102,21 +149,19 @@ export function ResizableSplitDivider({
   );
 
   const idleLine = dark ? "bg-white/[0.09]" : "bg-black/[0.11]";
-  const activeLine = dark
-    ? "bg-sky-400/90 shadow-[0_0_10px_rgba(56,189,248,0.4)]"
-    : "bg-[#2563EB]/85";
+  const activeLine = dark ? "bg-white/40" : "bg-zinc-600/80";
 
   const pillSurface = dragging
     ? dark
-      ? "bg-sky-400 border-sky-300 shadow-[0_0_12px_rgba(56,189,248,0.45)]"
-      : "bg-[#2563EB] border-[#1D4ED8] shadow-sm"
+      ? "bg-zinc-300 border-zinc-200"
+      : "bg-zinc-700 border-zinc-800"
     : collapsedEdge
       ? dark
-        ? "bg-sky-400/75 border-sky-300/70"
-        : "bg-[#2563EB]/80 border-[#2563EB]"
+        ? "bg-white/45 border-white/25"
+        : "bg-zinc-600 border-zinc-700"
       : dark
-        ? "bg-white/25 border-white/10 group-hover:bg-sky-400/85 group-hover:border-sky-300/60"
-        : "bg-zinc-400/65 border-black/10 group-hover:bg-[#2563EB]/85";
+        ? "bg-white/22 border-white/10 group-hover:bg-white/45 group-hover:border-white/25"
+        : "bg-zinc-400/65 border-black/10 group-hover:bg-zinc-600";
 
   return (
     <div

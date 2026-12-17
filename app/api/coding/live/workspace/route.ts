@@ -1,10 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { guardCodingRoute } from "@/app/lib/coding/authGuard";
-import { listRunningWorkspacePreviews } from "@/app/lib/coding/processManager";
+import { runtimeListPreviews } from "@/app/lib/coding/runtimeClient";
+import { readPersistedProjectThreads } from "@/app/lib/coding/threadStore";
+import type { PublicPreviewStatus } from "@/app/lib/coding/processManager";
 import {
   assertConversationProjectAccess,
   assignProjectOwner,
   canUserAccessProject,
+  copyWorkspaceFileOnDisk,
   createVpsProjectOnDisk,
   createWorkspaceDirectoryOnDisk,
   deleteWorkspaceFileOnDisk,
@@ -15,12 +18,14 @@ import {
   getUserDefaultProjectSlug,
   getWorkspaceGitStatusOnDisk,
   listConversationProjectsOnDisk,
+  listSandboxAssetsOnDisk,
   listUserProjectsOnDisk,
   listVpsProjectsOnDisk,
   listWorkspaceDirectoriesOnDisk,
   readWorkspaceFilesOnDisk,
   registerProjectInConversation,
   renameWorkspaceFileOnDisk,
+  restoreWorkspaceSnapshotOnDisk,
   runVpsShellCommand,
   sanitizeProjectSlug,
   writeWorkspaceFileOnDisk,
@@ -30,10 +35,11 @@ import type { VpsProjectSummary } from "@/src/lib/demoTypes";
 
 export const dynamic = "force-dynamic";
 
-function enrichProjectsWithLiveRuntime(projects: VpsProjectSummary[]): VpsProjectSummary[] {
-  const runningMap = new Map(
-    listRunningWorkspacePreviews().map((p) => [p.slug, p]),
-  );
+function enrichProjectsWithLiveRuntime(
+  projects: VpsProjectSummary[],
+  runningPreviews: PublicPreviewStatus[],
+): VpsProjectSummary[] {
+  const runningMap = new Map(runningPreviews.map((p) => [p.slug, p]));
   return projects.map((proj) => {
     const live = runningMap.get(proj.slug);
     if (live && live.running) {
@@ -59,12 +65,14 @@ export async function GET(req: NextRequest) {
     const scopeOnly = req.nextUrl.searchParams.get("scope") === "conversation";
     const requested = req.nextUrl.searchParams.get("project");
     const allowCross = req.nextUrl.searchParams.get("allowCrossProject") === "1";
+    const includeThreads = req.nextUrl.searchParams.get("includeThreads") === "1";
 
+    const runningPreviews = await runtimeListPreviews();
     const scopedUserId = guard.ctx.userId;
     const rawProjects = scopedUserId
       ? listUserProjectsOnDisk(scopedUserId)
       : listVpsProjectsOnDisk();
-    const allProjects = enrichProjectsWithLiveRuntime(rawProjects);
+    const allProjects = enrichProjectsWithLiveRuntime(rawProjects, runningPreviews);
 
     let activeSlug = requested
       ? sanitizeProjectSlug(requested)
@@ -83,7 +91,10 @@ export async function GET(req: NextRequest) {
     }
 
     const projects = scopeOnly && convId
-      ? enrichProjectsWithLiveRuntime(listConversationProjectsOnDisk(convId, activeSlug))
+      ? enrichProjectsWithLiveRuntime(
+          listConversationProjectsOnDisk(convId, activeSlug),
+          runningPreviews,
+        )
       : allProjects;
 
     const files = readWorkspaceFilesOnDisk(activeSlug);
@@ -91,8 +102,10 @@ export async function GET(req: NextRequest) {
     const gitStatus = getWorkspaceGitStatusOnDisk(activeSlug);
     const conversationWorkspace = convId ? getConversationWorkspace(convId, activeSlug) : null;
     const ownerConversationWorkspace = findProjectOwnerConversation(activeSlug);
-    const runningPreviews = listRunningWorkspacePreviews();
     const llm = detectLiveLlmStatus();
+    const threads = includeThreads
+      ? readPersistedProjectThreads(activeSlug, scopedUserId)
+      : undefined;
 
     return NextResponse.json({
       ok: true,
@@ -105,6 +118,7 @@ export async function GET(req: NextRequest) {
       ownerConversationWorkspace,
       runningPreviews,
       llm,
+      ...(threads ? { threads } : {}),
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Failed to load VPS workspace";
@@ -131,10 +145,15 @@ export async function POST(req: NextRequest) {
       template?: "web_app" | "api_service" | "crawler_bot";
       path?: string;
       newPath?: string;
+      fromProject?: string;
       content?: string;
       edits?: Array<{ find: string; replace: string }>;
       command?: string;
       query?: string;
+      folder?: string;
+      kind?: string;
+      snapshotFiles?: Record<string, string>;
+      existingPaths?: string[];
     };
 
     const scopedUserId = guard.ctx.userId;
@@ -179,10 +198,11 @@ export async function POST(req: NextRequest) {
         const nextProjectList = scopedUserId
           ? listUserProjectsOnDisk(scopedUserId)
           : listVpsProjectsOnDisk();
+        const latestPreviews = await runtimeListPreviews();
         return NextResponse.json({
           ok: true,
           project: created,
-          projects: enrichProjectsWithLiveRuntime(nextProjectList),
+          projects: enrichProjectsWithLiveRuntime(nextProjectList, latestPreviews),
           conversationWorkspace,
           files,
           directories,
@@ -266,6 +286,47 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({
           ok: true,
           path: nextPath,
+          files: readWorkspaceFilesOnDisk(slug),
+          directories: listWorkspaceDirectoriesOnDisk(slug),
+          gitStatus: getWorkspaceGitStatusOnDisk(slug),
+        });
+      }
+
+      case "copy_file": {
+        if (!body.path || !body.newPath) {
+          return NextResponse.json({ ok: false, error: "path and newPath are required" }, { status: 400 });
+        }
+        const fromSlug = body.fromProject ? sanitizeProjectSlug(body.fromProject) : slug;
+        if (scopedUserId && fromSlug !== slug && !canUserAccessProject(scopedUserId, fromSlug)) {
+          return NextResponse.json({ ok: false, error: "No permission to read source project." }, { status: 403 });
+        }
+        const copied = copyWorkspaceFileOnDisk(slug, body.path, body.newPath, fromSlug);
+        return NextResponse.json({
+          ok: true,
+          ...copied,
+          files: readWorkspaceFilesOnDisk(slug),
+          directories: listWorkspaceDirectoriesOnDisk(slug),
+          gitStatus: getWorkspaceGitStatusOnDisk(slug),
+        });
+      }
+
+      case "list_assets": {
+        const result = listSandboxAssetsOnDisk(slug, {
+          folder: body.folder,
+          kind: body.kind,
+        });
+        return NextResponse.json({ ok: true, ...result });
+      }
+
+      case "restore_snapshot": {
+        const restored = restoreWorkspaceSnapshotOnDisk(
+          slug,
+          body.snapshotFiles ?? {},
+          Array.isArray(body.existingPaths) ? body.existingPaths : undefined,
+        );
+        return NextResponse.json({
+          ok: true,
+          ...restored,
           files: readWorkspaceFilesOnDisk(slug),
           directories: listWorkspaceDirectoriesOnDisk(slug),
           gitStatus: getWorkspaceGitStatusOnDisk(slug),
