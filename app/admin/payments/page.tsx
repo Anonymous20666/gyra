@@ -1,5 +1,6 @@
 "use client";
 
+import { GyraPreBootScreen } from "@/app/components/GyraOrbitalLoader";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { getAccessToken } from "../../supabase";
@@ -104,11 +105,7 @@ export default function AdminPaymentsPage() {
   };
 
   if (loading) {
-    return (
-      <main className="min-h-screen bg-black text-white flex items-center justify-center">
-        <div className="w-10 h-10 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
-      </main>
-    );
+    return <GyraPreBootScreen label="Loading payments…" />;
   }
 
   if (!isAdmin) {

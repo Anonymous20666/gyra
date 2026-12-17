@@ -8,6 +8,7 @@ import SettingsPanel from "../components/SettingsPanel";
 import VoiceMode from "../components/VoiceMode";
 import VoiceOutput from "../components/VoiceOutput";
 import ToastContainer, { showToast } from "../components/Toast";
+import { GyraPreBootScreen } from "../components/GyraOrbitalLoader";
 import MessageContextMenu from "../components/MessageContextMenu";
 import DashboardSidebar from "./components/DashboardSidebar";
 import ChatHeader from "./components/ChatHeader";
@@ -1199,6 +1200,15 @@ function DashboardWorkspace() {
   const contextMessage =
     contextMenuIndex !== null ? messages[contextMenuIndex] || null : null;
 
+  if (chatsLoading) {
+    return (
+      <GyraPreBootScreen
+        label="Loading Gyra…"
+        sublabel="Restoring your chats and workspace"
+      />
+    );
+  }
+
   return (
     <div className="flex h-[100dvh] w-full overflow-hidden bg-white dark:bg-[#09090B] text-zinc-950 dark:text-zinc-100">
       {/* Desktop collapsible sidebar + Mobile off-canvas drawer */}
@@ -1489,9 +1499,10 @@ export default function DashboardPage() {
   return (
     <Suspense
       fallback={
-        <div className="flex h-[100dvh] w-full items-center justify-center bg-white dark:bg-[#09090B] text-sm text-zinc-500">
-          Loading Gyra workspace...
-        </div>
+        <GyraPreBootScreen
+          label="Loading Gyra…"
+          sublabel="Restoring your chats and workspace"
+        />
       }
     >
       <DashboardWorkspace />

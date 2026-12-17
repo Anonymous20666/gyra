@@ -1,5 +1,6 @@
 "use client";
 
+import { GyraPreBootScreen } from "@/app/components/GyraOrbitalLoader";
 import { useEffect, useState } from "react";
 import { supabase } from "../supabase";
 
@@ -62,11 +63,7 @@ export default function AdminPage() {
   };
 
   if (loading) {
-    return (
-      <div className="min-h-screen bg-black text-white flex items-center justify-center">
-        <div className="w-10 h-10 border-2 border-blue-500 border-t-transparent rounded-full animate-spin"></div>
-      </div>
-    );
+    return <GyraPreBootScreen label="Loading admin console…" />;
   }
 
   if (!user || user.email !== ADMIN_EMAIL) {

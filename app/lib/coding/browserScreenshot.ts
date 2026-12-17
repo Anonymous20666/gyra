@@ -102,3 +102,94 @@ export async function captureWorkspaceBrowserScreenshot(input: {
     },
   };
 }
+
+export interface BrowserRecordingResult {
+  ok: true;
+  url: string;
+  title: string;
+  savedRelativePath: string;
+  workspacePath: string;
+  rawPreviewUrl: string;
+  byteSize: number;
+  durationSec: number;
+  frameCount: number;
+}
+
+export async function recordWorkspaceBrowserClip(input: {
+  slug: string;
+  action?: "start" | "stop" | "record_clip";
+  url?: string;
+  durationSec?: number;
+  fps?: number;
+  actions?: Array<{
+    action: string;
+    selector?: string;
+    value?: string;
+    deltaY?: number;
+    wait_ms?: number;
+  }>;
+}): Promise<BrowserRecordingResult | { ok: true; recording: true; url: string }> {
+  const slug = sanitizeProjectSlug(input.slug);
+  const root = resolveProjectRoot(slug);
+  const act = input.action ?? "record_clip";
+
+  const res = await fetch(`${BROWSER_USE_BASE}/session/record`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      session: slug,
+      action: act,
+      url: input.url || undefined,
+      durationSec: input.durationSec ?? 4.0,
+      fps: input.fps ?? 6.0,
+      actions: input.actions,
+    }),
+    signal: AbortSignal.timeout(60_000),
+  });
+
+  const data = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    recording?: boolean;
+    detail?: string;
+    error?: string;
+    url?: string;
+    title?: string;
+    durationSec?: number;
+    frameCount?: number;
+    mp4Base64?: string;
+  };
+
+  if (!res.ok || !data.ok) {
+    throw new Error(data.detail || data.error || `Browser recording failed (HTTP ${res.status})`);
+  }
+
+  if (act === "start") {
+    return { ok: true, recording: true, url: data.url || "about:blank" };
+  }
+
+  if (!data.mp4Base64) {
+    throw new Error("Browser recording did not return MP4 payload.");
+  }
+
+  const recDir = path.join(root, ".gyra", "recordings");
+  fs.mkdirSync(recDir, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const fileName = `${stamp}-browser-recording.mp4`;
+  const relPath = `.gyra/recordings/${fileName}`;
+  const absPath = path.join(recDir, fileName);
+
+  const mp4Buf = Buffer.from(data.mp4Base64, "base64");
+  fs.writeFileSync(absPath, mp4Buf);
+
+  return {
+    ok: true,
+    url: data.url || input.url || "about:blank",
+    title: data.title || "Browser Recording",
+    savedRelativePath: relPath,
+    workspacePath: publicWorkspacePath(slug, relPath),
+    rawPreviewUrl: `/api/coding/live/raw/${encodeURIComponent(slug)}/.gyra/recordings/${encodeURIComponent(fileName)}`,
+    byteSize: mp4Buf.byteLength,
+    durationSec: typeof data.durationSec === "number" ? data.durationSec : 4.0,
+    frameCount: typeof data.frameCount === "number" ? data.frameCount : 0,
+  };
+}

@@ -7,10 +7,10 @@ import {
   AlertCircle,
   ArrowLeft,
   CheckCircle2,
-  Loader2,
   ShieldAlert,
   Trash2,
 } from "lucide-react";
+import { GyraOrbitalLoader } from "../../components/GyraOrbitalLoader";
 import GyraMark from "../../components/GyraMark";
 import { supabase } from "../../supabase";
 
@@ -111,7 +111,7 @@ function ConfirmDeletionContent() {
 
         {status === "deleting" && (
           <div className="flex flex-col items-center gap-3 py-6 text-center">
-            <Loader2 className="h-8 w-8 animate-spin text-zinc-300" />
+            <GyraOrbitalLoader scale={0.55} label="Erasing account and workspace data" />
             <h1 className="text-[18px] font-semibold text-zinc-100">
               Erasing account and workspace data…
             </h1>
@@ -204,9 +204,9 @@ export default function ConfirmDeletionPage() {
       <main className="flex flex-1 items-center justify-center px-5 py-12">
         <Suspense
           fallback={
-            <div className="flex items-center gap-2.5 text-sm text-zinc-400">
-              <Loader2 className="h-5 w-5 animate-spin" />
-              Loading verification…
+            <div className="flex flex-col items-center gap-3 text-sm text-zinc-400">
+              <GyraOrbitalLoader scale={0.55} label="Loading verification" />
+              <span>Loading verification…</span>
             </div>
           }
         >

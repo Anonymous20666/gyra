@@ -40,6 +40,20 @@ function tunnelKey(slug: string, port: number): string {
   return `${slug}:${port}`;
 }
 
+export function stopAllWorkspaceTunnels(rawSlug: string): number {
+  const slug = sanitizeProjectSlug(rawSlug);
+  const reg = getTunnelRegistry();
+  let stopped = 0;
+  for (const [key, item] of Array.from(reg.entries())) {
+    if (item.slug === slug) {
+      killTunnelChild(item.child);
+      reg.delete(key);
+      stopped += 1;
+    }
+  }
+  return stopped;
+}
+
 function killTunnelChild(child: ChildProcess): void {
   if (!child.pid) return;
   try {

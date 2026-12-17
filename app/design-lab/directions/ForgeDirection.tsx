@@ -43,6 +43,7 @@ import {
   X,
 } from "lucide-react";
 import GyraMark from "@/app/components/GyraMark";
+import { extractEditedLineRange } from "@/app/lib/coding/messageFormatting";
 import { FileTypeIcon } from "../components/BrandFileIcons";
 import { BrowserStageView } from "../components/BrowserStageView";
 import { EditableCodeStage } from "../components/EditableCodeStage";
@@ -123,7 +124,20 @@ export function ForgeDirection(props: DirectionSharedProps) {
     onChangeTab,
     runs,
     onSubmitPrompt,
+    aiSuggestions = [],
+    aiSuggestionsLoading = false,
+    aiSuggestionsSource = "ai",
+    aiSuggestionsDismissed = false,
+    onRefreshAiSuggestions,
+    onDismissAiSuggestions,
+    queuedPrompts = [],
+    onEditQueuedPrompt,
+    onDeleteQueuedPrompt,
+    onSteerQueuedPrompt,
+    onRevertSteeringToPrompt,
+    composerExternalInsert,
     onRetryRun,
+    onReverseRun,
     onApprovePlan,
     onStopRun,
     appliedDiffIds,
@@ -161,14 +175,26 @@ export function ForgeDirection(props: DirectionSharedProps) {
 
   // Chat-first default for vibe coders: left Conversations & Settings sidebar + right extendable Workspace panel
   const [workspaceLayout, setWorkspaceLayout] = useState<DesktopWorkspaceLayout>("chat");
-  const [showHub, setShowHub] = useState(true);
+  const [showHub, setShowHub] = useState(false);
+  const [moreStageOpen, setMoreStageOpen] = useState(false);
   const [explorerOpen, setExplorerOpen] = useState(false);
   const [paletteState, setPaletteState] = useState<{ open: boolean; scope: PaletteScope }>({
     open: false,
     scope: "files",
   });
   const [execMode, setExecMode] = useState<ExecutionMode>("build");
-  const [composerInsert, setComposerInsert] = useState<{ text: string; nonce: number } | null>(null);
+  const [composerInsert, setComposerInsert] = useState<{
+    text: string;
+    nonce: number;
+    replace?: boolean;
+  } | null>(null);
+  const effectiveComposerInsert = useMemo(() => {
+    if (!composerInsert) return composerExternalInsert ?? null;
+    if (!composerExternalInsert) return composerInsert;
+    return composerExternalInsert.nonce >= composerInsert.nonce
+      ? composerExternalInsert
+      : composerInsert;
+  }, [composerExternalInsert, composerInsert]);
   const [searchQuery, setSearchQuery] = useState("");
   const [convFilterOpen, setConvFilterOpen] = useState(false);
   const [convFilterText, setConvFilterText] = useState("");
@@ -186,6 +212,8 @@ export function ForgeDirection(props: DirectionSharedProps) {
     "agent" | "hub" | "code" | "changes" | "preview" | "browser" | "crawler" | "terminal" | "eval"
   >("agent");
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
+  const latestTurnRef = useRef<HTMLDivElement | null>(null);
+  const latestContentEndRef = useRef<HTMLDivElement | null>(null);
   const prevRunCountRef = useRef<number>(runs.length);
   const isFollowingBottomRef = useRef<boolean>(true);
   const lastScrollTopRef = useRef<number>(0);
@@ -197,31 +225,69 @@ export function ForgeDirection(props: DirectionSharedProps) {
   const timelineCount = activeRun?.timelineItems?.length ?? activeRun?.steps.length ?? 0;
   const streamSignature = `${runs.length}:${timelineCount}:${Math.floor((activeRun?.thoughtTrace.text.length ?? 0) / 36)}:${Math.floor((activeRun?.summary.length ?? 0) / 48)}:${activeRun?.status ?? "idle"}`;
 
-  const pinScrollToBottom = useCallback((behavior: ScrollBehavior = "auto") => {
-    const scroller = chatScrollRef.current;
-    if (!scroller) return;
-    isProgrammaticScrollRef.current = true;
-    if (behavior === "smooth") {
-      scroller.scrollTo({ top: scroller.scrollHeight, behavior: "smooth" });
-    } else {
-      scroller.scrollTop = scroller.scrollHeight;
-    }
-    lastScrollTopRef.current = scroller.scrollTop;
-    window.requestAnimationFrame(() => {
-      isProgrammaticScrollRef.current = false;
-    });
+  // Measure the live bottom edge of the latest turn's actual content (excluding the push-up cushion)
+  const getLiveContentBottomOffset = useCallback((scroller: HTMLDivElement): number => {
+    const endEl = latestContentEndRef.current;
+    if (!endEl) return scroller.scrollHeight;
+    const scrollerRect = scroller.getBoundingClientRect();
+    const endRect = endEl.getBoundingClientRect();
+    return endRect.bottom - scrollerRect.top + scroller.scrollTop;
   }, []);
+
+  // Push a newly sent message up toward the top of the viewport so prior messages move out of the way
+  const pushLatestTurnToTop = useCallback((behavior: ScrollBehavior = "smooth") => {
+    const scroller = chatScrollRef.current;
+    const turnEl = latestTurnRef.current;
+    if (!scroller || !turnEl) return;
+    const scrollerRect = scroller.getBoundingClientRect();
+    const turnRect = turnEl.getBoundingClientRect();
+    const targetTop = Math.max(0, turnRect.top - scrollerRect.top + scroller.scrollTop - 16);
+    isProgrammaticScrollRef.current = true;
+    scroller.scrollTo({ top: targetTop, behavior });
+    lastScrollTopRef.current = targetTop;
+    window.setTimeout(() => {
+      isProgrammaticScrollRef.current = false;
+      if (chatScrollRef.current) {
+        lastScrollTopRef.current = chatScrollRef.current.scrollTop;
+      }
+    }, behavior === "smooth" ? 360 : 60);
+  }, []);
+
+  // Follow the actual streaming edge without overshooting into the blank bottom push-up cushion
+  const pinScrollToBottom = useCallback(
+    (behavior: ScrollBehavior = "auto", forceFollow = false) => {
+      const scroller = chatScrollRef.current;
+      if (!scroller) return;
+      const contentBottom = getLiveContentBottomOffset(scroller);
+      const desiredTop = Math.max(0, contentBottom - scroller.clientHeight + 28);
+      if (!forceFollow && desiredTop <= scroller.scrollTop + 4) {
+        return;
+      }
+      isProgrammaticScrollRef.current = true;
+      if (behavior === "smooth") {
+        scroller.scrollTo({ top: desiredTop, behavior: "smooth" });
+      } else {
+        scroller.scrollTop = desiredTop;
+      }
+      lastScrollTopRef.current = scroller.scrollTop;
+      window.requestAnimationFrame(() => {
+        isProgrammaticScrollRef.current = false;
+      });
+    },
+    [getLiveContentBottomOffset],
+  );
 
   const reattachBottomFollow = useCallback(
     (behavior: ScrollBehavior = "smooth") => {
       isFollowingBottomRef.current = true;
       setDetachedFromBottom(false);
-      pinScrollToBottom(behavior);
+      pinScrollToBottom(behavior, true);
     },
     [pinScrollToBottom],
   );
 
-  // Follow bottom on new runs & streaming updates ONLY while sticky bottom-follow is active
+  // On new user prompt: smoothly push earlier messages up so the new prompt anchors cleanly near the top.
+  // During streaming: follow the live content edge only once it grows past the viewport bottom.
   useEffect(() => {
     const autoScroll = settings.autoScrollChat ?? true;
     const scroller = chatScrollRef.current;
@@ -232,14 +298,17 @@ export function ForgeDirection(props: DirectionSharedProps) {
 
     if (isNewRun) {
       isFollowingBottomRef.current = true;
-      pinScrollToBottom("smooth");
+      setDetachedFromBottom(false);
+      window.requestAnimationFrame(() => {
+        pushLatestTurnToTop("smooth");
+      });
       return;
     }
 
     if (isFollowingBottomRef.current) {
       pinScrollToBottom("auto");
     }
-  }, [pinScrollToBottom, runs.length, settings.autoScrollChat, streamSignature]);
+  }, [pinScrollToBottom, pushLatestTurnToTop, runs.length, settings.autoScrollChat, streamSignature]);
 
   // Keep viewport smoothly locked to bottom as inline diffs, code blocks, and prose grow — unless user scrolled up
   useEffect(() => {
@@ -249,6 +318,7 @@ export function ForgeDirection(props: DirectionSharedProps) {
     if (!autoScroll || !scroller || !content || typeof ResizeObserver === "undefined") return;
 
     const ro = new ResizeObserver(() => {
+      if (isDraggingSplitRef.current) return;
       if (isFollowingBottomRef.current) {
         pinScrollToBottom("auto");
       }
@@ -258,10 +328,16 @@ export function ForgeDirection(props: DirectionSharedProps) {
   }, [pinScrollToBottom, runs.length, settings.autoScrollChat]);
 
   // Extendable slide-to-close dimensions: Left Conversations sidebar + Right Workspace panel
+  // Live drag refs allow 60fps direct-DOM CSS custom property updates with ZERO React re-renders during drag!
   const [explorerWidth, setExplorerWidth] = useState(258);
+  const explorerWidthLiveRef = useRef(258);
+  explorerWidthLiveRef.current = explorerWidth;
   const lastOpenExplorerWidthRef = useRef(258);
   const [workspacePct, setWorkspacePct] = useState(48);
+  const workspacePctLiveRef = useRef(48);
+  workspacePctLiveRef.current = workspacePct;
   const lastOpenWorkspacePctRef = useRef(48);
+  const isDraggingSplitRef = useRef(false);
   const [stageSplitOpen, setStageSplitOpen] = useState(false);
   const [stageSplitPct, setStageSplitPct] = useState(55);
   const workspaceRowRef = useRef<HTMLDivElement | null>(null);
@@ -270,7 +346,13 @@ export function ForgeDirection(props: DirectionSharedProps) {
   const dark = settings.theme === "dark";
   const changedFiles = getChangedFiles(files);
   const terminalMcpConnected = isTerminalMcpConnected(connectors);
-  const smartSuggestions = getSmartSuggestionsForRun(activeRun);
+  const smartSuggestions = useMemo(() => {
+    if (aiSuggestions.length > 0) return aiSuggestions;
+    if (activeRun?.smartSuggestions && activeRun.smartSuggestions.length > 0) {
+      return activeRun.smartSuggestions;
+    }
+    return runs.length === 0 ? getSmartSuggestionsForRun(activeRun) : [];
+  }, [activeRun, aiSuggestions, runs.length]);
 
   const [sandboxStatusOverrides, setSandboxStatusOverrides] = useState<
     Record<string, SandboxRuntimeStatus>
@@ -326,10 +408,10 @@ export function ForgeDirection(props: DirectionSharedProps) {
     if (workspaceLayout === "chat") {
       const targetPct = Math.max(36, Math.min(68, lastOpenWorkspacePctRef.current || 48));
       setWorkspacePct(targetPct);
-      setShowHub(true);
+      setShowHub(false);
       setBrowsingFolderPath(null);
       setWorkspaceLayout("split");
-      setMobilePane("hub");
+      setMobilePane("code");
     } else {
       setWorkspaceLayout("chat");
       setMobilePane("agent");
@@ -373,11 +455,103 @@ export function ForgeDirection(props: DirectionSharedProps) {
     setMobilePane("hub");
   };
 
-  const handleOpenFile = (path: string) => {
+  const [externalCodeTarget, setExternalCodeTarget] = useState<{
+    path: string;
+    startLine: number;
+    endLine?: number;
+    nonce: number;
+  } | null>(null);
+
+  const resolveEditedLineRangeForPath = useCallback(
+    (targetPath: string): { startLine: number; endLine: number } | null => {
+      const clean = targetPath.trim();
+      if (!clean) return null;
+      const fileObj = files[clean];
+      for (let i = runs.length - 1; i >= 0; i -= 1) {
+        const r = runs[i];
+        const tl = [
+          ...(Array.isArray(r.preservedTimelinePrefix) ? r.preservedTimelinePrefix : []),
+          ...(Array.isArray(r.timelineItems) ? r.timelineItems : []),
+        ];
+        if (tl.length > 0) {
+          for (let j = tl.length - 1; j >= 0; j -= 1) {
+            const it = tl[j];
+            if (
+              it.kind === "tool" &&
+              it.toolCategory === "edit" &&
+              it.targetFile === clean &&
+              it.toolName !== "delete_file"
+            ) {
+              const range = extractEditedLineRange({
+                unifiedDiff: it.unifiedDiff,
+                originalContent: fileObj?.originalContent,
+                content: fileObj?.content,
+                rangeHint: it.meta,
+              });
+              if (range) return range;
+            }
+          }
+        }
+        if (Array.isArray(r.diffSuggestions)) {
+          for (let j = r.diffSuggestions.length - 1; j >= 0; j -= 1) {
+            const ds = r.diffSuggestions[j];
+            if (ds.filePath === clean) {
+              const changedNums = ds.previewLines
+                .filter((l) => l.type !== "context" && l.lineNum > 0)
+                .map((l) => l.lineNum);
+              if (changedNums.length > 0) {
+                return {
+                  startLine: Math.min(...changedNums),
+                  endLine: Math.max(...changedNums),
+                };
+              }
+              const range = extractEditedLineRange({
+                originalContent: fileObj?.originalContent,
+                content: ds.updatedContent,
+              });
+              if (range) return range;
+            }
+          }
+        }
+      }
+      if (fileObj && fileObj.originalContent !== fileObj.content) {
+        return extractEditedLineRange({
+          originalContent: fileObj.originalContent,
+          content: fileObj.content,
+        });
+      }
+      return null;
+    },
+    [files, runs],
+  );
+
+  const handleSelectExplorerFile = (path: string) => {
+    setBrowsingFolderPath(null);
+    setFocusedFolderPath(null);
+    setExternalCodeTarget(null);
+    onSelectFile(path);
+    openStageTab("code");
+  };
+
+  const handleOpenFile = (
+    path: string,
+    range?: { startLine: number; endLine?: number },
+  ) => {
     setBrowsingFolderPath(null);
     setFocusedFolderPath(null);
     onSelectFile(path);
     openStageTab("code");
+    const resolvedRange = range ?? resolveEditedLineRangeForPath(path);
+    if (resolvedRange && resolvedRange.startLine > 0) {
+      setExternalCodeTarget({
+        path,
+        startLine: resolvedRange.startLine,
+        endLine: resolvedRange.endLine,
+        nonce: Date.now(),
+      });
+    } else {
+      setExternalCodeTarget(null);
+    }
   };
 
   const handleOpenFolder = (folderPath: string) => {
@@ -446,21 +620,27 @@ export function ForgeDirection(props: DirectionSharedProps) {
     if (surface !== "workspace") onChangeSurface("workspace");
   };
 
-  const stageTabs: Array<{ id: ForgeStageView; label: string; Icon: typeof Code2; badge?: number }> = [
-    { id: "hub", label: "Overview", Icon: LayoutGrid },
-    { id: "preview", label: "Preview", Icon: Eye },
-    { id: "browser", label: "Browser", Icon: Globe },
-    { id: "terminal", label: "Terminal", Icon: Terminal },
+  const primaryStageTabs: Array<{ id: ForgeStageView; label: string; Icon: typeof Code2; badge?: number }> = [
     {
       id: "code",
       label:
         browsingFolderPath !== null
-          ? browsingFolderPath.split("/").pop() || activeProject.slug
-          : activeFilePath.split("/").pop() ?? "Code",
+          ? browsingFolderPath.split("/").pop() || "Code"
+          : activeFilePath
+            ? `Code · ${activeFilePath.split("/").pop()}`
+            : "Code",
       Icon: browsingFolderPath !== null ? FolderOpen : Code2,
+      badge: changedFiles.length || undefined,
     },
-    { id: "changes", label: "Review", Icon: FileDiff, badge: changedFiles.length || undefined },
-    { id: "crawler", label: "Crawler", Icon: Bug },
+    { id: "preview", label: "Preview", Icon: Eye },
+    { id: "terminal", label: "Terminal", Icon: Terminal },
+  ];
+
+  const secondaryStageTabs: Array<{ id: ForgeStageView; label: string; Icon: typeof Code2; badge?: number }> = [
+    { id: "browser", label: "Cloud Browser", Icon: Globe },
+    { id: "changes", label: "Diff Review", Icon: FileDiff, badge: changedFiles.length || undefined },
+    { id: "hub", label: "Workspace Overview", Icon: LayoutGrid },
+    { id: "crawler", label: "Web Crawler", Icon: Bug },
     { id: "eval", label: "Eval Lab", Icon: Activity },
   ];
 
@@ -517,9 +697,9 @@ export function ForgeDirection(props: DirectionSharedProps) {
             type="button"
             onClick={() => setPaletteState({ open: true, scope: "projects" })}
             title="Switch isolated project folder"
-            className={`hidden sm:inline-flex min-w-0 items-center gap-1 rounded-md px-1.5 py-1 text-[12.5px] font-medium cursor-pointer transition-colors ${ghostBtn}`}
+            className={`inline-flex min-w-0 items-center gap-1 rounded-md px-1.5 py-1 text-[12px] sm:text-[12.5px] font-medium cursor-pointer transition-colors ${ghostBtn}`}
           >
-            <span className={`truncate max-w-[160px] ${muted}`}>
+            <span className={`truncate max-w-[130px] sm:max-w-[160px] ${muted}`}>
               {surface === "dashboard"
                 ? "Dashboard"
                 : surface === "projects"
@@ -573,8 +753,8 @@ export function ForgeDirection(props: DirectionSharedProps) {
                 className={`hidden md:inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[11.5px] font-medium cursor-pointer transition-colors whitespace-nowrap ${
                   workspaceLayout !== "chat"
                     ? dark
-                      ? "border-sky-400/40 bg-sky-500/12 text-sky-300 hover:bg-sky-500/20"
-                      : "border-[#2563EB]/35 bg-[#2563EB]/8 text-[#1D4ED8] hover:bg-[#2563EB]/14"
+                      ? "border-white/[0.16] bg-[#202126] text-[#F1F2F4] hover:bg-[#27292F]"
+                      : "border-zinc-300 bg-[#EAE8E2] text-zinc-900 hover:bg-[#E1DFD8]"
                     : `${border} ${ghostBtn}`
                 }`}
               >
@@ -589,7 +769,7 @@ export function ForgeDirection(props: DirectionSharedProps) {
             onClick={() => setPaletteState({ open: true, scope: "files" })}
             title="Search files and commands (⌘K)"
             aria-label="Search files and commands"
-            className={`flex h-7 w-7 items-center justify-center rounded-md cursor-pointer transition-colors ${ghostBtn}`}
+            className={`hidden sm:flex h-7 w-7 items-center justify-center rounded-md cursor-pointer transition-colors ${ghostBtn}`}
           >
             <Search className="h-3.5 w-3.5" />
           </button>
@@ -599,7 +779,7 @@ export function ForgeDirection(props: DirectionSharedProps) {
             onClick={() => onChangeSurface(surface === "workspace" ? "dashboard" : "workspace")}
             title={surface === "workspace" ? "All workspaces" : "Back to studio"}
             aria-label={surface === "workspace" ? "All workspaces" : "Back to studio"}
-            className={`flex h-7 w-7 items-center justify-center rounded-md cursor-pointer transition-colors ${ghostBtn}`}
+            className={`hidden sm:flex h-7 w-7 items-center justify-center rounded-md cursor-pointer transition-colors ${ghostBtn}`}
           >
             {surface === "workspace" ? (
               <Home className="h-3.5 w-3.5" />
@@ -613,7 +793,7 @@ export function ForgeDirection(props: DirectionSharedProps) {
             onClick={() => onOpenConnectors("overview")}
             title="Connectors & MCP"
             aria-label="Open Connectors"
-            className={`flex h-7 w-7 items-center justify-center rounded-md cursor-pointer transition-colors ${ghostBtn}`}
+            className={`hidden sm:flex h-7 w-7 items-center justify-center rounded-md cursor-pointer transition-colors ${ghostBtn}`}
           >
             <Blocks className="h-3.5 w-3.5" />
           </button>
@@ -623,14 +803,14 @@ export function ForgeDirection(props: DirectionSharedProps) {
             onClick={onOpenSharePreview}
             title="Share workspace by email"
             aria-label="Share workspace by email"
-            className={`inline-flex h-7 items-center gap-1.5 rounded-md border px-2 text-[11.5px] font-medium cursor-pointer transition-colors whitespace-nowrap ${
+            className={`hidden sm:inline-flex h-7 items-center gap-1.5 rounded-md border px-2 text-[11.5px] font-medium cursor-pointer transition-colors whitespace-nowrap ${
               dark
-                ? "border-sky-400/35 bg-sky-500/10 text-sky-300 hover:bg-sky-500/18"
-                : "border-[#2563EB]/30 bg-[#2563EB]/8 text-[#1D4ED8] hover:bg-[#2563EB]/14"
+                ? "border-white/[0.11] bg-[#191A1E] text-zinc-200 hover:border-white/[0.18] hover:bg-[#212328]"
+                : "border-zinc-300 bg-[#EFECE6] text-zinc-800 hover:bg-[#E6E3DC]"
             }`}
           >
             <Share2 className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Share</span>
+            <span>Share</span>
           </button>
 
           <button
@@ -672,6 +852,7 @@ export function ForgeDirection(props: DirectionSharedProps) {
                   hero
                   dark={dark}
                   variant="forge"
+                  draftKey={`hero-${activeProject.slug}`}
                   files={files}
                   projects={projects}
                   activeProject={activeProject}
@@ -837,7 +1018,7 @@ export function ForgeDirection(props: DirectionSharedProps) {
                 type="button"
                 aria-label="Close conversations sidebar"
                 onClick={() => setExplorerOpen(false)}
-                className="fixed inset-0 z-40 bg-black/55 backdrop-blur-[1px] md:hidden"
+                className="fixed inset-0 z-40 bg-black/65 md:hidden"
               />
 
               <aside
@@ -981,7 +1162,7 @@ export function ForgeDirection(props: DirectionSharedProps) {
                         </div>
                         <button
                           type="submit"
-                          className="shrink-0 rounded-lg bg-[#2563EB] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#1D4ED8] cursor-pointer"
+                          className="shrink-0 rounded-lg bg-[#E2E4E8] px-2.5 py-1 text-[11px] font-semibold text-[#111215] hover:bg-white cursor-pointer"
                         >
                           Create
                         </button>
@@ -1228,25 +1409,37 @@ export function ForgeDirection(props: DirectionSharedProps) {
                 </div>
               </aside>
 
-              {/* Extendable Left Sidebar Slide Handle (dragging past left edge auto-closes sidebar cleanly) */}
+              {/* Extendable Left Sidebar Slide Handle (60fps direct-DOM drag, commits React state once on drop) */}
               <ResizableSplitDivider
                 orientation="vertical"
                 dark={dark}
                 ariaLabel="Resize conversations sidebar"
+                onDragStart={() => {
+                  isDraggingSplitRef.current = true;
+                  explorerWidthLiveRef.current = explorerWidth;
+                }}
                 onDelta={(dx) => {
-                  const res = resolveLeftSidebarSlide(explorerWidth + dx);
+                  const res = resolveLeftSidebarSlide(explorerWidthLiveRef.current + dx);
                   if (res.shouldClose) {
+                    isDraggingSplitRef.current = false;
                     setExplorerOpen(false);
-                    setExplorerWidth(
-                      Math.max(220, Math.min(360, lastOpenExplorerWidthRef.current || 258)),
-                    );
+                    const restoreW = Math.max(220, Math.min(360, lastOpenExplorerWidthRef.current || 258));
+                    explorerWidthLiveRef.current = restoreW;
+                    setExplorerWidth(restoreW);
                     onNotify("Sidebar closed — click the sidebar button to reopen");
                   } else {
                     if (res.widthPx >= 210 && res.widthPx <= 380) {
                       lastOpenExplorerWidthRef.current = res.widthPx;
                     }
-                    setExplorerWidth(res.widthPx);
+                    explorerWidthLiveRef.current = res.widthPx;
+                    if (workspaceRowRef.current) {
+                      workspaceRowRef.current.style.setProperty("--explorer-w", `${res.widthPx}px`);
+                    }
                   }
+                }}
+                onDragEnd={() => {
+                  isDraggingSplitRef.current = false;
+                  setExplorerWidth(explorerWidthLiveRef.current);
                 }}
                 onReset={() => {
                   lastOpenExplorerWidthRef.current = 258;
@@ -1286,8 +1479,9 @@ export function ForgeDirection(props: DirectionSharedProps) {
               }}
               onScroll={(e) => {
                 const scroller = e.currentTarget;
-                const dist = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
-                if (dist <= 36) {
+                const liveEdge = getLiveContentBottomOffset(scroller);
+                const dist = liveEdge - scroller.scrollTop - scroller.clientHeight;
+                if (dist <= 44) {
                   if (!isFollowingBottomRef.current || detachedFromBottom) {
                     isFollowingBottomRef.current = true;
                     setDetachedFromBottom(false);
@@ -1473,16 +1667,30 @@ export function ForgeDirection(props: DirectionSharedProps) {
                     workspaceLayout === "chat" ? "mx-auto w-full max-w-[780px]" : "w-full"
                   }`}
                 >
-                  {[...runs].reverse().map((run) => (
-                    <div key={run.id} className="space-y-4 w-full max-w-full min-w-0 overflow-x-hidden">
+                  {[...runs].reverse().map((run, idx, arr) => {
+                    const isLatestTurn = idx === arr.length - 1;
+                    const needsPushUpCushion = isLatestTurn && arr.length > 1;
+                    return (
+                    <div
+                      key={run.id}
+                      ref={isLatestTurn ? latestTurnRef : undefined}
+                      data-latest-turn={isLatestTurn ? "true" : undefined}
+                      className={`space-y-4 w-full max-w-full min-w-0 overflow-x-hidden ${
+                        needsPushUpCushion ? "min-h-[62vh]" : ""
+                      } ${!isLatestTurn ? "gyra-turn-offscreen" : ""}`}
+                    >
                       <UserMessageBubble
                         prompt={run.prompt}
                         startedAt={run.startedAt}
                         mode={run.mode}
                         projectFolder={projectRootFolder}
+                        projectSlug={activeProject.slug}
                         dark={dark}
                         variant="forge"
+                        deliveryStatus={run.deliveryStatus}
                         onEditResubmit={submitFromComposer}
+                        onReversePrompt={onReverseRun ? () => onReverseRun(run.id) : undefined}
+                        hasSubsequentTurns={!isLatestTurn}
                         onClickFileMention={(fileToken) => {
                           const match = Object.keys(files).find(
                             (p) => p === fileToken || p.endsWith(`/${fileToken}`),
@@ -1507,10 +1715,7 @@ export function ForgeDirection(props: DirectionSharedProps) {
                         onRevertDiffSuggestion={onRevertDiffSuggestion}
                         onApplyAllDiffSuggestions={onApplyAllDiffSuggestions}
                         onRevertAllDiffSuggestions={onRevertAllDiffSuggestions}
-                        onOpenFile={(path) => {
-                          onSelectFile(path);
-                          openStageTab("code");
-                        }}
+                        onOpenFile={handleOpenFile}
                         onOpenDiff={(path) => {
                           if (path) onSelectFile(path);
                           openStageTab("changes");
@@ -1551,8 +1756,10 @@ export function ForgeDirection(props: DirectionSharedProps) {
                         onRetryPrompt={(prompt, mode) => submitFromComposer(prompt, mode)}
                         onOpenModelManager={onOpenModelManager}
                       />
+                      {isLatestTurn && <div ref={latestContentEndRef} aria-hidden="true" className="h-px w-full" />}
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -1564,74 +1771,141 @@ export function ForgeDirection(props: DirectionSharedProps) {
                   type="button"
                   data-follow-bottom-btn="true"
                   onClick={() => reattachBottomFollow("smooth")}
-                  className={`pointer-events-auto inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11.5px] font-semibold shadow-lg backdrop-blur-md cursor-pointer transition-all touch-manipulation active:scale-[0.98] ${
+                  className={`pointer-events-auto inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11.5px] font-medium shadow-md cursor-pointer transition-colors touch-manipulation active:scale-[0.98] ${
                     dark
-                      ? "border-sky-400/35 bg-[#12151E]/95 text-sky-200 hover:border-sky-400/60 hover:text-white"
-                      : "border-slate-300 bg-white/95 text-slate-800 hover:bg-slate-50"
+                      ? "border-white/[0.12] bg-[#16171B] text-zinc-200 hover:border-white/[0.2] hover:bg-[#1E2025] hover:text-white"
+                      : "border-zinc-300 bg-[#F4F2ED] text-zinc-800 hover:bg-[#EAE7E0]"
                   }`}
                 >
-                  <ArrowDown className="h-3.5 w-3.5 shrink-0 text-sky-400" />
+                  <ArrowDown className={`h-3.5 w-3.5 shrink-0 ${dark ? "text-zinc-400" : "text-zinc-600"}`} />
                   <span>{activeRun?.status === "running" ? "Follow live" : "Jump to bottom"}</span>
                 </button>
               </div>
             )}
 
-            {/* Smart Context-Aware Suggestions + Guided Q&A + Fluid Obsidian Prompt Composer */}
-            <div className="shrink-0 w-full max-w-full overflow-x-hidden px-3 pb-3 pt-1 sm:px-5 sm:pb-4 min-w-0">
+            {/* Solid Matte Prompt Composer Dock — overflow-visible so model picker, [+] sheet & @ menu never clip! */}
+            <div className="relative z-30 shrink-0 w-full max-w-full overflow-visible px-3 pb-3 pt-1 sm:px-5 sm:pb-4 min-w-0">
               <div
                 className={`space-y-2.5 min-w-0 max-w-full ${
                   workspaceLayout === "chat" ? "mx-auto w-full max-w-[780px]" : "w-full"
                 }`}
               >
-                {/* Horizontally Swipeable Quick-Action Dock (mobile-safe comfortable touch targets) */}
-                {!questionFlow && activeRun?.status !== "running" && (
-                  <div
-                    role="group"
-                    aria-label="Smart next-step suggestions"
-                    data-quick-action-dock="true"
-                    className="flex w-full max-w-full items-center gap-2 overflow-x-auto overscroll-x-contain py-1 [-webkit-overflow-scrolling:touch] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-                  >
-                    {smartSuggestions.map((sug) => {
-                      const SugIcon =
-                        sug.kind === "qa"
-                          ? Sparkles
-                          : sug.kind === "security"
-                            ? ShieldCheck
-                            : sug.kind === "visual"
-                              ? Paintbrush
-                              : sug.kind === "terminal"
-                                ? Terminal
-                                : sug.kind === "deploy"
-                                  ? Rocket
-                                  : Globe;
-                      return (
-                        <button
-                          key={sug.id}
-                          type="button"
-                          onClick={() => {
-                            if (sug.action === "trigger_qa") {
-                              onTriggerQuestionFlow();
-                            } else {
-                              submitFromComposer(sug.prompt, "build");
-                            }
-                          }}
-                          className={`inline-flex min-h-[36px] sm:min-h-[32px] shrink-0 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-[12px] font-medium cursor-pointer transition-all whitespace-nowrap touch-manipulation active:scale-[0.98] ${
-                            dark
-                              ? "border-white/[0.09] bg-[#111216] text-[#D1D6E0] hover:border-white/[0.18] hover:bg-[#171920] hover:text-white"
-                              : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"
-                          }`}
+                {/* Google AI Studio-Style Codebase-Aware Post-Work Suggestions Dock (compact matte, disappears when running/queued/dismissed) */}
+                {!questionFlow &&
+                  queuedPrompts.length === 0 &&
+                  !aiSuggestionsDismissed &&
+                  activeRun?.status !== "running" &&
+                  activeRun?.status !== "error" &&
+                  activeRun?.status !== "waiting_approval" &&
+                  (aiSuggestionsLoading || smartSuggestions.length > 0) && (
+                    <div
+                      role="region"
+                      aria-label="AI codebase-aware suggestions"
+                      data-testid="ai-suggestions-dock"
+                      data-suggestions-source={aiSuggestionsSource}
+                      className="w-full max-w-full space-y-1"
+                    >
+                      <div className="flex items-center justify-between gap-2 px-1">
+                        <span
+                          className={`inline-flex items-center gap-1.5 text-[11px] font-medium ${muted}`}
                         >
-                          <SugIcon className={`h-3.5 w-3.5 shrink-0 ${dark ? "text-[#8C93A3]" : "text-slate-500"}`} />
-                          <span>{sug.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
+                          <span aria-hidden="true" className="text-[11px] leading-none">
+                            ✦
+                          </span>
+                          <span>
+                            {aiSuggestionsLoading
+                              ? "Analyzing codebase for next steps…"
+                              : runs.length > 0
+                                ? "Suggested next"
+                                : "Suggestions"}
+                          </span>
+                        </span>
+                        <div className="flex shrink-0 items-center gap-0.5">
+                          {onRefreshAiSuggestions && (
+                            <button
+                              type="button"
+                              data-testid="ai-suggestions-refresh-btn"
+                              onClick={onRefreshAiSuggestions}
+                              disabled={aiSuggestionsLoading}
+                              title="Refresh AI codebase suggestions"
+                              aria-label="Refresh AI codebase suggestions"
+                              className={`flex h-5 w-5 items-center justify-center rounded text-[11.5px] leading-none cursor-pointer transition-colors disabled:opacity-40 ${ghostBtn}`}
+                            >
+                              ↻
+                            </button>
+                          )}
+                          {onDismissAiSuggestions && (
+                            <button
+                              type="button"
+                              data-testid="ai-suggestions-dismiss-btn"
+                              onClick={onDismissAiSuggestions}
+                              title="Hide suggestions"
+                              aria-label="Hide suggestions"
+                              className={`flex h-5 w-5 items-center justify-center rounded text-[13px] leading-none cursor-pointer transition-colors ${ghostBtn}`}
+                            >
+                              ×
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {aiSuggestionsLoading && smartSuggestions.length === 0 ? (
+                        <div className="flex items-center gap-1.5 overflow-hidden py-0.5">
+                          {[0, 1, 2].map((sk) => (
+                            <div
+                              key={sk}
+                              className={`h-7 w-36 shrink-0 animate-pulse rounded-lg border ${
+                                dark
+                                  ? "border-white/[0.06] bg-[#141519]"
+                                  : "border-[#E1DDD5] bg-[#EFECE6]"
+                              }`}
+                            />
+                          ))}
+                        </div>
+                      ) : (
+                        <div
+                          role="group"
+                          aria-label="Smart next-step suggestions"
+                          data-quick-action-dock="true"
+                          className="flex w-full max-w-full items-center gap-1.5 overflow-x-auto overscroll-x-contain py-0.5 [-webkit-overflow-scrolling:touch] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                        >
+                          {smartSuggestions.map((sug) => (
+                            <button
+                              key={sug.id}
+                              type="button"
+                              data-testid="ai-suggestion-chip"
+                              title={sug.rationale ? `${sug.rationale} — ${sug.prompt}` : sug.prompt}
+                              onClick={() => {
+                                if (sug.action === "trigger_qa") {
+                                  onTriggerQuestionFlow();
+                                } else {
+                                  submitFromComposer(sug.prompt, "build");
+                                }
+                              }}
+                              className={`inline-flex h-7 sm:h-7 shrink-0 items-center gap-1.5 rounded-lg border bg-transparent px-2.5 text-[11.5px] font-medium cursor-pointer transition-colors whitespace-nowrap touch-manipulation active:scale-[0.98] ${
+                                dark
+                                  ? "border-white/[0.065] text-[#C6CAD4] hover:border-white/[0.14] hover:bg-white/[0.04] hover:text-white"
+                                  : "border-[#DFDBD2] text-[#2C3038] hover:border-[#C7C2B7] hover:bg-black/[0.03] hover:text-[#111317]"
+                              }`}
+                            >
+                              <span
+                                aria-hidden="true"
+                                className={`text-[10.5px] leading-none opacity-60 ${muted}`}
+                              >
+                                ↳
+                              </span>
+                              <span>{sug.label}</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                 <ModernPromptComposer
                   dark={dark}
                   variant="forge"
+                  draftKey={activeConversationId || activeProject.slug}
                   files={files}
                   projects={projects}
                   activeProject={activeProject}
@@ -1661,46 +1935,67 @@ export function ForgeDirection(props: DirectionSharedProps) {
                   onSubmit={submitFromComposer}
                   isRunning={activeRun?.status === "running"}
                   onStop={activeRun ? () => onStopRun(activeRun.id) : undefined}
+                  queuedPrompts={queuedPrompts}
+                  onEditQueuedPrompt={onEditQueuedPrompt}
+                  onDeleteQueuedPrompt={onDeleteQueuedPrompt}
+                  onSteerQueuedPrompt={onSteerQueuedPrompt}
+                  onRevertSteeringToPrompt={onRevertSteeringToPrompt}
                   onOpenPalette={() => setPaletteState({ open: true, scope: "files" })}
                   ariaLabel="Gyra agent prompt"
                   onNotify={onNotify}
-                  externalInsert={composerInsert}
+                  externalInsert={effectiveComposerInsert}
                 />
               </div>
             </div>
           </aside>
 
-          {/* Extendable Right Workspace Slide Handle: smoothly resizes workspace, reflows chat text, and auto-closes when slid to right edge */}
+          {/* Extendable Right Workspace Slide Handle: 60fps direct-DOM CSS-var resize with zero React thrashing mid-drag */}
           {workspaceLayout === "split" && (
             <ResizableSplitDivider
               orientation="vertical"
               dark={dark}
               ariaLabel="Resize workspace panel"
+              onDragStart={() => {
+                isDraggingSplitRef.current = true;
+                workspacePctLiveRef.current = workspacePct;
+              }}
               onDelta={(dx) => {
                 const total = workspaceRowRef.current?.clientWidth || 1200;
-                const avail = explorerOpen ? Math.max(360, total - explorerWidth) : total;
-                const currentWsPx = (workspacePct / 100) * avail;
+                const avail = explorerOpen ? Math.max(360, total - explorerWidthLiveRef.current) : total;
+                const currentWsPx = (workspacePctLiveRef.current / 100) * avail;
                 // Dragging right (dx > 0) shrinks Workspace; dragging left (dx < 0) widens Workspace
                 const res = resolveWorkspaceSlide(currentWsPx - dx, avail);
                 if (res.shouldClose) {
+                  isDraggingSplitRef.current = false;
                   setWorkspaceLayout("chat");
                   setMobilePane("agent");
                   const restorePct = Math.max(36, Math.min(68, lastOpenWorkspacePctRef.current || 48));
+                  workspacePctLiveRef.current = restorePct;
                   setWorkspacePct(restorePct);
                   onNotify("Workspace closed — click Workspace to reopen");
                 } else if (res.fullStage) {
+                  isDraggingSplitRef.current = false;
                   setWorkspaceLayout("stage");
                   const restorePct = Math.max(36, Math.min(68, lastOpenWorkspacePctRef.current || 48));
+                  workspacePctLiveRef.current = restorePct;
                   setWorkspacePct(restorePct);
                 } else {
                   if (res.ratioPct >= 30 && res.ratioPct <= 72) {
                     lastOpenWorkspacePctRef.current = res.ratioPct;
                   }
-                  setWorkspacePct(res.ratioPct);
+                  workspacePctLiveRef.current = res.ratioPct;
+                  if (workspaceRowRef.current) {
+                    workspaceRowRef.current.style.setProperty("--workspace-w", `${res.ratioPct}%`);
+                  }
                 }
+              }}
+              onDragEnd={() => {
+                isDraggingSplitRef.current = false;
+                setWorkspacePct(workspacePctLiveRef.current);
               }}
               onReset={() => {
                 lastOpenWorkspacePctRef.current = 48;
+                workspacePctLiveRef.current = 48;
                 setWorkspacePct(48);
               }}
               className="hidden md:block"
@@ -1813,7 +2108,7 @@ export function ForgeDirection(props: DirectionSharedProps) {
                     />
                     <button
                       type="submit"
-                      className="rounded bg-[#2563EB] px-2 py-0.5 text-[10.5px] font-semibold text-white cursor-pointer"
+                      className="rounded bg-[#E2E4E8] px-2 py-0.5 text-[10.5px] font-semibold text-[#111215] hover:bg-white cursor-pointer"
                     >
                       Add
                     </button>
@@ -1829,9 +2124,9 @@ export function ForgeDirection(props: DirectionSharedProps) {
               </div>
             </div>
 
-            {/* Desktop Workspace Tab Strip (with Back-to-Chat when full screen) */}
-            <div className={`hidden md:flex h-10 shrink-0 items-center justify-between gap-2 border-b px-2.5 ${border}`}>
-              <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]">
+            {/* Desktop Workspace Tab Strip (3-pillar Code · Preview · Terminal + More ▾) */}
+            <div className={`hidden md:flex h-10 shrink-0 items-center justify-between gap-2 border-b px-2.5 overflow-visible ${border}`}>
+              <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-visible">
                 {workspaceLayout === "stage" && (
                   <button
                     type="button"
@@ -1847,24 +2142,25 @@ export function ForgeDirection(props: DirectionSharedProps) {
                   </button>
                 )}
 
-                {stageTabs.map(({ id, label, Icon, badge }) => {
+                {primaryStageTabs.map(({ id, label, Icon, badge }) => {
                   const active = currentStageId === id;
                   return (
                     <button
                       key={id}
                       type="button"
                       onClick={() => {
+                        setMoreStageOpen(false);
                         if (id === "hub") {
                           openWorkspaceHub();
                         } else {
                           openStageTab(id);
                         }
                       }}
-                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-[12px] cursor-pointer transition-colors whitespace-nowrap ${
+                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1 text-[12px] cursor-pointer transition-colors whitespace-nowrap ${
                         active
                           ? dark
-                            ? "bg-white/[0.09] text-white font-medium"
-                            : "bg-black/[0.07] text-zinc-950 font-medium"
+                            ? "bg-white/[0.1] text-white font-semibold"
+                            : "bg-black/[0.08] text-zinc-950 font-semibold"
                           : ghostBtn
                       }`}
                     >
@@ -1873,7 +2169,7 @@ export function ForgeDirection(props: DirectionSharedProps) {
                       ) : (
                         <Icon className="h-3.5 w-3.5" strokeWidth={1.7} />
                       )}
-                      <span>{label}</span>
+                      <span className="max-w-[140px] truncate">{label}</span>
                       {badge ? (
                         <span className={`font-mono text-[10.5px] ${dark ? "text-amber-300" : "text-amber-700"}`}>
                           {badge}
@@ -1882,6 +2178,72 @@ export function ForgeDirection(props: DirectionSharedProps) {
                     </button>
                   );
                 })}
+
+                {/* Clean overflow menu for secondary workspace tools (Browser, Diff Review, Overview, Crawler, Eval Lab) */}
+                <div className="relative shrink-0">
+                  {(() => {
+                    const activeSecondary = secondaryStageTabs.find((t) => t.id === currentStageId);
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => setMoreStageOpen((v) => !v)}
+                        aria-expanded={moreStageOpen}
+                        aria-label="More workspace tools"
+                        className={`inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[12px] cursor-pointer transition-colors whitespace-nowrap ${
+                          activeSecondary
+                            ? dark
+                              ? "bg-white/[0.1] text-white font-semibold"
+                              : "bg-black/[0.08] text-zinc-950 font-semibold"
+                            : ghostBtn
+                        }`}
+                      >
+                        <span>{activeSecondary ? activeSecondary.label : "More"}</span>
+                        <ChevronDown className="h-3 w-3 opacity-70" />
+                      </button>
+                    );
+                  })()}
+                  {moreStageOpen && (
+                    <div
+                      role="menu"
+                      className={`absolute left-0 top-[calc(100%+6px)] z-50 w-48 rounded-xl border p-1 shadow-xl ${
+                        dark ? "border-white/[0.1] bg-[#121318]" : "border-black/[0.1] bg-white"
+                      }`}
+                    >
+                      {secondaryStageTabs.map(({ id, label, Icon, badge }) => {
+                        const active = currentStageId === id;
+                        return (
+                          <button
+                            key={id}
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setMoreStageOpen(false);
+                              if (id === "hub") openWorkspaceHub();
+                              else openStageTab(id);
+                            }}
+                            className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12px] cursor-pointer transition-colors ${
+                              active
+                                ? dark
+                                  ? "bg-white/[0.1] text-white font-semibold"
+                                  : "bg-black/[0.07] text-zinc-950 font-semibold"
+                                : ghostBtn
+                            }`}
+                          >
+                            <span className="inline-flex items-center gap-2 min-w-0">
+                              <Icon className="h-3.5 w-3.5 shrink-0" strokeWidth={1.7} />
+                              <span className="truncate">{label}</span>
+                            </span>
+                            {badge ? (
+                              <span className={`font-mono text-[10.5px] ${dark ? "text-amber-300" : "text-amber-700"}`}>
+                                {badge}
+                              </span>
+                            ) : null}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
               </div>
 
               <div className="flex shrink-0 items-center gap-1 pl-1">
@@ -1969,7 +2331,7 @@ export function ForgeDirection(props: DirectionSharedProps) {
                   ) : activeTab === "preview" && !stageSplitOpen ? (
                     <InteractivePreviewApp
                       dark={dark}
-                      accentClass="bg-[#2563EB]"
+                      accentClass="bg-[#2B2E36]"
                       onNotify={onNotify}
                       projectName={activeProject.name}
                       projectSlug={activeProject.slug}
@@ -2038,7 +2400,7 @@ export function ForgeDirection(props: DirectionSharedProps) {
                       browsingFolderPath={browsingFolderPath}
                       onBrowseFolder={setBrowsingFolderPath}
                       onFocusFolder={setFocusedFolderPath}
-                      onSelectFile={handleOpenFile}
+                      onSelectFile={handleSelectExplorerFile}
                       onUpdateFile={onUpdateFile}
                       onCreateFile={onCreateFile}
                       onCreateFolder={onCreateFolder}
@@ -2063,6 +2425,7 @@ export function ForgeDirection(props: DirectionSharedProps) {
                         setComposerInsert({ text: snippet, nonce: Date.now() });
                       }}
                       onRefreshWorkspace={onRefreshWorkspace}
+                      externalJumpTarget={externalCodeTarget}
                     />
                   )}
                 </div>
@@ -2087,7 +2450,7 @@ export function ForgeDirection(props: DirectionSharedProps) {
                     <div className="min-w-0 flex-1 h-full overflow-hidden">
                       <InteractivePreviewApp
                         dark={dark}
-                        accentClass="bg-[#2563EB]"
+                        accentClass="bg-[#2B2E36]"
                         onNotify={onNotify}
                         projectName={activeProject.name}
                         projectSlug={activeProject.slug}
@@ -2136,7 +2499,7 @@ export function ForgeDirection(props: DirectionSharedProps) {
                   <button
                     type="button"
                     onClick={() => onOpenShip("git")}
-                    className="rounded-md bg-[#2563EB] px-2 py-1 text-[11px] font-semibold text-white whitespace-nowrap cursor-pointer"
+                    className="rounded-md bg-[#E2E4E8] px-2 py-1 text-[11px] font-semibold text-[#111215] hover:bg-white whitespace-nowrap cursor-pointer"
                   >
                     Push / PR
                   </button>
@@ -2169,7 +2532,7 @@ export function ForgeDirection(props: DirectionSharedProps) {
                 ) : mobilePane === "preview" ? (
                   <InteractivePreviewApp
                     dark={dark}
-                    accentClass="bg-[#2563EB]"
+                    accentClass="bg-[#2B2E36]"
                     onNotify={onNotify}
                     projectName={activeProject.name}
                     projectSlug={activeProject.slug}
@@ -2242,7 +2605,7 @@ export function ForgeDirection(props: DirectionSharedProps) {
                     browsingFolderPath={browsingFolderPath}
                     onBrowseFolder={setBrowsingFolderPath}
                     onFocusFolder={setFocusedFolderPath}
-                    onSelectFile={handleOpenFile}
+                    onSelectFile={handleSelectExplorerFile}
                     onUpdateFile={onUpdateFile}
                     onCreateFile={onCreateFile}
                     onCreateFolder={onCreateFolder}
@@ -2268,26 +2631,26 @@ export function ForgeDirection(props: DirectionSharedProps) {
                       returnToChat();
                     }}
                     onRefreshWorkspace={onRefreshWorkspace}
+                    externalJumpTarget={externalCodeTarget}
                   />
                 )}
               </div>
             </div>
           </section>
 
-          {/* Mobile 5-Tab Bottom Bar — always anchored at bottom of viewport */}
+          {/* Mobile 4-Tab Bottom Bar — calm, balanced 3-pillar workspace + Chat */}
           <nav
-            aria-label="Mobile Obsidian Studio tabs"
-            className={`grid grid-cols-5 border-t md:hidden shrink-0 pb-[env(safe-area-inset-bottom)] ${bgHeader}`}
+            aria-label="Mobile workspace tabs"
+            className={`grid grid-cols-4 border-t md:hidden shrink-0 pb-[env(safe-area-inset-bottom)] ${bgHeader}`}
           >
             {(
               [
-                { id: "agent", label: "Chat", Icon: Bot },
+                { id: "agent", label: "Chat", Icon: MessageSquare },
+                { id: "code", label: "Code", Icon: Code2 },
                 { id: "preview", label: "Preview", Icon: Eye },
-                { id: "browser", label: "Browser", Icon: Globe },
                 { id: "terminal", label: "Terminal", Icon: Terminal },
-                { id: "code", label: "Files", Icon: Code2 },
               ] as Array<{
-                id: "agent" | "preview" | "browser" | "terminal" | "code";
+                id: "agent" | "preview" | "terminal" | "code";
                 label: string;
                 Icon: typeof Bot;
               }>
@@ -2313,7 +2676,7 @@ export function ForgeDirection(props: DirectionSharedProps) {
                     <span
                       aria-hidden="true"
                       className={`absolute top-0 left-1/2 h-[2px] w-7 -translate-x-1/2 rounded-full ${
-                        dark ? "bg-sky-400" : "bg-[#2563EB]"
+                        dark ? "bg-[#D4D6DC]" : "bg-[#1C1E22]"
                       }`}
                     />
                   )}

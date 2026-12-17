@@ -8,6 +8,7 @@ import {
   type ModelEndpoint,
   type ProjectWorkspaceBucket,
   type PrototypeProject,
+  type PrototypeSettingsState,
   type QaCheckItem,
   type StageTab,
   type TerminalEntry,
@@ -70,6 +71,10 @@ export interface VpsWorkspaceBootstrap {
     proxyPath: string;
   }>;
   llm: VpsLlmStatus;
+  threads?: {
+    conversations?: ConversationThread[] | null;
+    settings?: Partial<PrototypeSettingsState> | null;
+  };
 }
 
 export interface LiveBootstrapState {
@@ -79,6 +84,64 @@ export interface LiveBootstrapState {
   conversations: ConversationThread[];
   activeConversationId: string;
   terminalEntries: TerminalEntry[];
+}
+
+/**
+ * Turns raw shell commands (e.g. `cd /workspace/bailey && ls -lh public/ && grep -n ...`)
+ * into crisp, human-readable 2–6 word Antigravity-style titles while honoring any explicit
+ * `summary` supplied by the model.
+ */
+export function humanizeShellSummary(command?: string, explicitSummary?: string): string {
+  const cleanExplicit = (explicitSummary || "").trim().replace(/\s+/g, " ");
+  if (
+    cleanExplicit &&
+    cleanExplicit.length <= 72 &&
+    !/^(?:cd\s+\/|ls\s+-|grep\s+-|cat\s+|echo\s+|npm\s+|npx\s+|node\s+|python\s+|bash\s+)/i.test(
+      cleanExplicit,
+    ) &&
+    !cleanExplicit.includes("&&") &&
+    !cleanExplicit.includes("|")
+  ) {
+    return cleanExplicit.charAt(0).toUpperCase() + cleanExplicit.slice(1);
+  }
+
+  const raw = (command || explicitSummary || "").trim();
+  if (!raw) return "Run workspace command";
+
+  // Strip leading `cd /workspace/... &&` or `cd ... &&` boilerplate so we classify the real intent
+  const stripped = raw
+    .replace(/^\s*cd\s+[^&;]+&&\s*/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (/\b(?:tsc|typecheck)\b/i.test(stripped)) return "Run TypeScript check";
+  if (/\bnext\s+build\b|\bvite\s+build\b|\bnpm\s+run\s+build\b|\bpnpm\s+build\b/i.test(stripped)) {
+    return "Build production bundle";
+  }
+  if (/\b(?:npm|pnpm|yarn|bun)\s+(?:install|i|add|ci)\b|\bpip\s+install\b/i.test(stripped)) {
+    return "Install dependencies";
+  }
+  if (/\b(?:vitest|jest|pytest|playwright|npm\s+test|npm\s+run\s+test)\b/i.test(stripped)) {
+    return "Run automated tests";
+  }
+  if (/\beslint\b|\blint\b/i.test(stripped)) return "Run linter checks";
+  if (/\bgit\s+status\b/i.test(stripped)) return "Check git status";
+  if (/\bgit\s+diff\b/i.test(stripped)) return "Inspect git diff";
+  if (/\bgit\s+(?:commit|push|pull|checkout|branch)\b/i.test(stripped)) return "Run git workflow";
+  if (/\bcurl\b|\bwget\b/i.test(stripped)) return "Check live endpoint";
+  if (/\b(?:rg|grep)\b/i.test(stripped) && /\b(?:ls|find)\b/i.test(stripped)) {
+    return "Inspect files and search code";
+  }
+  if (/\b(?:rg|grep)\b/i.test(stripped)) return "Search workspace code";
+  if (/\b(?:ls|find|tree)\b/i.test(stripped)) return "Inspect workspace files";
+  if (/\b(?:cat|head|tail|sed|awk|nl)\b/i.test(stripped)) return "Inspect file contents";
+  if (/\bnode\s+--check\b/i.test(stripped)) return "Verify JavaScript syntax";
+  if (/\b(?:node|tsx|ts-node|python3?)\b/i.test(stripped)) return "Run workspace script";
+  if (/\b(?:systemctl|pm2|kill|pkill)\b/i.test(stripped)) return "Manage background process";
+
+  const firstClause = stripped.split(/&&|\|\||;/)[0]?.trim() || stripped;
+  const concise = firstClause.length > 52 ? `${firstClause.slice(0, 49).trimEnd()}…` : firstClause;
+  return `Run ${concise}`;
 }
 
 export function cleanPublicWorkspaceRoot(slug: string, rawRoot?: string): string {
@@ -239,6 +302,8 @@ export function buildLiveProjectBucket(
 
 export interface AgUiParsedEvent {
   type: string;
+  seq?: number;
+  taskId?: string;
   [key: string]: unknown;
 }
 
@@ -252,14 +317,25 @@ export function parseAgUiSseEvents(rawBuffer: string): {
 
   for (const chunk of chunks) {
     const lines = chunk.split("\n");
+    let frameIdSeq: number | undefined;
     for (const line of lines) {
       const trimmed = line.trim();
+      if (trimmed.startsWith("id:")) {
+        const parsedId = Number(trimmed.slice(3).trim());
+        if (Number.isFinite(parsedId) && parsedId > 0) {
+          frameIdSeq = parsedId;
+        }
+        continue;
+      }
       if (!trimmed.startsWith("data:")) continue;
       const jsonText = trimmed.slice(5).trim();
       if (!jsonText) continue;
       try {
         const parsed = JSON.parse(jsonText) as AgUiParsedEvent;
         if (parsed && typeof parsed.type === "string") {
+          if (frameIdSeq !== undefined && typeof parsed.seq !== "number") {
+            parsed.seq = frameIdSeq;
+          }
           events.push(parsed);
         }
       } catch {
@@ -277,12 +353,19 @@ export function createPendingLiveAgentRun(params: {
   mode: "build" | "plan";
   modelLabel: string;
 }): AgentRun {
+  const approvedPlanMatch = /^proceed\s+with\s+(?:the\s+)?approved\s+plan(?::\s*([^\n]+))?/i.exec(
+    params.prompt.trim(),
+  );
+  const approvedPlanTitle = approvedPlanMatch
+    ? (approvedPlanMatch[1]?.trim() || "Implementation Plan")
+    : undefined;
   return {
     id: params.id,
     title: deriveConversationTitle(params.prompt),
     prompt: params.prompt,
     mode: params.mode,
     status: "running",
+    approvedPlanTitle,
     startedAt: new Date().toTimeString().slice(0, 5),
     durationSec: 1,
     modelUsed: params.modelLabel,
@@ -607,13 +690,20 @@ function describeToolCallStart(
     case "run_command":
     case "start_daemon": {
       const cmd = typeof args.command === "string" ? args.command.trim() : "";
+      const explicitSummary =
+        typeof args.summary === "string"
+          ? args.summary.trim()
+          : typeof args.name === "string"
+            ? args.name.trim()
+            : "";
+      const friendlyTitle = humanizeShellSummary(cmd, explicitSummary);
       return {
         kind: "command",
         toolCategory: "shell",
-        label: toolName === "start_daemon" ? "Daemon" : "Shell",
-        target: cmd,
+        label: toolName === "start_daemon" ? "Daemon" : "Command",
+        target: friendlyTitle,
         hasValidTarget: Boolean(cmd),
-        title: cmd ? `Run ${cmd}` : "Run shell command",
+        title: friendlyTitle,
         detail: "Streaming shell output",
         targetTab: "terminal",
         command: cmd || undefined,
@@ -733,6 +823,28 @@ function describeToolCallStart(
         targetTab: "code",
       };
     }
+    case "update_task_checklist":
+      return {
+        kind: "plan",
+        toolCategory: "plan",
+        label: "Steps",
+        target: "Updated checklist",
+        hasValidTarget: false,
+        title: "Update execution checklist",
+        detail: "Synchronized task progress",
+        targetTab: "code",
+      };
+    case "publish_walkthrough":
+      return {
+        kind: "plan",
+        toolCategory: "plan",
+        label: "Walkthrough",
+        target: typeof args.title === "string" && args.title.trim() ? args.title.trim() : "Walkthrough",
+        hasValidTarget: false,
+        title: `Walkthrough: ${String(args.title ?? "Summary")}`,
+        detail: "Published structured engineering summary",
+        targetTab: "code",
+      };
     case "propose_plan":
       return {
         kind: "plan",
@@ -1152,19 +1264,175 @@ function upsertChronologicalToolItem(
   };
 }
 
+/**
+ * Safely merges an authoritative server task snapshot onto a local run without EVER
+ * wiping preserved prior timeline items, steps, or summary from an earlier interrupted
+ * attempt when continuing where Gyra stopped.
+ */
+export function mergePreservedRunSnapshot(
+  localRun: AgentRun,
+  incomingSnap: AgentRun,
+  opts?: { taskId?: string; lastAckSeq?: number; connectionState?: AgentRun["connectionState"] },
+): AgentRun {
+  const prefixItems = localRun.preservedTimelinePrefix ?? [];
+  const prefixSummary = localRun.preservedSummaryPrefix ?? "";
+  const snapItems = incomingSnap.timelineItems ?? [];
+
+  let mergedTimeline = snapItems;
+  if (prefixItems.length > 0) {
+    const prefixIds = new Set(prefixItems.map((it) => it.id));
+    const tailItems = snapItems.filter((it) => !prefixIds.has(it.id));
+    mergedTimeline = [...prefixItems, ...tailItems].map((it, idx) => ({
+      ...it,
+      seq: idx + 1,
+    }));
+  } else if (
+    snapItems.length === 0 &&
+    (localRun.timelineItems?.length ?? 0) > 0 &&
+    incomingSnap.status === "running"
+  ) {
+    mergedTimeline = localRun.timelineItems ?? [];
+  }
+
+  const snapSummary = incomingSnap.summary ?? "";
+  const mergedSummary =
+    prefixSummary && snapSummary && !snapSummary.startsWith(prefixSummary)
+      ? `${prefixSummary}\n\n${snapSummary}`
+      : snapSummary || prefixSummary || localRun.summary;
+
+  const mergedSteps =
+    localRun.steps.length > 0 && incomingSnap.steps.length === 0 && incomingSnap.status === "running"
+      ? localRun.steps
+      : incomingSnap.steps.length > 0
+        ? [
+            ...localRun.steps.filter(
+              (ls) => ls.status === "done" && !incomingSnap.steps.some((ns) => ns.id === ls.id),
+            ),
+            ...incomingSnap.steps,
+          ]
+        : localRun.steps;
+
+  const mergedDeliverables =
+    incomingSnap.deliverables.length > 0
+      ? [
+          ...localRun.deliverables.filter(
+            (ld) => !incomingSnap.deliverables.some((nd) => nd.path && nd.path === ld.path),
+          ),
+          ...incomingSnap.deliverables,
+        ]
+      : localRun.deliverables;
+
+  return {
+    ...incomingSnap,
+    id: localRun.id,
+    taskId: opts?.taskId ?? incomingSnap.taskId ?? localRun.taskId,
+    clientRequestId: localRun.clientRequestId ?? incomingSnap.clientRequestId,
+    lastAckSeq: opts?.lastAckSeq ?? incomingSnap.lastAckSeq ?? localRun.lastAckSeq,
+    connectionState:
+      opts?.connectionState ?? (incomingSnap.status === "running" ? "catching_up" : "live"),
+    deliveryStatus: "executing",
+    preservedTimelinePrefix: localRun.preservedTimelinePrefix,
+    preservedSummaryPrefix: localRun.preservedSummaryPrefix,
+    smartSuggestions: incomingSnap.smartSuggestions ?? localRun.smartSuggestions,
+    timelineItems: mergedTimeline,
+    nextTimelineSeq: Math.max(
+      incomingSnap.nextTimelineSeq ?? 1,
+      mergedTimeline.length + 1,
+      localRun.nextTimelineSeq ?? 1,
+    ),
+    steps: mergedSteps,
+    deliverables: mergedDeliverables,
+    summary: mergedSummary,
+    plainEnglishSummary: mergedSummary || incomingSnap.plainEnglishSummary,
+  };
+}
+
 export function applyAgUiEventToRun(
   run: AgentRun,
   event: AgUiParsedEvent,
   projectSlug = "gyra-starter",
 ): AgentRun {
   const type = event.type;
-  const currentItems = run.timelineItems ?? [];
-  let nextSeq = run.nextTimelineSeq ?? currentItems.length + 1;
+  const incomingSeq = typeof event.seq === "number" && event.seq > 0 ? event.seq : 0;
 
-  if (type === "RUN_STARTED") {
-    const model = typeof event.model === "string" ? event.model : run.modelUsed;
+  // Handle durable control frames first (task acceptance & authoritative snapshot restore)
+  if (type === "CUSTOM" && event.name === "gyra:task_accepted") {
+    const val = (event.value as Record<string, unknown>) ?? {};
+    const tid = typeof val.taskId === "string" ? val.taskId : run.taskId;
+    const reqId = typeof val.clientRequestId === "string" ? val.clientRequestId : run.clientRequestId;
     return {
       ...run,
+      taskId: tid,
+      clientRequestId: reqId,
+      connectionState: "live",
+      deliveryStatus:
+        run.deliveryStatus === "executing" ? "executing" : "accepted",
+    };
+  }
+
+  if (type === "CUSTOM" && event.name === "gyra:task_snapshot") {
+    const val = (event.value as Record<string, unknown>) ?? {};
+    const snap = val.snapshot as AgentRun | undefined;
+    const snapSeq = typeof val.lastSeq === "number" ? val.lastSeq : run.lastAckSeq ?? 0;
+    if (snap && snapSeq >= (run.lastAckSeq ?? 0)) {
+      return mergePreservedRunSnapshot(run, snap, {
+        taskId: typeof val.taskId === "string" ? val.taskId : undefined,
+        lastAckSeq: snapSeq,
+      });
+    }
+    return run;
+  }
+
+  if (type === "CUSTOM" && event.name === "gyra:checklist_updated") {
+    const val = (event.value as {
+      steps?: Array<{ title?: string; status?: string }>;
+    }) ?? {};
+    const parsedSteps = Array.isArray(val.steps)
+      ? val.steps
+          .filter((s) => s && typeof s.title === "string" && s.title.trim())
+          .map((s) => ({
+            title: String(s.title).trim(),
+            status: (
+              s.status === "in_progress" || s.status === "done" || s.status === "failed"
+                ? s.status
+                : "pending"
+            ) as "pending" | "in_progress" | "done" | "failed",
+          }))
+      : [];
+    return {
+      ...run,
+      ...(incomingSeq > 0 ? { lastAckSeq: incomingSeq } : {}),
+      connectionState: "live",
+      checklistSteps: parsedSteps,
+    };
+  }
+
+  // Strict sequence-based deduplication: never re-apply already acknowledged events on reconnect!
+  if (incomingSeq > 0 && incomingSeq <= (run.lastAckSeq ?? 0)) {
+    return run;
+  }
+
+  const baseRun: AgentRun =
+    incomingSeq > 0
+      ? {
+          ...run,
+          taskId: typeof event.taskId === "string" ? event.taskId : run.taskId,
+          lastAckSeq: incomingSeq,
+          connectionState: "live",
+        }
+      : { ...run, connectionState: "live" };
+  // eslint-disable-next-line no-param-reassign
+  run = baseRun;
+
+  const currentItems = baseRun.timelineItems ?? [];
+  let nextSeq = baseRun.nextTimelineSeq ?? currentItems.length + 1;
+
+  if (type === "RUN_STARTED") {
+    const model = typeof event.model === "string" ? event.model : baseRun.modelUsed;
+    return {
+      ...baseRun,
+      taskId: typeof event.taskId === "string" ? event.taskId : baseRun.taskId,
+      deliveryStatus: "executing",
       status: "running",
       modelUsed: model,
     };
@@ -1172,8 +1440,8 @@ export function applyAgUiEventToRun(
 
   if (type === "TEXT_MESSAGE_CONTENT" && typeof event.delta === "string") {
     const delta = event.delta;
-    if (!delta) return run;
-    const nextText = `${run.summary}${delta}`;
+    if (!delta) return baseRun;
+    const nextText = `${baseRun.summary}${delta}`;
 
     // Close any trailing streaming thought, then append to active prose item or open a new chronological prose item
     let items = currentItems.map((it) =>
@@ -1199,7 +1467,8 @@ export function applyAgUiEventToRun(
     }
 
     return {
-      ...run,
+      ...baseRun,
+      deliveryStatus: "executing",
       summary: nextText,
       plainEnglishSummary: nextText,
       timelineItems: items,
@@ -1558,6 +1827,35 @@ export function applyAgUiEventToRun(
       };
     }
 
+    if (name === "gyra:steer_applied") {
+      const steerText = typeof val.text === "string" ? val.text.trim() : "";
+      const steerIds = Array.isArray(val.steerIds) ? val.steerIds.map(String) : [];
+      const primarySteerId = steerIds[0] || `steer-${nextSeq}`;
+      if (!steerText) return run;
+      if (
+        currentItems.some(
+          (it) => it.kind === "steer" && it.steerId && steerIds.includes(it.steerId),
+        )
+      ) {
+        return run;
+      }
+      const closed = closeStreamingProseAndThoughts(currentItems);
+      return {
+        ...run,
+        timelineItems: [
+          ...closed,
+          {
+            id: `steer-${primarySteerId}`,
+            seq: nextSeq++,
+            kind: "steer",
+            text: steerText,
+            steerId: primarySteerId,
+          },
+        ],
+        nextTimelineSeq: nextSeq,
+      };
+    }
+
     if (name === "gyra:qa_checks" && Array.isArray(event.value)) {
       const incoming = event.value as QaCheckItem[];
       return {
@@ -1683,6 +1981,40 @@ export function applyAgUiEventToRun(
         return it;
       });
       return { ...run, inlinePreviews: nextPreviews, timelineItems: updatedTimeline };
+    }
+
+    if (name === "gyra:walkthrough_artifact") {
+      const title =
+        typeof val.title === "string" && val.title.trim() ? val.title.trim() : "Walkthrough";
+      const summary =
+        typeof val.summary === "string" ? val.summary.trim() : "";
+      const highlights = Array.isArray(val.highlights)
+        ? val.highlights.map((h) => String(h ?? "").trim()).filter(Boolean).slice(0, 8)
+        : undefined;
+      const fileCount =
+        typeof val.fileCount === "number" && Number.isFinite(val.fileCount)
+          ? val.fileCount
+          : undefined;
+      return {
+        ...run,
+        walkthroughArtifact: {
+          title,
+          summary,
+          ...(highlights && highlights.length > 0 ? { highlights } : {}),
+          ...(fileCount !== undefined ? { fileCount } : {}),
+        },
+      };
+    }
+
+    if (name === "gyra:active_jobs_status") {
+      const count =
+        typeof val.count === "number" && Number.isFinite(val.count)
+          ? Math.max(0, Math.floor(val.count))
+          : 0;
+      return {
+        ...run,
+        activeBackgroundTasks: count,
+      };
     }
 
     if (name === "gyra:mcp_result") {
@@ -2096,7 +2428,11 @@ export function applyAgUiEventToRun(
             seq: nextSeq++,
             kind: "error",
             message: errMsg,
-            isStopped: errMsg === "Stopped." || /cancelled|stopped/i.test(errMsg),
+            isStopped:
+              Boolean(event.cancelled) ||
+              /^(stopped\.?|run stopped by user\.?|agent run stopped\.?|cancelled\.?)$/i.test(
+                errMsg.trim(),
+              ),
           },
         ];
 

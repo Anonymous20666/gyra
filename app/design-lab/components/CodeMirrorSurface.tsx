@@ -19,8 +19,10 @@ import {
   X,
 } from "lucide-react";
 import type { CodeInlineComment } from "../data/prototypeEngine";
-import { EditorSelection, EditorState } from "@codemirror/state";
+import { EditorSelection, EditorState, RangeSetBuilder, StateEffect, StateField } from "@codemirror/state";
 import {
+  Decoration,
+  type DecorationSet,
   EditorView,
   highlightActiveLine,
   highlightActiveLineGutter,
@@ -52,6 +54,46 @@ import { css } from "@codemirror/lang-css";
 import { json } from "@codemirror/lang-json";
 import { markdown } from "@codemirror/lang-markdown";
 import { tags } from "@lezer/highlight";
+
+const setEditedRangeEffect = StateEffect.define<{
+  startLine: number;
+  endLine: number;
+} | null>();
+
+const editedLineDeco = Decoration.line({
+  attributes: {
+    class: "cm-gyra-edited-line",
+    "data-gyra-edited-line": "true",
+  },
+});
+
+const editedRangeField = StateField.define<DecorationSet>({
+  create() {
+    return Decoration.none;
+  },
+  update(decos, tr) {
+    let next = decos.map(tr.changes);
+    for (const eff of tr.effects) {
+      if (eff.is(setEditedRangeEffect)) {
+        if (!eff.value) {
+          next = Decoration.none;
+        } else {
+          const doc = tr.state.doc;
+          const s = Math.max(1, Math.min(doc.lines, eff.value.startLine));
+          const e = Math.max(s, Math.min(doc.lines, eff.value.endLine));
+          const builder = new RangeSetBuilder<Decoration>();
+          for (let ln = s; ln <= e; ln += 1) {
+            const lineInfo = doc.line(ln);
+            builder.add(lineInfo.from, lineInfo.from, editedLineDeco);
+          }
+          next = builder.finish();
+        }
+      }
+    }
+    return next;
+  },
+  provide: (f) => EditorView.decorations.from(f),
+});
 
 const darkSyntax = HighlightStyle.define([
   { tag: [tags.keyword, tags.controlKeyword, tags.operatorKeyword], color: "#7DD3FC" },
@@ -251,7 +293,7 @@ export function CodeMirrorSurface({
   value: string;
   dark: boolean;
   onChange: (next: string) => void;
-  jumpToLine?: { line: number; column?: number; nonce: number } | null;
+  jumpToLine?: { line: number; endLine?: number; column?: number; nonce: number } | null;
   externalFindOpen?: boolean;
   onToggleFind?: (open: boolean) => void;
   comments?: CodeInlineComment[];
@@ -275,6 +317,9 @@ export function CodeMirrorSurface({
   const onChangeRef = useRef(onChange);
 
   const [cursorInfo, setCursorInfo] = useState<{ line: number; col: number }>({ line: 1, col: 1 });
+  const [highlightedRange, setHighlightedRange] = useState<{ startLine: number; endLine: number } | null>(null);
+  const latestJumpRef = useRef<{ line: number; endLine?: number; column?: number; nonce: number } | null>(null);
+  latestJumpRef.current = jumpToLine ?? null;
   const [diagCount, setDiagCount] = useState(0);
   const [firstDiagLine, setFirstDiagLine] = useState<number | null>(null);
 
@@ -325,16 +370,24 @@ export function CodeMirrorSurface({
     return found;
   }, [caseSensitive, findQuery, value]);
 
-  const scrollToLine = useCallback((lineNumber: number, colNumber = 1) => {
+  const scrollToLine = useCallback((lineNumber: number, colNumber = 1, endLineNumber?: number) => {
     const view = viewRef.current;
     if (!view) return;
-    const clampedLine = Math.max(1, Math.min(view.state.doc.lines, lineNumber));
-    const lineObj = view.state.doc.line(clampedLine);
-    const pos = Math.min(lineObj.to, lineObj.from + Math.max(0, colNumber - 1));
+    const clampedStart = Math.max(1, Math.min(view.state.doc.lines, lineNumber));
+    const clampedEnd =
+      typeof endLineNumber === "number" && endLineNumber >= clampedStart
+        ? Math.max(clampedStart, Math.min(view.state.doc.lines, endLineNumber))
+        : clampedStart;
+    const startObj = view.state.doc.line(clampedStart);
+    const pos = Math.min(startObj.to, startObj.from + Math.max(0, colNumber - 1));
     view.dispatch({
       selection: EditorSelection.cursor(pos),
-      effects: EditorView.scrollIntoView(pos, { y: "center" }),
+      effects: [
+        setEditedRangeEffect.of({ startLine: clampedStart, endLine: clampedEnd }),
+        EditorView.scrollIntoView(pos, { y: "center" }),
+      ],
     });
+    setHighlightedRange({ startLine: clampedStart, endLine: clampedEnd });
     view.focus();
   }, []);
 
@@ -382,6 +435,7 @@ export function CodeMirrorSurface({
     setSelectionRange(null);
     setSelectionComposer(null);
     setSelectionDraft("");
+    setHighlightedRange(null);
   }, [filePath]);
 
   useEffect(() => {
@@ -422,7 +476,13 @@ export function CodeMirrorSurface({
 
   useEffect(() => {
     if (jumpToLine && jumpToLine.line > 0) {
-      scrollToLine(jumpToLine.line, jumpToLine.column ?? 1);
+      scrollToLine(jumpToLine.line, jumpToLine.column ?? 1, jumpToLine.endLine);
+    } else if (jumpToLine === null) {
+      setHighlightedRange(null);
+      const view = viewRef.current;
+      if (view) {
+        view.dispatch({ effects: setEditedRangeEffect.of(null) });
+      }
     }
   }, [jumpToLine, scrollToLine]);
 
@@ -454,6 +514,12 @@ export function CodeMirrorSurface({
         },
         ".cm-activeLine": {
           backgroundColor: dark ? "rgba(255,255,255,0.03)" : "rgba(0,0,0,0.03)",
+        },
+        ".cm-gyra-edited-line": {
+          backgroundColor: dark ? "rgba(74, 132, 204, 0.17)" : "rgba(37, 99, 235, 0.11)",
+          boxShadow: dark
+            ? "inset 2px 0 0 rgba(126, 166, 216, 0.78)"
+            : "inset 2px 0 0 rgba(30, 79, 133, 0.65)",
         },
         ".cm-activeLineGutter": {
           backgroundColor: "transparent",
@@ -495,6 +561,7 @@ export function CodeMirrorSurface({
         lintGutter(),
         highlightActiveLine(),
         highlightActiveLineGutter(),
+        editedRangeField,
         history(),
         indentOnInput(),
         bracketMatching(),
@@ -588,6 +655,14 @@ export function CodeMirrorSurface({
 
     const view = new EditorView({ state, parent: host });
     viewRef.current = view;
+
+    // Apply pending jump/highlight immediately when switching into a freshly mounted file
+    const pendingJump = latestJumpRef.current;
+    if (pendingJump && pendingJump.line > 0) {
+      window.requestAnimationFrame(() => {
+        scrollToLine(pendingJump.line, pendingJump.column ?? 1, pendingJump.endLine);
+      });
+    }
 
     return () => {
       view.destroy();
@@ -1158,6 +1233,44 @@ export function CodeMirrorSurface({
         </div>
 
         <div className="flex shrink-0 items-center gap-3 tabular-nums">
+          {highlightedRange && (
+            <span
+              data-testid="cm-edited-range-badge"
+              className={`inline-flex items-center gap-1 rounded px-1.5 py-px font-mono text-[10px] ${
+                dark
+                  ? "bg-[#4A84CC]/20 text-[#9CC0E6]"
+                  : "bg-[#2563EB]/12 text-[#1E4F85]"
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() =>
+                  scrollToLine(highlightedRange.startLine, 1, highlightedRange.endLine)
+                }
+                title="Scroll back to highlighted lines"
+                className="cursor-pointer hover:underline"
+              >
+                {highlightedRange.endLine > highlightedRange.startLine
+                  ? `Edited L${highlightedRange.startLine}–L${highlightedRange.endLine}`
+                  : `Edited L${highlightedRange.startLine}`}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setHighlightedRange(null);
+                  const view = viewRef.current;
+                  if (view) {
+                    view.dispatch({ effects: setEditedRangeEffect.of(null) });
+                  }
+                }}
+                title="Clear highlight"
+                aria-label="Clear edited line highlight"
+                className="inline-flex h-3.5 w-3.5 items-center justify-center rounded opacity-70 hover:opacity-100 cursor-pointer"
+              >
+                <X className="h-2.5 w-2.5" />
+              </button>
+            </span>
+          )}
           <button
             type="button"
             onClick={() => openComposerForCurrentLineOrSelection("ask")}

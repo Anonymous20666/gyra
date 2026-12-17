@@ -93,67 +93,147 @@ export function ensureStarterProject(): void {
   }
 }
 
-export function createVpsProjectOnDisk(rawSlug: string, template?: "web_app" | "api_service" | "crawler_bot"): VpsProjectSummary {
+export type VpsProjectTemplate =
+  | "web_app"
+  | "api_service"
+  | "crawler_bot"
+  | "blank"
+  | "python_service"
+  | "fullstack_monorepo";
+
+export function createVpsProjectOnDisk(rawSlug: string, template?: VpsProjectTemplate): VpsProjectSummary {
   const slug = sanitizeProjectSlug(rawSlug);
   const root = resolveProjectRoot(slug);
-  fs.mkdirSync(path.join(root, "src"), { recursive: true });
+  fs.mkdirSync(root, { recursive: true });
 
-  const pkgPath = path.join(root, "package.json");
-  if (!fs.existsSync(pkgPath)) {
-    const scripts =
-      template === "crawler_bot"
-        ? {
-            dev: "python3 src/main.py",
-            test: "python3 -m unittest discover -s src",
-          }
-        : template === "web_app"
-          ? {
-              test: "node --test",
-            }
-          : {
-              dev: "node src/server.js",
-              start: "node src/server.js",
-              test: "node --test",
-            };
-    fs.writeFileSync(
-      pkgPath,
-      JSON.stringify(
-        {
-          name: slug,
-          version: "0.1.0",
-          private: true,
-          scripts,
-        },
-        null,
-        2,
-      ) + "\n",
+  if (template === "blank") {
+    const readmePath = path.join(root, "README.md");
+    if (!fs.existsSync(readmePath)) {
+      fs.writeFileSync(
+        readmePath,
+        `# ${slug}\n\nIsolated Gyra workspace at \`${publicWorkspacePath(slug)}\`.\n`,
+      );
+    }
+    const all = listVpsProjectsOnDisk();
+    return (
+      all.find((p) => p.slug === slug) ?? {
+        id: `vps-${slug}`,
+        name: slug,
+        slug,
+        rootPath: publicWorkspacePath(slug),
+        port: 4100 + all.length,
+        status: "running",
+        updatedAt: "live",
+      }
     );
   }
 
-  if (template === "crawler_bot") {
-    const pyPath = path.join(root, "src/main.py");
-    if (!fs.existsSync(pyPath)) {
+  if (template === "python_service") {
+    fs.mkdirSync(path.join(root, "app"), { recursive: true });
+    const reqPath = path.join(root, "requirements.txt");
+    if (!fs.existsSync(reqPath)) {
+      fs.writeFileSync(reqPath, "fastapi\nuvicorn\n");
+    }
+    const mainPy = path.join(root, "main.py");
+    if (!fs.existsSync(mainPy)) {
       fs.writeFileSync(
-        pyPath,
-        `def run():\n    print("Hello from ${slug} workspace")\n\nif __name__ == "__main__":\n    run()\n`,
+        mainPy,
+        `from http.server import HTTPServer, BaseHTTPRequestHandler\nimport json\nimport os\n\n\nclass Handler(BaseHTTPRequestHandler):\n    def do_GET(self):\n        body = json.dumps({"ok": True, "workspace": "${slug}"}).encode("utf-8")\n        self.send_response(200)\n        self.send_header("Content-Type", "application/json")\n        self.send_header("Content-Length", str(len(body)))\n        self.end_headers()\n        self.wfile.write(body)\n\n\nif __name__ == "__main__":\n    port = int(os.environ.get("PORT", "4100"))\n    HTTPServer(("127.0.0.1", port), Handler).serve_forever()\n`,
       );
     }
-  } else if (template === "web_app") {
-    const htmlPath = path.join(root, "index.html");
-    if (!fs.existsSync(htmlPath)) {
+  } else if (template === "fullstack_monorepo") {
+    fs.mkdirSync(path.join(root, "frontend"), { recursive: true });
+    fs.mkdirSync(path.join(root, "backend/src"), { recursive: true });
+    const feHtml = path.join(root, "frontend/index.html");
+    if (!fs.existsSync(feHtml)) {
       fs.writeFileSync(
-        htmlPath,
-        `<!doctype html>\n<html lang="en">\n<head>\n  <meta charset="utf-8" />\n  <meta name="viewport" content="width=device-width, initial-scale=1" />\n  <title>${slug}</title>\n</head>\n<body>\n  <main>\n    <h1>${slug}</h1>\n    <p>Workspace ready.</p>\n  </main>\n</body>\n</html>\n`,
+        feHtml,
+        `<!doctype html>\n<html lang="en">\n<head>\n  <meta charset="utf-8" />\n  <meta name="viewport" content="width=device-width, initial-scale=1" />\n  <title>${slug}</title>\n</head>\n<body>\n  <main><h1>${slug}</h1><p>Frontend workspace ready.</p></main>\n</body>\n</html>\n`,
+      );
+    }
+    const bePkg = path.join(root, "backend/package.json");
+    if (!fs.existsSync(bePkg)) {
+      fs.writeFileSync(
+        bePkg,
+        JSON.stringify(
+          {
+            name: `${slug}-backend`,
+            version: "0.1.0",
+            private: true,
+            scripts: { dev: "node src/server.js", test: "node --test" },
+          },
+          null,
+          2,
+        ) + "\n",
+      );
+    }
+    const beSrv = path.join(root, "backend/src/server.js");
+    if (!fs.existsSync(beSrv)) {
+      fs.writeFileSync(
+        beSrv,
+        `const http = require("node:http");\nconst PORT = Number(process.env.PORT || 4100);\nhttp.createServer((req, res) => {\n  res.writeHead(200, { "Content-Type": "application/json" });\n  res.end(JSON.stringify({ ok: true, service: "${slug}-backend" }));\n}).listen(PORT, "127.0.0.1");\n`,
       );
     }
   } else {
-    const serverPath = path.join(root, "src/server.js");
-    const indexPath = path.join(root, "src/index.js");
-    if (!fs.existsSync(serverPath) && !fs.existsSync(indexPath)) {
+    fs.mkdirSync(path.join(root, "src"), { recursive: true });
+
+    const pkgPath = path.join(root, "package.json");
+    if (!fs.existsSync(pkgPath)) {
+      const scripts =
+        template === "crawler_bot"
+          ? {
+              dev: "python3 src/main.py",
+              test: "python3 -m unittest discover -s src",
+            }
+          : template === "web_app"
+            ? {
+                test: "node --test",
+              }
+            : {
+                dev: "node src/server.js",
+                start: "node src/server.js",
+                test: "node --test",
+              };
       fs.writeFileSync(
-        serverPath,
-        `const http = require("node:http");\nconst PORT = Number(process.env.PORT || 4100);\n\nconst server = http.createServer((req, res) => {\n  res.writeHead(200, { "Content-Type": "application/json" });\n  res.end(JSON.stringify({ ok: true, workspace: "${slug}" }));\n});\n\nserver.listen(PORT, "127.0.0.1", () => {\n  console.log("${slug} listening on http://127.0.0.1:" + PORT);\n});\n`,
+        pkgPath,
+        JSON.stringify(
+          {
+            name: slug,
+            version: "0.1.0",
+            private: true,
+            scripts,
+          },
+          null,
+          2,
+        ) + "\n",
       );
+    }
+
+    if (template === "crawler_bot") {
+      const pyPath = path.join(root, "src/main.py");
+      if (!fs.existsSync(pyPath)) {
+        fs.writeFileSync(
+          pyPath,
+          `def run():\n    print("Hello from ${slug} workspace")\n\nif __name__ == "__main__":\n    run()\n`,
+        );
+      }
+    } else if (template === "web_app") {
+      const htmlPath = path.join(root, "index.html");
+      if (!fs.existsSync(htmlPath)) {
+        fs.writeFileSync(
+          htmlPath,
+          `<!doctype html>\n<html lang="en">\n<head>\n  <meta charset="utf-8" />\n  <meta name="viewport" content="width=device-width, initial-scale=1" />\n  <title>${slug}</title>\n</head>\n<body>\n  <main>\n    <h1>${slug}</h1>\n    <p>Workspace ready.</p>\n  </main>\n</body>\n</html>\n`,
+        );
+      }
+    } else {
+      const serverPath = path.join(root, "src/server.js");
+      const indexPath = path.join(root, "src/index.js");
+      if (!fs.existsSync(serverPath) && !fs.existsSync(indexPath)) {
+        fs.writeFileSync(
+          serverPath,
+          `const http = require("node:http");\nconst PORT = Number(process.env.PORT || 4100);\n\nconst server = http.createServer((req, res) => {\n  res.writeHead(200, { "Content-Type": "application/json" });\n  res.end(JSON.stringify({ ok: true, workspace: "${slug}" }));\n});\n\nserver.listen(PORT, "127.0.0.1", () => {\n  console.log("${slug} listening on http://127.0.0.1:" + PORT);\n});\n`,
+        );
+      }
     }
   }
 
@@ -379,6 +459,362 @@ export function deleteWorkspaceFileOnDisk(slug: string, relPath: string): void {
   if (fs.existsSync(abs)) {
     fs.rmSync(abs, { recursive: true, force: true });
   }
+}
+
+/**
+ * Copies any text or binary file (images, videos, audio, PDFs, fonts, etc.) or directory
+ * cleanly inside the sandbox (or from another permitted project inside the same workspace).
+ */
+export function copyWorkspaceFileOnDisk(
+  targetSlug: string,
+  fromRelPath: string,
+  toRelPath: string,
+  sourceSlug?: string,
+): { from: string; to: string; fromProject: string; toProject: string; byteSize: number; isDirectory: boolean } {
+  const srcSlug = sourceSlug ? sanitizeProjectSlug(sourceSlug) : sanitizeProjectSlug(targetSlug);
+  const dstSlug = sanitizeProjectSlug(targetSlug);
+  const src = resolveSafeFile(srcSlug, fromRelPath);
+  const dst = resolveSafeFile(dstSlug, toRelPath);
+
+  if (path.basename(src.rel).startsWith(".env") || path.basename(src.rel) === "vault.enc.json") {
+    throw new Error("Copying secret/env files directly is blocked.");
+  }
+  if (path.basename(dst.rel).startsWith(".env") || path.basename(dst.rel) === "vault.enc.json") {
+    throw new Error("Writing secret/env files directly is blocked.");
+  }
+  if (!fs.existsSync(src.abs)) {
+    throw new Error(`Source path not found: /workspace/${srcSlug}/${src.rel}`);
+  }
+  const stat = fs.statSync(src.abs);
+  fs.mkdirSync(path.dirname(dst.abs), { recursive: true });
+  if (stat.isDirectory()) {
+    fs.cpSync(src.abs, dst.abs, { recursive: true, force: true });
+    return {
+      from: src.rel,
+      to: dst.rel,
+      fromProject: srcSlug,
+      toProject: dstSlug,
+      byteSize: 0,
+      isDirectory: true,
+    };
+  }
+  fs.copyFileSync(src.abs, dst.abs);
+  return {
+    from: src.rel,
+    to: dst.rel,
+    fromProject: srcSlug,
+    toProject: dstSlug,
+    byteSize: stat.size,
+    isDirectory: false,
+  };
+}
+
+/**
+ * Restores workspace files to an exact pre-turn snapshot so reversing a prompt
+ * leaves the sandbox on disk exactly as if that turn was never executed.
+ */
+export function restoreWorkspaceSnapshotOnDisk(
+  rawSlug: string,
+  snapshotFiles: Record<string, string>,
+  existingPaths?: string[],
+): { restoredCount: number; deletedCount: number } {
+  const slug = sanitizeProjectSlug(rawSlug);
+  const root = resolveProjectRoot(slug);
+  if (!fs.existsSync(root)) {
+    return { restoredCount: 0, deletedCount: 0 };
+  }
+
+  let restoredCount = 0;
+  let deletedCount = 0;
+
+  // 1. Restore every text file present in snapshotFiles
+  for (const [relPath, content] of Object.entries(snapshotFiles || {})) {
+    if (typeof content !== "string") continue;
+    const cleanRel = relPath.replace(/^\/+/, "");
+    if (!cleanRel) continue;
+    const base = path.basename(cleanRel);
+    if (base.startsWith(".env") || base === "vault.enc.json") continue;
+    try {
+      const { abs } = resolveSafeFile(slug, cleanRel);
+      const current = fs.existsSync(abs) && fs.statSync(abs).isFile()
+        ? fs.readFileSync(abs, "utf8")
+        : null;
+      if (current !== content) {
+        fs.mkdirSync(path.dirname(abs), { recursive: true });
+        fs.writeFileSync(abs, content, "utf8");
+        restoredCount += 1;
+      }
+    } catch {
+      // skip invalid path safely
+    }
+  }
+
+  // 2. Delete any files created after the pre-turn snapshot was taken
+  if (Array.isArray(existingPaths)) {
+    const allowedSet = new Set<string>([
+      ...existingPaths.map((p) => p.replace(/^\/+/, "")),
+      ...Object.keys(snapshotFiles || {}).map((p) => p.replace(/^\/+/, "")),
+    ]);
+
+    const pruneWalk = (dir: string) => {
+      const entries = fs.readdirSync(dir, { withFileTypes: true });
+      for (const entry of entries) {
+        if (entry.isDirectory()) {
+          if (IGNORED_DIRS.has(entry.name) || entry.name.startsWith(".")) continue;
+          const sub = path.join(dir, entry.name);
+          pruneWalk(sub);
+          try {
+            if (fs.readdirSync(sub).length === 0) {
+              fs.rmdirSync(sub);
+            }
+          } catch {
+            // ignore non-empty dir
+          }
+        } else if (entry.isFile()) {
+          if (entry.name.startsWith(".env") || entry.name === "vault.enc.json") continue;
+          const abs = path.join(dir, entry.name);
+          const rel = path.relative(root, abs).replace(/\\/g, "/");
+          if (!allowedSet.has(rel)) {
+            try {
+              fs.unlinkSync(abs);
+              deletedCount += 1;
+            } catch {
+              // ignore unlink error
+            }
+          }
+        }
+      }
+    };
+
+    pruneWalk(root);
+  }
+
+  return { restoredCount, deletedCount };
+}
+
+export interface SandboxAssetEntry {
+  path: string;
+  folder: string;
+  name: string;
+  ext: string;
+  kind: "image" | "svg" | "video" | "audio" | "pdf" | "font" | "archive" | "data" | "code";
+  byteSize: number;
+  width?: number;
+  height?: number;
+  rawUrl: string;
+  publicHref?: string;
+}
+
+function probeImageDimensionsFast(absPath: string, ext: string): { width: number; height: number } | null {
+  try {
+    if (ext === ".svg") {
+      const head = fs.readFileSync(absPath, "utf8").slice(0, 2048);
+      const vb = /viewBox=["'][\d.\-]+\s+[\d.\-]+\s+([\d.]+)\s+([\d.]+)["']/i.exec(head);
+      if (vb) {
+        const w = Math.round(Number(vb[1]));
+        const h = Math.round(Number(vb[2]));
+        if (w > 0 && h > 0) return { width: w, height: h };
+      }
+      const wm = /\bwidth=["']([\d.]+)/i.exec(head);
+      const hm = /\bheight=["']([\d.]+)/i.exec(head);
+      if (wm && hm) {
+        const w = Math.round(Number(wm[1]));
+        const h = Math.round(Number(hm[1]));
+        if (w > 0 && h > 0) return { width: w, height: h };
+      }
+      return null;
+    }
+
+    const fd = fs.openSync(absPath, "r");
+    const buf = Buffer.alloc(65536);
+    const bytesRead = fs.readSync(fd, buf, 0, buf.length, 0);
+    fs.closeSync(fd);
+    if (bytesRead < 24) return null;
+
+    // PNG: signature 89 50 4E 47, IHDR width/height at offset 16..23
+    if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) {
+      return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
+    }
+    // GIF: GIF87a / GIF89a, little-endian u16 at offset 6..9
+    if (buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46) {
+      return { width: buf.readUInt16LE(6), height: buf.readUInt16LE(8) };
+    }
+    // WEBP: RIFF....WEBP
+    if (buf.toString("ascii", 0, 4) === "RIFF" && buf.toString("ascii", 8, 12) === "WEBP") {
+      const chunk = buf.toString("ascii", 12, 16);
+      if (chunk === "VP8X" && bytesRead >= 30) {
+        const w = 1 + (buf[24] | (buf[25] << 8) | (buf[26] << 16));
+        const h = 1 + (buf[27] | (buf[28] << 8) | (buf[29] << 16));
+        return { width: w, height: h };
+      }
+      if (chunk === "VP8 " && bytesRead >= 30) {
+        const w = buf.readUInt16LE(26) & 0x3fff;
+        const h = buf.readUInt16LE(28) & 0x3fff;
+        return { width: w, height: h };
+      }
+      if (chunk === "VP8L" && bytesRead >= 25) {
+        const bits = buf.readUInt32LE(21);
+        return { width: (bits & 0x3fff) + 1, height: ((bits >> 14) & 0x3fff) + 1 };
+      }
+    }
+    // JPEG: scan SOF0/SOF1/SOF2 markers (FF C0 / FF C1 / FF C2)
+    if (buf[0] === 0xff && buf[1] === 0xd8) {
+      let offset = 2;
+      while (offset + 8 < bytesRead) {
+        if (buf[offset] !== 0xff) {
+          offset += 1;
+          continue;
+        }
+        const marker = buf[offset + 1];
+        if (marker === 0xc0 || marker === 0xc1 || marker === 0xc2) {
+          const h = buf.readUInt16BE(offset + 5);
+          const w = buf.readUInt16BE(offset + 7);
+          if (w > 0 && h > 0) return { width: w, height: h };
+          break;
+        }
+        if (marker === 0xd9 || marker === 0xda) break;
+        const segLen = buf.readUInt16BE(offset + 2);
+        if (segLen < 2) break;
+        offset += 2 + segLen;
+      }
+    }
+  } catch {
+    // ignore probe errors
+  }
+  return null;
+}
+
+function classifySandboxAssetKind(relPath: string): SandboxAssetEntry["kind"] {
+  const ext = path.extname(relPath).toLowerCase();
+  if (ext === ".svg") return "svg";
+  if ([".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".ico", ".bmp", ".tiff"].includes(ext)) return "image";
+  if ([".mp4", ".webm", ".mov", ".m4v", ".ogv", ".mkv", ".avi"].includes(ext)) return "video";
+  if ([".mp3", ".wav", ".ogg", ".m4a", ".aac", ".flac"].includes(ext)) return "audio";
+  if (ext === ".pdf") return "pdf";
+  if ([".woff", ".woff2", ".ttf", ".otf", ".eot"].includes(ext)) return "font";
+  if ([".zip", ".tar", ".gz", ".7z"].includes(ext)) return "archive";
+  if ([".csv", ".tsv", ".sqlite", ".db", ".parquet", ".xlsx", ".json", ".xml"].includes(ext)) return "data";
+  return "code";
+}
+
+/**
+ * Full high-capacity sandbox asset scanner (up to 2,000 files) so the AI can discover,
+ * inspect, and use EVERY image, video, audio, font, SVG, upload, or data file in the sandbox
+ * — even when folders contain dozens or hundreds of media assets.
+ */
+export function listSandboxAssetsOnDisk(
+  rawSlug: string,
+  opts?: { folder?: string; kind?: string; maxAssets?: number; mediaOnly?: boolean },
+): {
+  slug: string;
+  totalScanned: number;
+  assets: SandboxAssetEntry[];
+  folderSummary: Record<string, Record<string, number>>;
+} {
+  const slug = sanitizeProjectSlug(rawSlug);
+  const root = resolveProjectRoot(slug);
+  if (!fs.existsSync(root)) {
+    return { slug, totalScanned: 0, assets: [], folderSummary: {} };
+  }
+
+  const maxAssets = Math.max(20, Math.min(2000, opts?.maxAssets ?? 600));
+  const folderFilter = (opts?.folder ?? "").replace(/^\/+|\/+$/g, "");
+  const kindFilter = (opts?.kind ?? "").trim().toLowerCase();
+  const mediaKinds = new Set(["image", "svg", "video", "audio", "pdf", "font", "archive"]);
+
+  const assets: SandboxAssetEntry[] = [];
+  const folderSummary: Record<string, Record<string, number>> = {};
+  let totalScanned = 0;
+
+  const walk = (dir: string) => {
+    if (totalScanned >= 2500) return;
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (totalScanned >= 2500) break;
+      if (entry.isDirectory()) {
+        if (IGNORED_DIRS.has(entry.name) || (entry.name.startsWith(".") && entry.name !== ".gyra")) continue;
+        walk(path.join(dir, entry.name));
+      } else if (entry.isFile()) {
+        if (entry.name.startsWith(".env") || entry.name === "vault.enc.json") continue;
+        const abs = path.join(dir, entry.name);
+        const rel = path.relative(root, abs).replace(/\\/g, "/");
+        if (folderFilter && !rel.startsWith(`${folderFilter}/`) && rel !== folderFilter) continue;
+
+        const kind = classifySandboxAssetKind(rel);
+        totalScanned += 1;
+
+        const folder = path.posix.dirname(rel) === "." ? "(root)" : path.posix.dirname(rel);
+        folderSummary[folder] = folderSummary[folder] ?? {};
+        folderSummary[folder][kind] = (folderSummary[folder][kind] ?? 0) + 1;
+
+        if (opts?.mediaOnly && !mediaKinds.has(kind)) continue;
+        if (kindFilter && kindFilter !== "all" && kind !== kindFilter) continue;
+        if (assets.length >= maxAssets) continue;
+
+        let byteSize = 0;
+        try {
+          byteSize = fs.statSync(abs).size;
+        } catch {
+          byteSize = 0;
+        }
+        const ext = path.extname(rel).toLowerCase();
+        const dims = kind === "image" || kind === "svg" ? probeImageDimensionsFast(abs, ext) : null;
+        const encodedRel = rel
+          .split("/")
+          .map((seg) => encodeURIComponent(seg))
+          .join("/");
+
+        assets.push({
+          path: rel,
+          folder,
+          name: entry.name,
+          ext,
+          kind,
+          byteSize,
+          width: dims?.width,
+          height: dims?.height,
+          rawUrl: `/api/coding/live/raw/${encodeURIComponent(slug)}/${encodedRel}`,
+          publicHref: rel.startsWith("public/") ? `/${rel.slice("public/".length)}` : undefined,
+        });
+      }
+    }
+  };
+
+  walk(root);
+  assets.sort((a, b) => a.path.localeCompare(b.path));
+  return { slug, totalScanned, assets, folderSummary };
+}
+
+export function formatSandboxAssetBriefing(rawSlug: string): string {
+  const { assets, folderSummary } = listSandboxAssetsOnDisk(rawSlug, {
+    mediaOnly: true,
+    maxAssets: 40,
+  });
+  if (assets.length === 0) return "";
+  const folderLines = Object.entries(folderSummary)
+    .map(([folder, counts]) => {
+      const mediaCounts = Object.entries(counts)
+        .filter(([k]) => ["image", "svg", "video", "audio", "pdf", "font", "archive"].includes(k))
+        .map(([k, n]) => `${n} ${k}${n === 1 ? "" : "s"}`);
+      return mediaCounts.length > 0 ? `${folder}/ (${mediaCounts.join(", ")})` : null;
+    })
+    .filter(Boolean)
+    .slice(0, 8);
+  const sampleLines = assets.slice(0, 14).map((a) => {
+    const dim = a.width && a.height ? ` ${a.width}x${a.height}` : "";
+    const kb = (a.byteSize / 1024).toFixed(1);
+    return `  - ${a.path} [${a.kind}${dim}, ${kb} KB] -> raw: ${a.rawUrl}${a.publicHref ? ` | web: ${a.publicHref}` : ""}`;
+  });
+  return [
+    `SANDBOX MEDIA & ASSET INVENTORY (${assets.length}${assets.length >= 40 ? "+" : ""} media files across ${folderLines.join(", ") || "workspace"}):`,
+    ...sampleLines,
+    `You have FULL sandbox flexibility: use list_sandbox_assets({folder?, kind?}) to enumerate ALL assets (even 100+ images), copy_file({from, to, fromProject?}) or move_file({from, to}) to place any asset into public/ or assets/, and run_command (ffmpeg/node/python) to process or wire them directly.`,
+  ].join("\n");
 }
 
 const CONV_WORKSPACES_FILE = path.join(
@@ -730,6 +1166,50 @@ export function sanitizeOutputPaths(text: string, slug: string): string {
   return scrubWorkspaceSecretValues(pathCleaned, slug);
 }
 
+function escapeForBashDoubleQuotes(p: string): string {
+  return p.replace(/(["\\$`])/g, "\\$1");
+}
+
+/**
+ * Rewrites virtual display paths (`/workspace/<slug>` or `/workspace`) inside shell commands
+ * to the real isolated project directory on disk so commands like `cd /workspace/bailey && ls`
+ * succeed seamlessly while stdout/stderr remains scrubbed back to `/workspace/<slug>`.
+ */
+export function resolveVirtualWorkspacePathsInCommand(
+  command: string,
+  slug: string,
+  realProjectRoot: string,
+): string {
+  const safeSlug = sanitizeProjectSlug(slug);
+  const escapedSlug = safeSlug.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const quotedRoot = `"${escapeForBashDoubleQuotes(realProjectRoot)}"`;
+  const quotedBase = `"${escapeForBashDoubleQuotes(VPS_WORKSPACES_ROOT)}"`;
+
+  // 1. Replace exact `/workspace/<active-slug>` (optionally followed by `/...`)
+  let rewritten = command.replace(
+    new RegExp(`/workspace/${escapedSlug}(?=/|\\s|["';&|)]|$)`, "g"),
+    realProjectRoot,
+  );
+
+  // 2. Replace `/workspace/<other-valid-slug>` only when that workspace directory actually exists on disk
+  rewritten = rewritten.replace(
+    /\/workspace\/([a-zA-Z0-9._-]+)(?=\/|\s|["';&|)]|$)/g,
+    (full, candidate: string) => {
+      const candidateSlug = sanitizeProjectSlug(candidate);
+      const candidateRoot = path.join(VPS_WORKSPACES_ROOT, candidateSlug);
+      if (fs.existsSync(candidateRoot)) {
+        return candidateRoot;
+      }
+      return full;
+    },
+  );
+
+  // 3. Replace bare `/workspace` (not followed by a slash or word char) with active project root
+  rewritten = rewritten.replace(/\/workspace(?=\s|["';&|)]|$)/g, quotedRoot);
+  void quotedBase;
+  return rewritten;
+}
+
 export async function runVpsShellCommand(
   slug: string,
   command: string,
@@ -754,6 +1234,8 @@ export async function runVpsShellCommand(
     };
   }
 
+  const executableCommand = resolveVirtualWorkspacePathsInCommand(trimmed, slug, root);
+
   const timeoutMs = Math.min(Math.max(opts?.timeoutMs ?? 45_000, 1_000), 180_000);
   const started = Date.now();
   const childEnv = buildSanitizedWorkspaceEnv(slug, opts?.extraEnv);
@@ -766,7 +1248,7 @@ export async function runVpsShellCommand(
       let settled = false;
       let timedOut = false;
 
-      const child = spawn("bash", ["-c", trimmed], {
+      const child = spawn("bash", ["-c", executableCommand], {
         cwd: root,
         env: childEnv,
         detached: true,
@@ -846,7 +1328,7 @@ export async function runVpsShellCommand(
   }
 
   try {
-    const { stdout, stderr } = await execAsync(trimmed, {
+    const { stdout, stderr } = await execAsync(executableCommand, {
       cwd: root,
       timeout: timeoutMs,
       maxBuffer: 1_024_000,

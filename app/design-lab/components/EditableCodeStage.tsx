@@ -8,6 +8,7 @@ import {
   ChevronRight,
   Copy,
   Download,
+  ExternalLink,
   FileDiff,
   FilePlus2,
   Folder,
@@ -30,6 +31,7 @@ import {
   buildRawWorkspaceUrl,
   classifyWorkspaceFileMedia,
   WorkspaceHtmlPreviewPane,
+  WorkspaceMarkdownPreviewPane,
   WorkspaceMediaViewer,
 } from "./WorkspaceMediaAndHtmlStage";
 import { workspaceClientHeaders } from "../data/liveWorkspaceAdapter";
@@ -82,6 +84,7 @@ export function EditableCodeStage({
   onRunAgentPrompt,
   onInsertToComposer,
   onRefreshWorkspace,
+  externalJumpTarget,
 }: {
   dark: boolean;
   files: Record<string, WorkspaceFile>;
@@ -116,6 +119,7 @@ export function EditableCodeStage({
   onRunAgentPrompt?: (prompt: string) => void;
   onInsertToComposer?: (snippet: string) => void;
   onRefreshWorkspace?: () => void;
+  externalJumpTarget?: { path: string; startLine: number; endLine?: number; nonce: number } | null;
 }) {
   const [diffView, setDiffView] = useState(defaultDiffView);
   const [copied, setCopied] = useState(false);
@@ -132,9 +136,16 @@ export function EditableCodeStage({
     Array<{ file: string; line: number; column: number; text: string }>
   >([]);
   const [searchingContent, setSearchingContent] = useState(false);
-  const [jumpToLine, setJumpToLine] = useState<{ line: number; column?: number; nonce: number } | null>(null);
+  const [jumpToLine, setJumpToLine] = useState<{
+    line: number;
+    endLine?: number;
+    column?: number;
+    nonce: number;
+  } | null>(null);
   const [editorFindOpen, setEditorFindOpen] = useState(false);
-  const [htmlStageView, setHtmlStageView] = useState<"code" | "split" | "preview">("code");
+  const [htmlStageView, setHtmlStageView] = useState<"code" | "split" | "preview">("preview");
+  // Previewable files (.html, .svg, .md) default directly to real rendered preview unless the user switches to Code/Split or jumps to an edited line.
+  const [previewSourceOverridePath, setPreviewSourceOverridePath] = useState<string | null>(null);
   const [inlineComments, setInlineComments] = useState<CodeInlineComment[]>([]);
   const mediaUploadInputRef = useRef<HTMLInputElement | null>(null);
   const [internalOpenTabs, setInternalOpenTabs] = useState<string[]>([]);
@@ -197,6 +208,55 @@ export function EditableCodeStage({
   const activeMediaKind = useMemo(
     () => (file ? classifyWorkspaceFileMedia(file.path, file) : "code"),
     [file],
+  );
+
+  const isRichPreviewable =
+    activeMediaKind === "html" || activeMediaKind === "svg" || activeMediaKind === "markdown";
+
+  // Previewable files (.html, .svg, .md) render their real live preview by default unless explicitly switched to Code/Split or jumping to edited lines
+  const effectiveStageView: "code" | "split" | "preview" = isRichPreviewable
+    ? previewSourceOverridePath === file?.path
+      ? htmlStageView
+      : "preview"
+    : "code";
+
+  const handleDownloadWorkspacePath = useCallback(
+    async (targetPath: string, kind: "file" | "folder") => {
+      const cleanRel = targetPath.replace(/^\/+/, "");
+      const params = new URLSearchParams({
+        project: projectSlug,
+        format: kind === "folder" ? "zip" : "file",
+      });
+      if (cleanRel) params.set("path", cleanRel);
+      const fallbackName =
+        kind === "folder"
+          ? `${(cleanRel ? cleanRel.split("/").pop() : projectSlug) || projectSlug}.zip`
+          : cleanRel.split("/").pop() || "file.txt";
+      try {
+        const res = await fetch(`/api/coding/live/download?${params.toString()}`, {
+          headers: workspaceClientHeaders(),
+          cache: "no-store",
+        });
+        if (!res.ok) {
+          const errInfo = (await res.json().catch(() => ({}))) as { error?: string };
+          onNotify(errInfo.error || `Download failed (HTTP ${res.status})`);
+          return;
+        }
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = fallbackName;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        onNotify(`Downloaded ${fallbackName}`);
+      } catch {
+        onNotify(`Could not download ${fallbackName}`);
+      }
+    },
+    [onNotify, projectSlug],
   );
 
   // Persist per-project inline review comments in localStorage
@@ -352,6 +412,44 @@ export function EditableCodeStage({
       setInternalOpenTabs((prev) => (prev.includes(file.path) ? prev : [...prev, file.path]));
     }
   }, [file?.path]);
+
+  // Apply external jump-to-edited-line requests (from clicking edited file rows, ledger items, or chat chips)
+  const lastAppliedJumpNonceRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!file?.path) return;
+    if (!externalJumpTarget || externalJumpTarget.path !== file.path) {
+      setJumpToLine(null);
+      if (previewSourceOverridePath && previewSourceOverridePath !== file.path) {
+        setPreviewSourceOverridePath(null);
+      }
+      return;
+    }
+    if (lastAppliedJumpNonceRef.current === externalJumpTarget.nonce) return;
+    lastAppliedJumpNonceRef.current = externalJumpTarget.nonce;
+
+    setDiffView(false);
+    if (activeBrowseFolder !== null) {
+      if (onBrowseFolder) onBrowseFolder(null);
+      else setInternalBrowsingFolder(null);
+      onFocusFolder?.(null);
+    }
+    if (activeMediaKind === "svg" || activeMediaKind === "html" || activeMediaKind === "markdown") {
+      setPreviewSourceOverridePath(file.path);
+      setHtmlStageView("code");
+    }
+    setJumpToLine({
+      line: Math.max(1, externalJumpTarget.startLine),
+      endLine: externalJumpTarget.endLine,
+      nonce: externalJumpTarget.nonce,
+    });
+  }, [
+    activeBrowseFolder,
+    activeMediaKind,
+    externalJumpTarget,
+    file?.path,
+    onBrowseFolder,
+    onFocusFolder,
+  ]);
 
   const effectiveOpenTabs = useMemo(() => {
     const raw = controlledOpenTabs ?? internalOpenTabs;
@@ -852,35 +950,60 @@ export function EditableCodeStage({
             </button>
           )}
 
-          {!isDirectoryView && (activeMediaKind === "html" || activeMediaKind === "svg") && (
-            <div
-              className={`inline-flex items-center rounded-md border p-0.5 text-[10.5px] font-medium ${
-                dark ? "border-white/10 bg-black/40" : "border-zinc-200 bg-zinc-100"
-              }`}
-            >
-              {(["code", "split", "preview"] as const).map((modeId) => (
-                <button
-                  key={modeId}
-                  type="button"
-                  onClick={() => {
-                    setDiffView(false);
-                    setHtmlStageView(modeId);
-                  }}
-                  className={`rounded px-2 py-0.5 capitalize cursor-pointer transition-colors ${
-                    htmlStageView === modeId && !diffView
-                      ? dark
-                        ? "bg-sky-500/20 text-sky-300 font-semibold"
-                        : "bg-white text-zinc-900 shadow-xs font-semibold"
-                      : muted
+          {!isDirectoryView && isRichPreviewable && (
+            <div className="inline-flex items-center gap-1.5">
+              <div
+                className={`inline-flex items-center rounded-md border p-0.5 text-[10.5px] font-medium ${
+                  dark ? "border-white/10 bg-black/40" : "border-zinc-200 bg-zinc-100"
+                }`}
+              >
+                {(["preview", "split", "code"] as const).map((modeId) => (
+                  <button
+                    key={modeId}
+                    type="button"
+                    data-testid={`stage-view-mode-${modeId}`}
+                    onClick={() => {
+                      setDiffView(false);
+                      setHtmlStageView(modeId);
+                      if (file) {
+                        setPreviewSourceOverridePath(modeId === "preview" ? null : file.path);
+                      }
+                    }}
+                    className={`rounded px-2 py-0.5 capitalize cursor-pointer transition-colors ${
+                      effectiveStageView === modeId && !diffView
+                        ? dark
+                          ? "bg-sky-500/20 text-sky-300 font-semibold"
+                          : "bg-white text-zinc-900 shadow-xs font-semibold"
+                        : muted
+                    }`}
+                  >
+                    {modeId === "preview"
+                      ? activeMediaKind === "html"
+                        ? "Preview"
+                        : activeMediaKind === "svg"
+                          ? "Preview SVG"
+                          : "Preview"
+                      : modeId}
+                  </button>
+                ))}
+              </div>
+              {file && (activeMediaKind === "html" || activeMediaKind === "svg") && (
+                <a
+                  href={buildRawWorkspaceUrl(projectSlug, file.path)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-testid="toolbar-open-in-browser-btn"
+                  title="Open file directly in Chrome / external browser"
+                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10.5px] font-medium cursor-pointer transition-colors ${
+                    dark
+                      ? "border-white/12 bg-white/[0.04] text-[#9CC0E6] hover:bg-white/[0.09]"
+                      : "border-zinc-200 bg-white text-[#1E4F85] hover:bg-zinc-100"
                   }`}
                 >
-                  {modeId === "preview"
-                    ? activeMediaKind === "html"
-                      ? "Preview HTML"
-                      : "Preview SVG"
-                    : modeId}
-                </button>
-              ))}
+                  <ExternalLink className="h-3 w-3" />
+                  <span className="hidden sm:inline">Open</span>
+                </a>
+              )}
             </div>
           )}
 
@@ -951,16 +1074,9 @@ export function EditableCodeStage({
                 type="button"
                 onClick={() => {
                   if (!file) return;
-                  const blob = new Blob([file.content], { type: "text/plain;charset=utf-8" });
-                  const url = URL.createObjectURL(blob);
-                  const a = document.createElement("a");
-                  a.href = url;
-                  a.download = file.path.split("/").pop() || "file.txt";
-                  a.click();
-                  URL.revokeObjectURL(url);
-                  onNotify(`Downloaded ${file.path.split("/").pop() ?? "file"}.`);
+                  void handleDownloadWorkspacePath(file.path, "file");
                 }}
-                title="Download file"
+                title={`Download ${file?.path.split("/").pop() ?? "file"}`}
                 aria-label="Download file"
                 className={`rounded-md p-1.5 cursor-pointer transition-colors ${
                   dark ? "text-zinc-400 hover:bg-white/[0.06] hover:text-white" : "text-zinc-500 hover:bg-black/[0.05] hover:text-zinc-900"
@@ -969,6 +1085,37 @@ export function EditableCodeStage({
                 <Download className="h-3 w-3" />
               </button>
             </>
+          )}
+
+          {!isDirectoryView && file?.isBinary && (
+            <button
+              type="button"
+              onClick={() => void handleDownloadWorkspacePath(file.path, "file")}
+              title={`Download ${file.path.split("/").pop() ?? "media"}`}
+              aria-label="Download media file"
+              className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium cursor-pointer transition-colors ${
+                dark ? "text-zinc-300 hover:bg-white/[0.06] hover:text-white" : "text-zinc-700 hover:bg-black/[0.05] hover:text-zinc-900"
+              }`}
+            >
+              <Download className="h-3 w-3" />
+              <span className="hidden sm:inline">Download</span>
+            </button>
+          )}
+
+          {isDirectoryView && (
+            <button
+              type="button"
+              onClick={() => void handleDownloadWorkspacePath(activeBrowseFolder ?? "", "folder")}
+              title={`Download ${activeBrowseFolder ? activeBrowseFolder.split("/").pop() : projectSlug}.zip`}
+              className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium cursor-pointer transition-colors ${
+                dark
+                  ? "text-sky-300 hover:bg-sky-500/15 hover:text-sky-200"
+                  : "text-[#1D4ED8] hover:bg-sky-50"
+              }`}
+            >
+              <Download className="h-3 w-3" />
+              <span>ZIP</span>
+            </button>
           )}
 
           {isDirectoryView && (
@@ -1182,6 +1329,16 @@ export function EditableCodeStage({
                       </button>
                     </div>
                     <div className="flex items-center gap-0.5">
+                      <button
+                        type="button"
+                        onClick={() => void handleDownloadWorkspacePath("", "folder")}
+                        title={`Download entire ${projectSlug} project as .zip`}
+                        aria-label={`Download ${projectSlug} as ZIP`}
+                        data-testid="download-project-zip-btn"
+                        className={`rounded p-1 cursor-pointer ${dark ? "text-zinc-400 hover:bg-white/[0.06] hover:text-sky-300" : "text-zinc-500 hover:bg-black/[0.06] hover:text-[#1D4ED8]"}`}
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                      </button>
                       <button
                         type="button"
                         onClick={() => {
@@ -1437,6 +1594,9 @@ export function EditableCodeStage({
                       navigator.clipboard?.writeText(p).catch(() => {});
                       onNotify(`Copied path ${p}`);
                     }}
+                    onDownloadPath={(p, kind) => {
+                      void handleDownloadWorkspacePath(p, kind);
+                    }}
                   />
                 )}
               </div>
@@ -1545,16 +1705,26 @@ export function EditableCodeStage({
                   </div>
                 </div>
 
-                {parentOfBrowsingFolder !== null && (
+                <div className="flex items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => setActiveBrowseFolder(parentOfBrowsingFolder)}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12px] font-medium cursor-pointer transition-colors ${rowHover} ${muted} hover:text-current`}
+                    onClick={() => void handleDownloadWorkspacePath(activeBrowseFolder ?? "", "folder")}
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11.5px] font-medium cursor-pointer transition-colors ${subtleDivider} ${rowHover}`}
                   >
-                    <ArrowUpLeft className="h-3.5 w-3.5" />
-                    <span>Up to {parentOfBrowsingFolder.split("/").pop() || activeProject?.name || "root"}</span>
+                    <Download className="h-3.5 w-3.5 text-sky-400" />
+                    <span>Download ZIP</span>
                   </button>
-                )}
+                  {parentOfBrowsingFolder !== null && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveBrowseFolder(parentOfBrowsingFolder)}
+                      className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12px] font-medium cursor-pointer transition-colors ${rowHover} ${muted} hover:text-current`}
+                    >
+                      <ArrowUpLeft className="h-3.5 w-3.5" />
+                      <span>Up to {parentOfBrowsingFolder.split("/").pop() || activeProject?.name || "root"}</span>
+                    </button>
+                  )}
+                </div>
               </div>
 
               {/* Inline New File form if opened inside this folder */}
@@ -1723,14 +1893,14 @@ export function EditableCodeStage({
                 </div>
               ))}
             </div>
-          ) : file && activeMediaKind === "html" && htmlStageView === "preview" ? (
+          ) : file && activeMediaKind === "html" && effectiveStageView === "preview" ? (
             <WorkspaceHtmlPreviewPane
               dark={dark}
               projectSlug={projectSlug}
               file={file}
               isDirty={isDirty}
             />
-          ) : file && activeMediaKind === "svg" && htmlStageView === "preview" ? (
+          ) : file && activeMediaKind === "svg" && effectiveStageView === "preview" ? (
             <WorkspaceMediaViewer
               dark={dark}
               projectSlug={projectSlug}
@@ -1738,7 +1908,13 @@ export function EditableCodeStage({
               kind="svg"
               onAskAgent={onRunAgentPrompt ?? onInsertToComposer}
             />
-          ) : file && (activeMediaKind === "html" || activeMediaKind === "svg") && htmlStageView === "split" ? (
+          ) : file && activeMediaKind === "markdown" && effectiveStageView === "preview" ? (
+            <WorkspaceMarkdownPreviewPane
+              dark={dark}
+              projectSlug={projectSlug}
+              file={file}
+            />
+          ) : file && isRichPreviewable && effectiveStageView === "split" ? (
             <div className="grid h-full min-h-0 flex-1 grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-white/10">
               <div className="min-h-0 flex flex-col overflow-hidden">
                 <CodeMirrorSurface
@@ -1766,6 +1942,12 @@ export function EditableCodeStage({
                     projectSlug={projectSlug}
                     file={file}
                     isDirty={isDirty}
+                  />
+                ) : activeMediaKind === "markdown" ? (
+                  <WorkspaceMarkdownPreviewPane
+                    dark={dark}
+                    projectSlug={projectSlug}
+                    file={file}
                   />
                 ) : (
                   <WorkspaceMediaViewer

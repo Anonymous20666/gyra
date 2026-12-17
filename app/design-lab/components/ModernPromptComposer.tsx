@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlertCircle,
+  ArrowRight,
   ArrowUp,
   AtSign,
   Blocks,
@@ -13,6 +15,7 @@ import {
   Command,
   FileAudio,
   FileUp,
+  Film,
   FolderGit2,
   FolderKanban,
   FolderLock,
@@ -20,14 +23,27 @@ import {
   Globe,
   HelpCircle,
   Image as ImageIcon,
+  Loader2,
   Mic,
   MicOff,
+  Pencil,
+  Play,
   Plus,
+  RefreshCw,
+  RotateCcw,
+  Scissors,
   Slash,
   Square,
+  Trash2,
   X,
 } from "lucide-react";
 import { BrandLogo, FileTypeIcon } from "./BrandFileIcons";
+import { extractChatMediaAttachments } from "./ChatMediaAttachmentStrip";
+import {
+  MediaAnnotatorModal,
+  type MediaAnnotatorSaveResult,
+  type MediaAnnotatorTarget,
+} from "./MediaAnnotatorModal";
 import { QuestionSuggestionDock } from "./QuestionSuggestionDock";
 import { VoiceNoteComposerBar } from "./VoiceNoteComposerBar";
 import {
@@ -39,6 +55,7 @@ import {
   type ExecutionMode,
   type ModelEndpoint,
   type PrototypeProject,
+  type QueuedPromptItem,
   type ShipModalTab,
   type WorkspaceFile,
 } from "../data/prototypeEngine";
@@ -60,8 +77,35 @@ import {
   type QueuedAudioClip,
   type QueuedImageAttachment,
   type QueuedTextFileAttachment,
+  type QueuedVideoAttachment,
   type ResolvedAudioTranscript,
 } from "../data/composerAttachments";
+import {
+  clearComposerDraftIdb,
+  loadComposerDraftIdb,
+  loadComposerTextSync,
+  saveComposerDraftIdb,
+  saveComposerTextSync,
+} from "../data/composerDraftStore";
+import { getWorkspaceUserAuthToken } from "../data/liveWorkspaceAdapter";
+import { fetchLinkPreviewClient } from "./SmartLinkifiedText";
+import {
+  formatCompactUrlDisplay,
+  sanitizeLinkHref,
+  stripTrailingUrlPunctuation,
+} from "@/app/lib/coding/messageFormatting";
+
+interface QueuedLinkPreview {
+  id: string;
+  url: string;
+  title: string;
+  domain: string;
+  description?: string;
+  image?: string;
+  siteName?: string;
+  loading: boolean;
+  customTitle?: boolean;
+}
 
 interface ComposerTag {
   id: string;
@@ -149,9 +193,99 @@ async function decodeAudioBlobToPeaks(
   }
 }
 
+async function extractVideoMetadata(file: Blob): Promise<{
+  durationSec: number | null;
+  width: number | null;
+  height: number | null;
+  posterDataUrl: string | null;
+}> {
+  if (typeof document === "undefined") {
+    return { durationSec: null, width: null, height: null, posterDataUrl: null };
+  }
+  const url = URL.createObjectURL(file);
+  return new Promise((resolve) => {
+    const video = document.createElement("video");
+    video.preload = "metadata";
+    video.muted = true;
+    video.playsInline = true;
+    let settled = false;
+
+    const finish = (res: {
+      durationSec: number | null;
+      width: number | null;
+      height: number | null;
+      posterDataUrl: string | null;
+    }) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      video.pause();
+      video.removeAttribute("src");
+      video.load();
+      URL.revokeObjectURL(url);
+      resolve(res);
+    };
+
+    const timer = window.setTimeout(() => {
+      finish({ durationSec: null, width: null, height: null, posterDataUrl: null });
+    }, 2500);
+
+    video.onloadedmetadata = () => {
+      const durationSec =
+        Number.isFinite(video.duration) && video.duration > 0
+          ? Math.round(video.duration * 10) / 10
+          : null;
+      const width = video.videoWidth > 0 ? video.videoWidth : null;
+      const height = video.videoHeight > 0 ? video.videoHeight : null;
+
+      try {
+        video.currentTime = durationSec && durationSec > 0.3 ? 0.15 : 0;
+      } catch {
+        finish({ durationSec, width, height, posterDataUrl: null });
+      }
+    };
+
+    video.onseeked = () => {
+      const durationSec =
+        Number.isFinite(video.duration) && video.duration > 0
+          ? Math.round(video.duration * 10) / 10
+          : null;
+      const width = video.videoWidth > 0 ? video.videoWidth : null;
+      const height = video.videoHeight > 0 ? video.videoHeight : null;
+      let posterDataUrl: string | null = null;
+      try {
+        if (video.videoWidth > 0 && video.videoHeight > 0) {
+          const maxW = 240;
+          const ratio = Math.min(1, maxW / video.videoWidth);
+          const cw = Math.max(1, Math.round(video.videoWidth * ratio));
+          const ch = Math.max(1, Math.round(video.videoHeight * ratio));
+          const canvas = document.createElement("canvas");
+          canvas.width = cw;
+          canvas.height = ch;
+          const ctx = canvas.getContext("2d");
+          if (ctx) {
+            ctx.drawImage(video, 0, 0, cw, ch);
+            posterDataUrl = canvas.toDataURL("image/jpeg", 0.72);
+          }
+        }
+      } catch {
+        posterDataUrl = null;
+      }
+      finish({ durationSec, width, height, posterDataUrl });
+    };
+
+    video.onerror = () => {
+      finish({ durationSec: null, width: null, height: null, posterDataUrl: null });
+    };
+
+    video.src = url;
+  });
+}
+
 export function ModernPromptComposer({
   dark,
   variant,
+  draftKey,
   files,
   projects,
   activeProject,
@@ -181,6 +315,11 @@ export function ModernPromptComposer({
   onSubmit,
   isRunning,
   onStop,
+  queuedPrompts = [],
+  onEditQueuedPrompt,
+  onDeleteQueuedPrompt,
+  onSteerQueuedPrompt,
+  onRevertSteeringToPrompt,
   hero = false,
   onOpenPalette,
   ariaLabel = "Prompt Gyra",
@@ -189,6 +328,7 @@ export function ModernPromptComposer({
 }: {
   dark: boolean;
   variant: "atelier" | "forge" | "conductor";
+  draftKey?: string;
   files: Record<string, WorkspaceFile>;
   projects: PrototypeProject[];
   activeProject: PrototypeProject;
@@ -218,24 +358,62 @@ export function ModernPromptComposer({
   onSubmit: (prompt: string, mode: ExecutionMode) => void;
   isRunning?: boolean;
   onStop?: () => void;
+  queuedPrompts?: QueuedPromptItem[];
+  onEditQueuedPrompt?: (id: string) => void;
+  onDeleteQueuedPrompt?: (id: string) => void;
+  onSteerQueuedPrompt?: (id: string) => void;
+  onRevertSteeringToPrompt?: (id: string) => void;
   hero?: boolean;
   onOpenPalette?: () => void;
   ariaLabel?: string;
   onNotify?: (msg: string) => void;
-  externalInsert?: { text: string; nonce: number } | null;
+  externalInsert?: { text: string; nonce: number; replace?: boolean } | null;
 }) {
+  const resolvedDraftKey = (draftKey || activeProject?.slug || "default").trim();
   const [draft, setDraft] = useState("");
   useEffect(() => {
     if (!externalInsert || !externalInsert.text) return;
-    setDraft((prev) => (prev ? `${prev.trimEnd()}\n${externalInsert.text}` : externalInsert.text));
-    window.setTimeout(() => textareaRef.current?.focus(), 30);
+    setDraft((prev) => {
+      if (externalInsert.replace) return externalInsert.text;
+      return prev ? `${prev.trimEnd()}\n${externalInsert.text}` : externalInsert.text;
+    });
+    window.setTimeout(() => {
+      const el = textareaRef.current;
+      if (el) {
+        el.focus();
+        el.setSelectionRange(el.value.length, el.value.length);
+      }
+    }, 30);
   }, [externalInsert]);
   const [tags, setTags] = useState<ComposerTag[]>([]);
   const [queuedImages, setQueuedImages] = useState<QueuedImageAttachment[]>([]);
+  const [queuedVideos, setQueuedVideos] = useState<QueuedVideoAttachment[]>([]);
   const [queuedFiles, setQueuedFiles] = useState<QueuedTextFileAttachment[]>([]);
+  const [queuedLinks, setQueuedLinks] = useState<QueuedLinkPreview[]>([]);
+  const [editingLinkId, setEditingLinkId] = useState<string | null>(null);
+  const [editLinkTitle, setEditLinkTitle] = useState("");
+  const [editLinkUrl, setEditLinkUrl] = useState("");
   const [audioClips, setAudioClips] = useState<QueuedAudioClip[]>([]);
   const [activeAudioId, setActiveAudioId] = useState<string | null>(null);
+  const [previewVideoId, setPreviewVideoId] = useState<string | null>(null);
+  const [activeMediaEditor, setActiveMediaEditor] = useState<MediaAnnotatorTarget | null>(null);
+  const [queueCollapsed, setQueueCollapsed] = useState(false);
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
+
+  const hydratedDraftKeyRef = useRef<string | null>(null);
+  const draftPersistTimerRef = useRef<number | null>(null);
+  const videoXhrMapRef = useRef<Map<string, XMLHttpRequest>>(new Map());
+  const latestStateRef = useRef({
+    draft: "",
+    tags: [] as ComposerTag[],
+    files: [] as QueuedTextFileAttachment[],
+    images: [] as QueuedImageAttachment[],
+    videos: [] as QueuedVideoAttachment[],
+    audioClips: [] as QueuedAudioClip[],
+    activeAudioId: null as string | null,
+    isRecording: false,
+    resolvedDraftKey,
+  });
 
   const [picker, setPicker] = useState<"mention" | "slash" | null>(null);
   const [pickerFilter, setPickerFilter] = useState("");
@@ -256,6 +434,7 @@ export function ModernPromptComposer({
   const rootRef = useRef<HTMLDivElement | null>(null);
   const fileUploadRef = useRef<HTMLInputElement | null>(null);
   const photoUploadRef = useRef<HTMLInputElement | null>(null);
+  const videoUploadRef = useRef<HTMLInputElement | null>(null);
   const audioUploadRef = useRef<HTMLInputElement | null>(null);
   const imageUrlsRef = useRef<Set<string>>(new Set());
 
@@ -294,11 +473,427 @@ export function ModernPromptComposer({
 
   useEffect(() => {
     const urls = imageUrlsRef.current;
+    const xhrs = videoXhrMapRef.current;
     return () => {
+      for (const xhr of xhrs.values()) {
+        try {
+          xhr.abort();
+        } catch {
+          // ignore
+        }
+      }
+      xhrs.clear();
       for (const url of urls) {
         URL.revokeObjectURL(url);
       }
       urls.clear();
+    };
+  }, []);
+
+  // Keep latest state snapshot accessible to pagehide/beforeunload handlers
+  useEffect(() => {
+    latestStateRef.current = {
+      draft,
+      tags,
+      files: queuedFiles,
+      images: queuedImages,
+      videos: queuedVideos,
+      audioClips,
+      activeAudioId,
+      isRecording,
+      resolvedDraftKey,
+    };
+  }, [draft, tags, queuedFiles, queuedImages, queuedVideos, audioClips, activeAudioId, isRecording, resolvedDraftKey]);
+
+  const uploadVideoToWorkspace = (
+    videoId: string,
+    fileBlob: Blob,
+    fileName: string,
+    projectSlug: string,
+  ) => {
+    const prevXhr = videoXhrMapRef.current.get(videoId);
+    if (prevXhr) {
+      try {
+        prevXhr.abort();
+      } catch {
+        // ignore
+      }
+    }
+
+    setQueuedVideos((prev) =>
+      prev.map((v) =>
+        v.id === videoId
+          ? { ...v, uploadStatus: "uploading", uploadProgress: 2, uploadError: undefined }
+          : v,
+      ),
+    );
+
+    const form = new FormData();
+    form.append("file", fileBlob, fileName);
+    form.append("project", projectSlug);
+
+    const xhr = new XMLHttpRequest();
+    videoXhrMapRef.current.set(videoId, xhr);
+    xhr.open("POST", "/api/coding/live/upload", true);
+    xhr.setRequestHeader("x-gyra-client", "gyra-forge");
+    const token = getWorkspaceUserAuthToken();
+    if (token) {
+      xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+      xhr.setRequestHeader("x-gyra-user-token", token);
+    }
+
+    xhr.upload.onprogress = (ev) => {
+      if (ev.lengthComputable && ev.total > 0) {
+        const pct = Math.max(2, Math.min(99, Math.round((ev.loaded / ev.total) * 100)));
+        setQueuedVideos((prev) =>
+          prev.map((v) =>
+            v.id === videoId && v.uploadStatus === "uploading"
+              ? { ...v, uploadProgress: pct }
+              : v,
+          ),
+        );
+      }
+    };
+
+    xhr.onload = () => {
+      videoXhrMapRef.current.delete(videoId);
+      try {
+        const parsed = JSON.parse(xhr.responseText || "{}") as {
+          ok?: boolean;
+          path?: string;
+          error?: string;
+        };
+        if (xhr.status >= 200 && xhr.status < 300 && parsed.ok && parsed.path) {
+          setQueuedVideos((prev) =>
+            prev.map((v) =>
+              v.id === videoId
+                ? {
+                    ...v,
+                    uploadStatus: "ready",
+                    uploadProgress: 100,
+                    uploadedWorkspacePath: parsed.path,
+                    uploadError: undefined,
+                  }
+                : v,
+            ),
+          );
+          return;
+        }
+        const errMsg = parsed.error || `Upload failed (HTTP ${xhr.status})`;
+        setQueuedVideos((prev) =>
+          prev.map((v) =>
+            v.id === videoId
+              ? { ...v, uploadStatus: "error", uploadError: errMsg }
+              : v,
+          ),
+        );
+      } catch {
+        setQueuedVideos((prev) =>
+          prev.map((v) =>
+            v.id === videoId
+              ? { ...v, uploadStatus: "error", uploadError: `Upload failed (HTTP ${xhr.status})` }
+              : v,
+          ),
+        );
+      }
+    };
+
+    xhr.onerror = () => {
+      videoXhrMapRef.current.delete(videoId);
+      setQueuedVideos((prev) =>
+        prev.map((v) =>
+          v.id === videoId
+            ? { ...v, uploadStatus: "error", uploadError: "Network error — click retry" }
+            : v,
+        ),
+      );
+    };
+
+    xhr.send(form);
+  };
+
+  // Hydrate persisted text, tags, files, images, videos, and voice notes (VN) whenever draftKey changes
+  useEffect(() => {
+    let cancelled = false;
+    hydratedDraftKeyRef.current = null;
+
+    // 1. Instant 0ms restore of typed text & tags from localStorage mirror
+    const syncSaved = loadComposerTextSync(resolvedDraftKey);
+    if (syncSaved) {
+      setDraft(syncSaved.draft);
+      setTags(syncSaved.tags);
+    } else {
+      setDraft("");
+      setTags([]);
+    }
+    setQueuedFiles([]);
+    setQueuedImages([]);
+    setQueuedVideos([]);
+    setAudioClips([]);
+    setActiveAudioId(null);
+
+    // 2. Full binary restoration (VNs, images, videos, files) from IndexedDB
+    void (async () => {
+      const saved = await loadComposerDraftIdb(resolvedDraftKey);
+      if (cancelled) return;
+      if (saved) {
+        if (!syncSaved || saved.updatedAt >= Date.now() - 86_400_000) {
+          if (saved.draft && (!syncSaved || !syncSaved.draft)) {
+            setDraft(saved.draft);
+          }
+          if (saved.tags.length > 0 && (!syncSaved || syncSaved.tags.length === 0)) {
+            setTags(saved.tags);
+          }
+        }
+        setQueuedFiles(saved.files ?? []);
+
+        const restoredImages: QueuedImageAttachment[] = (saved.images ?? []).map((img) => {
+          const previewUrl = URL.createObjectURL(img.blob);
+          imageUrlsRef.current.add(previewUrl);
+          return {
+            id: img.id,
+            name: img.name,
+            sizeBytes: img.sizeBytes,
+            mimeType: img.mimeType,
+            previewUrl,
+            blob: img.blob,
+          };
+        });
+        setQueuedImages(restoredImages);
+
+        const restoredVideos: QueuedVideoAttachment[] = (saved.videos ?? []).map((vid) => {
+          const previewUrl = URL.createObjectURL(vid.blob);
+          imageUrlsRef.current.add(previewUrl);
+          const alreadyUploaded = Boolean(vid.uploadedWorkspacePath);
+          return {
+            id: vid.id,
+            name: vid.name,
+            sizeBytes: vid.sizeBytes,
+            mimeType: vid.mimeType,
+            previewUrl,
+            posterDataUrl: vid.posterDataUrl ?? null,
+            durationSec: vid.durationSec ?? null,
+            width: vid.width ?? null,
+            height: vid.height ?? null,
+            uploadStatus: alreadyUploaded ? "ready" : "uploading",
+            uploadProgress: alreadyUploaded ? 100 : 0,
+            uploadedWorkspacePath: vid.uploadedWorkspacePath,
+            blob: vid.blob,
+          };
+        });
+        setQueuedVideos(restoredVideos);
+
+        const restoredClips: QueuedAudioClip[] = [];
+        for (const clip of saved.audioClips ?? []) {
+          if (clip.blob) {
+            const decoded = await decodeAudioBlobToPeaks(clip.blob, clip.durationSec, clip.peaks);
+            if (cancelled) return;
+            restoredClips.push({
+              id: clip.id,
+              label: clip.label,
+              source: clip.source,
+              audioBuffer: decoded.audioBuffer,
+              blob: clip.blob,
+              peaks: clip.peaks.length > 0 ? clip.peaks : decoded.peaks,
+              durationSec: clip.durationSec || decoded.durationSec,
+              trimStartSec: Math.min(clip.trimStartSec, Math.max(0, (clip.durationSec || decoded.durationSec) - 0.1)),
+              trimEndSec: Math.min(clip.trimEndSec, clip.durationSec || decoded.durationSec),
+              liveTranscript: clip.liveTranscript ?? "",
+            });
+          } else {
+            restoredClips.push({
+              id: clip.id,
+              label: clip.label,
+              source: clip.source,
+              audioBuffer: null,
+              blob: null,
+              peaks: clip.peaks,
+              durationSec: clip.durationSec,
+              trimStartSec: clip.trimStartSec,
+              trimEndSec: clip.trimEndSec,
+              liveTranscript: clip.liveTranscript ?? "",
+            });
+          }
+        }
+        if (cancelled) return;
+        setAudioClips(restoredClips);
+        setActiveAudioId(
+          saved.activeAudioId && restoredClips.some((c) => c.id === saved.activeAudioId)
+            ? saved.activeAudioId
+            : restoredClips[0]?.id ?? null,
+        );
+
+        // Auto-resume any video upload that was interrupted by a page reload
+        for (const vid of restoredVideos) {
+          if (!vid.uploadedWorkspacePath && vid.blob) {
+            uploadVideoToWorkspace(vid.id, vid.blob, vid.name, activeProject.slug);
+          }
+        }
+      }
+      hydratedDraftKeyRef.current = resolvedDraftKey;
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resolvedDraftKey]);
+
+  // Persist typed text & tags synchronously on every edit, and full binary snapshot to IndexedDB
+  useEffect(() => {
+    if (hydratedDraftKeyRef.current !== resolvedDraftKey) return;
+    saveComposerTextSync(resolvedDraftKey, draft, tags);
+
+    if (draftPersistTimerRef.current !== null) {
+      window.clearTimeout(draftPersistTimerRef.current);
+    }
+    draftPersistTimerRef.current = window.setTimeout(() => {
+      void saveComposerDraftIdb({
+        key: resolvedDraftKey,
+        updatedAt: Date.now(),
+        draft,
+        tags,
+        files: queuedFiles,
+        images: queuedImages
+          .filter((img): img is QueuedImageAttachment & { blob: Blob } => Boolean(img.blob))
+          .map((img) => ({
+            id: img.id,
+            name: img.name,
+            sizeBytes: img.sizeBytes,
+            mimeType: img.mimeType,
+            blob: img.blob,
+          })),
+        videos: queuedVideos
+          .filter((vid): vid is QueuedVideoAttachment & { blob: Blob } => Boolean(vid.blob))
+          .map((vid) => ({
+            id: vid.id,
+            name: vid.name,
+            sizeBytes: vid.sizeBytes,
+            mimeType: vid.mimeType,
+            durationSec: vid.durationSec,
+            width: vid.width,
+            height: vid.height,
+            posterDataUrl: vid.posterDataUrl,
+            uploadedWorkspacePath: vid.uploadedWorkspacePath,
+            uploadStatus: vid.uploadStatus,
+            uploadProgress: vid.uploadProgress,
+            blob: vid.blob,
+          })),
+        audioClips: audioClips.map((c) => ({
+          id: c.id,
+          label: c.label,
+          source: c.source,
+          blob: c.blob,
+          peaks: c.peaks,
+          durationSec: c.durationSec,
+          trimStartSec: c.trimStartSec,
+          trimEndSec: c.trimEndSec,
+          liveTranscript: c.liveTranscript,
+        })),
+        activeAudioId,
+      });
+    }, 140);
+
+    return () => {
+      if (draftPersistTimerRef.current !== null) {
+        window.clearTimeout(draftPersistTimerRef.current);
+      }
+    };
+  }, [
+    resolvedDraftKey,
+    draft,
+    tags,
+    queuedFiles,
+    queuedImages,
+    queuedVideos,
+    audioClips,
+    activeAudioId,
+  ]);
+
+  // Emergency flush on reload / tab close (including capturing any active in-progress voice recording!)
+  useEffect(() => {
+    const flushNow = () => {
+      const snap = latestStateRef.current;
+      if (hydratedDraftKeyRef.current !== snap.resolvedDraftKey) return;
+      saveComposerTextSync(snap.resolvedDraftKey, snap.draft, snap.tags);
+
+      const clipsToSave = snap.audioClips.map((c) => ({
+        id: c.id,
+        label: c.label,
+        source: c.source,
+        blob: c.blob,
+        peaks: c.peaks,
+        durationSec: c.durationSec,
+        trimStartSec: c.trimStartSec,
+        trimEndSec: c.trimEndSec,
+        liveTranscript: c.liveTranscript,
+      }));
+
+      if (snap.isRecording && recordChunksRef.current.length > 0) {
+        const inProgressBlob = new Blob(recordChunksRef.current, {
+          type: mediaRecorderRef.current?.mimeType || "audio/webm",
+        });
+        const approxDur = Math.max(0.5, Math.round((recordRawLevelsRef.current.length * 0.075) * 10) / 10);
+        clipsToSave.push({
+          id: `vn-recovered-${Date.now()}`,
+          label: nextVoiceNoteLabel(clipsToSave),
+          source: "recorded",
+          blob: inProgressBlob,
+          peaks: normalizeWaveformPeaks(recordRawLevelsRef.current, 52),
+          durationSec: approxDur,
+          trimStartSec: 0,
+          trimEndSec: approxDur,
+          liveTranscript: liveSpeechTextRef.current.trim(),
+        });
+      }
+
+      void saveComposerDraftIdb({
+        key: snap.resolvedDraftKey,
+        updatedAt: Date.now(),
+        draft: snap.draft,
+        tags: snap.tags,
+        files: snap.files,
+        images: snap.images
+          .filter((img): img is QueuedImageAttachment & { blob: Blob } => Boolean(img.blob))
+          .map((img) => ({
+            id: img.id,
+            name: img.name,
+            sizeBytes: img.sizeBytes,
+            mimeType: img.mimeType,
+            blob: img.blob,
+          })),
+        videos: snap.videos
+          .filter((vid): vid is QueuedVideoAttachment & { blob: Blob } => Boolean(vid.blob))
+          .map((vid) => ({
+            id: vid.id,
+            name: vid.name,
+            sizeBytes: vid.sizeBytes,
+            mimeType: vid.mimeType,
+            durationSec: vid.durationSec,
+            width: vid.width,
+            height: vid.height,
+            posterDataUrl: vid.posterDataUrl,
+            uploadedWorkspacePath: vid.uploadedWorkspacePath,
+            uploadStatus: vid.uploadStatus,
+            uploadProgress: vid.uploadProgress,
+            blob: vid.blob,
+          })),
+        audioClips: clipsToSave,
+        activeAudioId: snap.activeAudioId ?? clipsToSave[clipsToSave.length - 1]?.id ?? null,
+      });
+    };
+
+    const onVisChange = () => {
+      if (document.visibilityState === "hidden") flushNow();
+    };
+
+    window.addEventListener("pagehide", flushNow);
+    window.addEventListener("beforeunload", flushNow);
+    document.addEventListener("visibilitychange", onVisChange);
+    return () => {
+      window.removeEventListener("pagehide", flushNow);
+      window.removeEventListener("beforeunload", flushNow);
+      document.removeEventListener("visibilitychange", onVisChange);
     };
   }, []);
 
@@ -431,11 +1026,12 @@ export function ModernPromptComposer({
 
   const ingestFilesIntoPromptBox = async (
     fileList: FileList | File[] | null,
-    forcedCategory?: "image" | "audio" | "text",
+    forcedCategory?: "image" | "video" | "audio" | "text",
   ) => {
     if (!fileList || fileList.length === 0) return;
     const incoming = Array.from(fileList);
     const addedImages: QueuedImageAttachment[] = [];
+    const addedVideos: Array<{ item: QueuedVideoAttachment; file: File }> = [];
     const addedTextFiles: QueuedTextFileAttachment[] = [];
     const addedAudioClips: QueuedAudioClip[] = [];
 
@@ -451,6 +1047,29 @@ export function ModernPromptComposer({
           sizeBytes: file.size,
           mimeType: file.type || "image/png",
           previewUrl,
+          blob: file,
+        });
+      } else if (kind === "video") {
+        const vidId = nextAttachmentId("vid");
+        const previewUrl = URL.createObjectURL(file);
+        imageUrlsRef.current.add(previewUrl);
+        const meta = await extractVideoMetadata(file);
+        addedVideos.push({
+          file,
+          item: {
+            id: vidId,
+            name: file.name,
+            sizeBytes: file.size,
+            mimeType: file.type || "video/mp4",
+            previewUrl,
+            posterDataUrl: meta.posterDataUrl,
+            durationSec: meta.durationSec,
+            width: meta.width,
+            height: meta.height,
+            uploadStatus: "uploading",
+            uploadProgress: 2,
+            blob: file,
+          },
         });
       } else if (kind === "audio") {
         const decoded = await decodeAudioBlobToPeaks(file, 4.0, []);
@@ -486,6 +1105,12 @@ export function ModernPromptComposer({
     if (addedImages.length > 0) {
       setQueuedImages((prev) => [...prev, ...addedImages]);
     }
+    if (addedVideos.length > 0) {
+      setQueuedVideos((prev) => [...prev, ...addedVideos.map((v) => v.item)]);
+      for (const { item, file } of addedVideos) {
+        uploadVideoToWorkspace(item.id, file, file.name, activeProject.slug);
+      }
+    }
     if (addedTextFiles.length > 0) {
       setQueuedFiles((prev) => [...prev, ...addedTextFiles]);
     }
@@ -494,10 +1119,13 @@ export function ModernPromptComposer({
       setActiveAudioId(addedAudioClips[addedAudioClips.length - 1].id);
     }
 
-    const totalAdded = addedImages.length + addedTextFiles.length + addedAudioClips.length;
+    const totalAdded =
+      addedImages.length + addedVideos.length + addedTextFiles.length + addedAudioClips.length;
     if (totalAdded > 0) {
       onNotify?.(
-        `Staged ${totalAdded} item${totalAdded > 1 ? "s" : ""} in prompt — press Send when ready`,
+        addedVideos.length > 0
+          ? `Uploading ${addedVideos.length} video${addedVideos.length > 1 ? "s" : ""} into workspace…`
+          : `Staged ${totalAdded} item${totalAdded > 1 ? "s" : ""} in prompt — press Send when ready`,
       );
     }
     setAddOpen(false);
@@ -514,8 +1142,105 @@ export function ModernPromptComposer({
     });
   };
 
+  const removeQueuedVideo = (id: string) => {
+    const activeXhr = videoXhrMapRef.current.get(id);
+    if (activeXhr) {
+      try {
+        activeXhr.abort();
+      } catch {
+        // ignore
+      }
+      videoXhrMapRef.current.delete(id);
+    }
+    if (previewVideoId === id) setPreviewVideoId(null);
+    setQueuedVideos((prev) => {
+      const target = prev.find((v) => v.id === id);
+      if (target) {
+        URL.revokeObjectURL(target.previewUrl);
+        imageUrlsRef.current.delete(target.previewUrl);
+      }
+      return prev.filter((v) => v.id !== id);
+    });
+  };
+
   const removeQueuedFile = (id: string) => {
     setQueuedFiles((prev) => prev.filter((f) => f.id !== id));
+  };
+
+  const stageSmartLinkPreview = (rawUrl: string) => {
+    const { cleanUrl } = stripTrailingUrlPunctuation(rawUrl.trim());
+    const safe = sanitizeLinkHref(cleanUrl);
+    if (!safe || safe.kind !== "external") return;
+    const canonical = safe.safeHref;
+    const dom = formatCompactUrlDisplay(canonical, 36).domain;
+    const linkId = nextAttachmentId("lnk");
+
+    setQueuedLinks((prev) => {
+      if (prev.some((l) => l.url === canonical)) return prev;
+      return [
+        ...prev.slice(-4),
+        {
+          id: linkId,
+          url: canonical,
+          title: dom,
+          domain: dom,
+          loading: true,
+        },
+      ];
+    });
+
+    void fetchLinkPreviewClient(canonical).then((meta) => {
+      setQueuedLinks((prev) =>
+        prev.map((item) => {
+          if (item.id !== linkId) return item;
+          if (!meta) return { ...item, loading: false };
+          return {
+            ...item,
+            url: meta.url || item.url,
+            title: item.customTitle ? item.title : meta.title || item.title,
+            domain: meta.domain || item.domain,
+            description: meta.description,
+            image: meta.image,
+            siteName: meta.siteName,
+            loading: false,
+          };
+        }),
+      );
+    });
+  };
+
+  const startEditLink = (item: QueuedLinkPreview) => {
+    setEditingLinkId(item.id);
+    setEditLinkTitle(item.title);
+    setEditLinkUrl(item.url);
+  };
+
+  const saveEditedLink = (id: string) => {
+    const nextTitle = editLinkTitle.trim();
+    const rawNextUrl = editLinkUrl.trim();
+    const safeNext = sanitizeLinkHref(rawNextUrl);
+    setQueuedLinks((prev) =>
+      prev.map((item) => {
+        if (item.id !== id) return item;
+        const resolvedUrl =
+          safeNext && safeNext.kind === "external" ? safeNext.safeHref : item.url;
+        const resolvedDomain = formatCompactUrlDisplay(resolvedUrl, 36).domain;
+        return {
+          ...item,
+          url: resolvedUrl,
+          domain: resolvedDomain,
+          title: nextTitle || resolvedDomain,
+          customTitle: true,
+          loading: false,
+        };
+      }),
+    );
+    setEditingLinkId(null);
+  };
+
+  const removeQueuedLink = (id: string) => {
+    if (editingLinkId === id) setEditingLinkId(null);
+    setQueuedLinks((prev) => prev.filter((l) => l.id !== id));
   };
 
   const handleRemoveAudioClip = (clipId: string) => {
@@ -526,6 +1251,117 @@ export function ModernPromptComposer({
     });
   };
 
+  const uploadImageBlobToWorkspace = async (
+    blob: Blob,
+    fileName: string,
+    projectSlug: string,
+  ): Promise<string | undefined> => {
+    try {
+      const form = new FormData();
+      form.append("project", projectSlug);
+      form.append("file", blob, fileName);
+      const token = getWorkspaceUserAuthToken();
+      const headers: Record<string, string> = { "x-gyra-client": "1" };
+      if (token) headers["Authorization"] = `Bearer ${token}`;
+      const res = await fetch("/api/coding/live/upload", {
+        method: "POST",
+        headers,
+        body: form,
+      });
+      if (!res.ok) return undefined;
+      const data = (await res.json()) as { ok?: boolean; path?: string };
+      return data.ok && data.path ? data.path : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+
+  const handleSaveMediaEditor = (result: MediaAnnotatorSaveResult) => {
+    const editingTarget = activeMediaEditor;
+    setActiveMediaEditor(null);
+    if (!editingTarget) return;
+
+    if (result.kind === "image" && result.blob) {
+      imageUrlsRef.current.add(result.previewUrl);
+      const noteParts: string[] = [];
+      if (result.cropped) noteParts.push("cropped");
+      if (result.annotationCount > 0) {
+        noteParts.push(
+          `annotated with ${result.annotationCount} visual callout${result.annotationCount === 1 ? "" : "s"}`,
+        );
+      }
+      const annotatedNote = noteParts.length > 0 ? noteParts.join(" & ") : undefined;
+      setQueuedImages((prev) =>
+        prev.map((img) => {
+          if (img.id !== editingTarget.id) return img;
+          if (img.previewUrl && img.previewUrl.startsWith("blob:")) {
+            URL.revokeObjectURL(img.previewUrl);
+            imageUrlsRef.current.delete(img.previewUrl);
+          }
+          return {
+            ...img,
+            name: result.name,
+            sizeBytes: result.sizeBytes,
+            mimeType: result.mimeType,
+            previewUrl: result.previewUrl,
+            blob: result.blob,
+            uploadedWorkspacePath: undefined,
+            annotatedNote,
+          };
+        }),
+      );
+      onNotify?.(
+        annotatedNote
+          ? `Updated ${result.name} (${annotatedNote})`
+          : `Saved edited image ${result.name}`,
+      );
+      return;
+    }
+
+    if (result.kind === "video") {
+      setQueuedVideos((prev) =>
+        prev.map((vid) => {
+          if (vid.id !== editingTarget.id) return vid;
+          return {
+            ...vid,
+            name: result.name,
+            sizeBytes: result.sizeBytes || vid.sizeBytes,
+            mimeType: result.mimeType || vid.mimeType,
+            previewUrl: result.previewUrl,
+            durationSec: result.durationSec ?? vid.durationSec,
+            posterDataUrl: result.posterDataUrl ?? vid.posterDataUrl,
+            uploadedWorkspacePath: result.uploadedWorkspacePath ?? vid.uploadedWorkspacePath,
+            uploadStatus: "ready",
+            uploadProgress: 100,
+            uploadError: undefined,
+          };
+        }),
+      );
+
+      if (result.annotatedFrameImage) {
+        imageUrlsRef.current.add(result.annotatedFrameImage.previewUrl);
+        setQueuedImages((prev) => [
+          ...prev,
+          {
+            id: nextAttachmentId("img"),
+            name: result.annotatedFrameImage!.name,
+            sizeBytes: result.annotatedFrameImage!.sizeBytes,
+            mimeType: result.annotatedFrameImage!.mimeType,
+            previewUrl: result.annotatedFrameImage!.previewUrl,
+            blob: result.annotatedFrameImage!.blob,
+            annotatedNote: `annotated video keyframe (${result.annotationCount} callout${result.annotationCount === 1 ? "" : "s"})`,
+          },
+        ]);
+      }
+
+      onNotify?.(
+        result.trimmedRange
+          ? `Saved cut video ${result.name}`
+          : `Saved annotated video ${result.name}`,
+      );
+    }
+  };
+
   const handleSend = async () => {
     if (isRecording) {
       stopVoiceRecording(false);
@@ -533,11 +1369,19 @@ export function ModernPromptComposer({
     }
 
     const clean = draft.trim();
+    const hasUploadingVideo = queuedVideos.some((v) => v.uploadStatus === "uploading");
+    if (hasUploadingVideo) {
+      onNotify?.("Wait for video upload to finish before sending");
+      return;
+    }
+
     const hasAnything =
       Boolean(clean) ||
       tags.length > 0 ||
       queuedImages.length > 0 ||
+      queuedVideos.length > 0 ||
       queuedFiles.length > 0 ||
+      queuedLinks.length > 0 ||
       audioClips.length > 0;
     if (!hasAnything || submittingQueue) return;
 
@@ -570,11 +1414,44 @@ export function ModernPromptComposer({
         onNotify?.("Audio queued into prompt — configure GROQ_API_KEY for automatic transcription");
       }
 
+      let draftWithSmartLinks = clean;
+      const unreferencedSmartLinks: string[] = [];
+      for (const lnk of queuedLinks) {
+        const safeTitle = lnk.title.replace(/[\[\]\r\n]/g, "").trim() || lnk.domain;
+        const mdLink = `[${safeTitle}](${lnk.url})`;
+        if (draftWithSmartLinks.includes(lnk.url)) {
+          draftWithSmartLinks = draftWithSmartLinks.split(lnk.url).join(mdLink);
+        } else {
+          unreferencedSmartLinks.push(mdLink);
+        }
+      }
+      if (unreferencedSmartLinks.length > 0) {
+        draftWithSmartLinks = draftWithSmartLinks
+          ? `${draftWithSmartLinks}\n${unreferencedSmartLinks.join("  ")}`
+          : unreferencedSmartLinks.join("  ");
+      }
+
+      let uploadedImages = queuedImages;
+      if (queuedImages.length > 0) {
+        uploadedImages = await Promise.all(
+          queuedImages.map(async (img) => {
+            if (img.uploadedWorkspacePath || !img.blob) return img;
+            const savedPath = await uploadImageBlobToWorkspace(
+              img.blob,
+              img.name,
+              activeProject.slug,
+            );
+            return savedPath ? { ...img, uploadedWorkspacePath: savedPath } : img;
+          }),
+        );
+      }
+
       const finalPrompt = buildMultiAttachmentPromptBundle({
-        draftText: clean,
+        draftText: draftWithSmartLinks,
         tagLabels: tags.map((t) => t.label),
         uploadedFilePaths: uploadedPaths,
-        images: queuedImages,
+        images: uploadedImages,
+        videos: queuedVideos,
         audioResults,
       });
 
@@ -586,13 +1463,22 @@ export function ModernPromptComposer({
         URL.revokeObjectURL(img.previewUrl);
         imageUrlsRef.current.delete(img.previewUrl);
       }
+      for (const vid of queuedVideos) {
+        URL.revokeObjectURL(vid.previewUrl);
+        imageUrlsRef.current.delete(vid.previewUrl);
+      }
       setDraft("");
       setTags([]);
       setQueuedImages([]);
+      setQueuedVideos([]);
       setQueuedFiles([]);
+      setQueuedLinks([]);
+      setEditingLinkId(null);
       setAudioClips([]);
       setActiveAudioId(null);
+      setPreviewVideoId(null);
       setPicker(null);
+      void clearComposerDraftIdb(resolvedDraftKey);
     } finally {
       setSubmittingQueue(false);
     }
@@ -980,79 +1866,87 @@ export function ModernPromptComposer({
     }
   };
 
-  // Gyra's native deep cool obsidian matte palette (matches #09090B canvas seamlessly — zero glass, zero warm brown clash)
+  // Seamless dash-canvas matte prompt box with quiet hairline (matches Antigravity)
   const frameClass = dark
     ? isDraggingFiles
-      ? "rounded-[18px] border border-sky-400/45 bg-[#151820]"
-      : "rounded-[18px] border border-white/[0.09] bg-[#111216] focus-within:border-white/[0.19]"
+      ? "rounded-[14px] border border-white/[0.22] bg-[#121318]"
+      : "rounded-[14px] border border-white/[0.07] bg-[#0F1014] focus-within:border-white/[0.14]"
     : isDraggingFiles
-      ? "rounded-[18px] border border-[#2563EB]/50 bg-[#F8FAFC]"
-      : "rounded-[18px] border border-slate-200 bg-white focus-within:border-slate-400";
+      ? "rounded-[14px] border border-zinc-400 bg-[#F8F6F1]"
+      : "rounded-[14px] border border-[#DDD9D0] bg-[#FAF8F4] focus-within:border-zinc-400";
 
+  // Mature opaque matte charcoal-graphite surfaces (zero glass, zero flashy neon accents)
   const popoverBg = dark
-    ? "border-white/[0.1] bg-[#121318] text-[#F1F3F8] shadow-[0_18px_42px_rgba(0,0,0,0.72)]"
-    : "border-slate-200 bg-white text-slate-900 shadow-[0_14px_34px_rgba(15,23,42,0.12)]";
+    ? "border-white/[0.11] bg-[#15161A] text-[#E6E7EC] shadow-[0_14px_32px_rgba(0,0,0,0.72)]"
+    : "border-[#D6D2C9] bg-[#F7F5F0] text-[#17181C] shadow-[0_12px_28px_rgba(15,23,42,0.12)]";
 
   const tileBg = dark
-    ? "bg-[#181A21] border-white/[0.07] hover:bg-[#1F222B] text-[#EEF1F7]"
-    : "bg-slate-50 border-slate-200 hover:bg-slate-100 text-slate-900";
+    ? "bg-[#1B1C21] border-white/[0.08] hover:bg-[#22242A] text-[#E6E7EC]"
+    : "bg-[#EFECE6] border-[#DDD8CE] hover:bg-[#E7E3DA] text-[#17181C]";
 
-  const muted = dark ? "text-[#8C93A3]" : "text-slate-500";
+  const muted = dark ? "text-[#8B8F9A]" : "text-[#585E6B]";
   const iconBtn = dark
-    ? "text-[#9FA6B5] hover:bg-white/[0.07] hover:text-[#F4F6FA]"
-    : "text-slate-600 hover:bg-black/[0.05] hover:text-slate-950";
+    ? "text-[#9A9FA9] hover:bg-white/[0.06] hover:text-[#ECEEF2]"
+    : "text-[#525866] hover:bg-black/[0.05] hover:text-[#111317]";
 
   const tokenBarColor =
     tokenUsage.severity === "critical"
       ? dark
-        ? "#FB7185"
-        : "#DC2626"
+        ? "#C26B72"
+        : "#B54850"
       : tokenUsage.severity === "caution"
         ? dark
-          ? "#F59E0B"
-          : "#B45309"
+          ? "#C29B5C"
+          : "#A17635"
         : dark
-          ? "#38BDF8"
-          : "#0F6CBD";
+          ? "#7B8A9C"
+          : "#5F6F82";
 
   const tokenTextClass =
     tokenUsage.severity === "critical"
       ? dark
-        ? "text-rose-400"
-        : "text-rose-700"
+        ? "text-[#D48A90]"
+        : "text-[#A34249]"
       : tokenUsage.severity === "caution"
         ? dark
-          ? "text-amber-300"
-          : "text-amber-700"
+          ? "text-[#CFB07A]"
+          : "text-[#8C652B]"
         : muted;
 
-  const tokenLinearPct = Math.max(8, Math.min(100, tokenUsage.percentUsed));
+  const tokenLinearPct = tokenUsage.unlimited
+    ? 28
+    : Math.max(8, Math.min(100, tokenUsage.percentUsed));
 
-  const sendBtn =
-    variant === "atelier"
-      ? dark
-        ? "bg-[#F1F5F9] text-[#0B0D12] hover:bg-white disabled:bg-white/[0.07] disabled:text-white/25"
-        : "bg-[#11141B] text-white hover:bg-[#1E293B] disabled:bg-black/[0.07] disabled:text-black/30"
-      : "bg-[#2563EB] text-white hover:bg-[#1D4ED8] disabled:bg-white/[0.07] disabled:text-white/25";
+  const sendBtn = dark
+    ? "bg-[#E2E4E8] text-[#111215] hover:bg-white disabled:bg-white/[0.06] disabled:text-white/25"
+    : "bg-[#1C1E22] text-[#F5F5F4] hover:bg-[#111215] disabled:bg-black/[0.07] disabled:text-black/30";
 
-  const totalQueued = getTotalQueuedAttachmentCount({
-    audioCount: audioClips.length,
-    imageCount: queuedImages.length,
-    fileCount: queuedFiles.length,
-    tagCount: tags.length,
-  });
+  const hasUploadingVideo = queuedVideos.some((v) => v.uploadStatus === "uploading");
+  const totalQueued =
+    getTotalQueuedAttachmentCount({
+      audioCount: audioClips.length,
+      imageCount: queuedImages.length,
+      videoCount: queuedVideos.length,
+      fileCount: queuedFiles.length,
+      tagCount: tags.length,
+    }) + queuedLinks.length;
 
   const hasTrayItems =
     tags.length > 0 ||
     queuedImages.length > 0 ||
+    queuedVideos.length > 0 ||
     queuedFiles.length > 0 ||
+    queuedLinks.length > 0 ||
     audioClips.length > 0 ||
     isRecording;
 
+  const activePreviewVideo = previewVideoId
+    ? queuedVideos.find((v) => v.id === previewVideoId) ?? null
+    : null;
+
   const canSend =
-    Boolean(draft.trim()) ||
-    totalQueued > 0 ||
-    isRecording;
+    !hasUploadingVideo &&
+    (Boolean(draft.trim()) || totalQueued > 0 || isRecording);
 
   return (
     <div ref={rootRef} className="relative space-y-2">
@@ -1074,6 +1968,18 @@ export function ModernPromptComposer({
         multiple
         onChange={(e) => {
           void ingestFilesIntoPromptBox(e.target.files, "image");
+          e.target.value = "";
+        }}
+        className="hidden"
+      />
+      <input
+        ref={videoUploadRef}
+        type="file"
+        accept="video/*"
+        multiple
+        data-testid="composer-video-input"
+        onChange={(e) => {
+          void ingestFilesIntoPromptBox(e.target.files, "video");
           e.target.value = "";
         }}
         className="hidden"
@@ -1160,7 +2066,7 @@ export function ModernPromptComposer({
         <div
           role="dialog"
           aria-label="Add to prompt"
-          className={`absolute bottom-[calc(100%+10px)] left-0 z-50 w-full max-w-[352px] overflow-hidden rounded-2xl border p-3 space-y-2.5 ${popoverBg}`}
+          className={`absolute bottom-[calc(100%+10px)] left-0 z-[70] w-full max-w-[352px] overflow-hidden rounded-2xl border p-3 space-y-2.5 ${popoverBg}`}
         >
           <div className="flex items-center justify-between">
             <span className="text-[12.5px] font-semibold tracking-tight">Add to prompt</span>
@@ -1177,42 +2083,51 @@ export function ModernPromptComposer({
             </button>
           </div>
 
-          {/* 4 Direct Multi-Prompt Attachment Tiles */}
-          <div className="grid grid-cols-4 gap-1.5">
+          {/* 5 Direct Multi-Prompt Attachment Tiles */}
+          <div className="grid grid-cols-5 gap-1.5">
             <button
               type="button"
               onClick={() => fileUploadRef.current?.click()}
-              className={`flex flex-col items-center justify-center gap-1 rounded-xl border py-2.5 px-1.5 cursor-pointer transition-colors ${tileBg}`}
+              className={`flex flex-col items-center justify-center gap-1 rounded-xl border py-2.5 px-1 cursor-pointer transition-colors ${tileBg}`}
             >
               <FileUp className="h-4 w-4" />
-              <span className="text-[11px] font-medium">Files</span>
+              <span className="text-[10.5px] font-medium">Files</span>
             </button>
 
             <button
               type="button"
               onClick={() => photoUploadRef.current?.click()}
-              className={`flex flex-col items-center justify-center gap-1 rounded-xl border py-2.5 px-1.5 cursor-pointer transition-colors ${tileBg}`}
+              className={`flex flex-col items-center justify-center gap-1 rounded-xl border py-2.5 px-1 cursor-pointer transition-colors ${tileBg}`}
             >
               <ImageIcon className="h-4 w-4" />
-              <span className="text-[11px] font-medium">Photos</span>
+              <span className="text-[10.5px] font-medium">Photos</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => videoUploadRef.current?.click()}
+              className={`flex flex-col items-center justify-center gap-1 rounded-xl border py-2.5 px-1 cursor-pointer transition-colors ${tileBg}`}
+            >
+              <Film className="h-4 w-4" />
+              <span className="text-[10.5px] font-medium">Video</span>
             </button>
 
             <button
               type="button"
               onClick={() => audioUploadRef.current?.click()}
-              className={`flex flex-col items-center justify-center gap-1 rounded-xl border py-2.5 px-1.5 cursor-pointer transition-colors ${tileBg}`}
+              className={`flex flex-col items-center justify-center gap-1 rounded-xl border py-2.5 px-1 cursor-pointer transition-colors ${tileBg}`}
             >
               <FileAudio className="h-4 w-4" />
-              <span className="text-[11px] font-medium">Audio</span>
+              <span className="text-[10.5px] font-medium">Audio</span>
             </button>
 
             <button
               type="button"
               onClick={() => void startVoiceRecording()}
-              className={`flex flex-col items-center justify-center gap-1 rounded-xl border py-2.5 px-1.5 cursor-pointer transition-colors ${tileBg}`}
+              className={`flex flex-col items-center justify-center gap-1 rounded-xl border py-2.5 px-1 cursor-pointer transition-colors ${tileBg}`}
             >
               <Mic className="h-4 w-4" />
-              <span className="text-[11px] font-medium">Voice</span>
+              <span className="text-[10.5px] font-medium">Voice</span>
             </button>
           </div>
 
@@ -1420,7 +2335,7 @@ export function ModernPromptComposer({
                 aria-label="Toggle web search"
                 onClick={() => onToggleWebSearch(!webSearchEnabled)}
                 className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full cursor-pointer transition-colors ${
-                  webSearchEnabled ? "bg-[#2563EB]" : dark ? "bg-white/15" : "bg-slate-300"
+                  webSearchEnabled ? (dark ? "bg-[#6E7F91]" : "bg-[#3A434D]") : dark ? "bg-white/15" : "bg-zinc-300"
                 }`}
               >
                 <span
@@ -1467,7 +2382,7 @@ export function ModernPromptComposer({
                 aria-label="Toggle workspace memory"
                 onClick={() => onToggleMemory(!memoryEnabled)}
                 className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full cursor-pointer transition-colors ${
-                  memoryEnabled ? "bg-[#2563EB]" : dark ? "bg-white/15" : "bg-slate-300"
+                  memoryEnabled ? (dark ? "bg-[#6E7F91]" : "bg-[#3A434D]") : dark ? "bg-white/15" : "bg-zinc-300"
                 }`}
               >
                 <span
@@ -1491,6 +2406,247 @@ export function ModernPromptComposer({
           onDismiss={onDismissQuestionFlow}
         />
       )}
+
+      {/* Antigravity-Grade Collapsible Matte Queued Messages & Live Steering Dock */}
+      {!hero && queuedPrompts.length > 0 && (() => {
+        const steeringCount = queuedPrompts.filter((q) => q.status === "steering").length;
+        const headerSubtitle =
+          steeringCount > 0
+            ? isRunning
+              ? "Steering active run cleanly"
+              : "Sending next"
+            : "Sends after agent finishes working";
+        return (
+          <div
+            role="region"
+            aria-label="Queued messages"
+            data-testid="prompt-queue-dock"
+            className={`overflow-hidden rounded-2xl border transition-colors ${
+              dark
+                ? "border-white/[0.08] bg-[#121318] text-[#D7D9E0]"
+                : "border-[#DDD9D0] bg-[#F7F6F2] text-[#1D1F24]"
+            }`}
+          >
+            {/* Collapsible Header Bar (`Queued Messages  [3]  Sends after agent finishes working   v`) */}
+            <button
+              type="button"
+              data-testid="queue-collapse-toggle"
+              aria-expanded={!queueCollapsed}
+              onClick={() => setQueueCollapsed((prev) => !prev)}
+              className={`flex w-full min-w-0 items-center justify-between gap-2 px-3.5 py-2 text-left cursor-pointer transition-colors touch-manipulation ${
+                dark ? "hover:bg-white/[0.025]" : "hover:bg-black/[0.025]"
+              }`}
+            >
+              <div className="flex min-w-0 flex-1 items-center gap-2">
+                <span
+                  className={`shrink-0 text-[12px] font-medium ${
+                    dark ? "text-[#B8BECB]" : "text-[#3C424F]"
+                  }`}
+                >
+                  Queued Messages
+                </span>
+                <span
+                  data-testid="queue-count-badge"
+                  className={`inline-flex shrink-0 items-center justify-center rounded-md px-1.5 py-0.5 font-mono text-[10.5px] font-medium leading-none tabular-nums ${
+                    dark
+                      ? "bg-white/[0.08] text-[#D8DCE6]"
+                      : "bg-black/[0.07] text-[#282D38]"
+                  }`}
+                >
+                  {queuedPrompts.length}
+                </span>
+                <span className={`min-w-0 truncate text-[11.5px] ${muted}`}>
+                  {headerSubtitle}
+                </span>
+              </div>
+              <ChevronDown
+                className={`h-3.5 w-3.5 shrink-0 transition-transform duration-150 ${muted} ${
+                  queueCollapsed ? "rotate-180" : ""
+                }`}
+              />
+            </button>
+
+            {/* Stacked Breathable 2-Line Queued Rows (fits 3 comfortably, scrolls smoothly when piled higher) */}
+            {!queueCollapsed && (
+              <div
+                className={`gyra-code-scroll max-h-[216px] overflow-y-auto px-3.5 pb-2.5 pt-0.5 space-y-2.5 ${
+                  dark ? "border-t border-white/[0.045]" : "border-t border-black/[0.05]"
+                }`}
+              >
+                {queuedPrompts.map((item) => {
+                  const isSteering = item.status === "steering";
+                  const { cleanText, mediaItems } = extractChatMediaAttachments(
+                    item.text,
+                    activeProject?.slug,
+                  );
+                  const firstMedia = mediaItems[0];
+                  const displayPromptText =
+                    cleanText ||
+                    (mediaItems.length === 1
+                      ? firstMedia.name
+                      : mediaItems.length > 1
+                        ? `${mediaItems.length} media attachments`
+                        : item.text);
+                  return (
+                    <div
+                      key={item.id}
+                      data-testid="queued-prompt-row"
+                      data-queue-status={item.status}
+                      className="group flex items-center justify-between gap-2.5 pt-1.5 first:pt-1 min-w-0"
+                    >
+                      {firstMedia && (
+                        <div
+                          data-testid="queued-media-thumb"
+                          className={`relative h-8 w-8 shrink-0 overflow-hidden rounded-lg border ${
+                            dark
+                              ? "border-white/[0.12] bg-[#0B0C10]"
+                              : "border-black/[0.12] bg-[#ECEAE2]"
+                          }`}
+                        >
+                          {firstMedia.kind === "video" && firstMedia.rawUrl ? (
+                            <>
+                              <video
+                                src={firstMedia.rawUrl}
+                                muted
+                                playsInline
+                                preload="metadata"
+                                className="h-full w-full object-cover"
+                              />
+                              <span
+                                aria-hidden="true"
+                                className="absolute inset-0 flex items-center justify-center bg-black/35 text-white"
+                              >
+                                <Play className="h-3 w-3 fill-current" />
+                              </span>
+                            </>
+                          ) : firstMedia.rawUrl ? (
+                            <img
+                              src={firstMedia.rawUrl}
+                              alt={firstMedia.name}
+                              loading="lazy"
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <span
+                              aria-hidden="true"
+                              className={`flex h-full w-full items-center justify-center ${muted}`}
+                            >
+                              {firstMedia.kind === "video" ? (
+                                <Film className="h-3.5 w-3.5" />
+                              ) : (
+                                <ImageIcon className="h-3.5 w-3.5" />
+                              )}
+                            </span>
+                          )}
+                          {mediaItems.length > 1 && (
+                            <span className="absolute bottom-0 right-0 rounded-tl bg-black/75 px-1 py-px font-mono text-[9px] font-semibold leading-none text-white tabular-nums">
+                              +{mediaItems.length - 1}
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        {isSteering && (
+                          <div className="inline-flex items-center gap-1.5 text-[10.5px] font-medium">
+                            <span
+                              aria-hidden="true"
+                              className={`h-1.5 w-1.5 rounded-full animate-pulse ${
+                                dark ? "bg-[#C2B290]" : "bg-[#8A7550]"
+                              }`}
+                            />
+                            <span className={dark ? "text-[#C9BC9E]" : "text-[#7A6642]"}>
+                              Steering now
+                            </span>
+                          </div>
+                        )}
+                        <p
+                          title={displayPromptText}
+                          className={`m-0 line-clamp-2 break-words text-[12.5px] leading-[1.45] ${
+                            isSteering
+                              ? dark
+                                ? "text-[#F0F2F6]"
+                                : "text-[#14161A]"
+                              : dark
+                                ? "text-[#D4D7E0]"
+                                : "text-[#22262E]"
+                          }`}
+                        >
+                          {displayPromptText}
+                        </p>
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-0.5">
+                        {isSteering ? (
+                          <>
+                            <button
+                              type="button"
+                              data-testid="steer-revert-btn"
+                              onClick={() => onRevertSteeringToPrompt?.(item.id)}
+                              title="Pull back to prompt box"
+                              aria-label="Pull steering prompt back to prompt box"
+                              className={`flex h-7 w-7 items-center justify-center rounded-lg cursor-pointer transition-colors touch-manipulation ${iconBtn}`}
+                            >
+                              <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.85} />
+                            </button>
+                            <button
+                              type="button"
+                              data-testid="steer-cancel-btn"
+                              onClick={() => onDeleteQueuedPrompt?.(item.id)}
+                              title="Cancel and delete"
+                              aria-label="Cancel and delete steering prompt"
+                              className={`flex h-7 w-7 items-center justify-center rounded-lg cursor-pointer transition-colors touch-manipulation ${iconBtn}`}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" strokeWidth={1.85} />
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              data-testid="queue-steer-btn"
+                              onClick={() => onSteerQueuedPrompt?.(item.id)}
+                              title={isRunning ? "Steer live run now" : "Send now"}
+                              aria-label={isRunning ? "Steer live run now" : "Send now"}
+                              className={`flex h-7 w-7 items-center justify-center rounded-lg cursor-pointer transition-colors touch-manipulation ${
+                                dark
+                                  ? "text-[#9EA5B5] hover:bg-white/[0.07] hover:text-white"
+                                  : "text-[#586070] hover:bg-black/[0.06] hover:text-black"
+                              }`}
+                            >
+                              <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.85} />
+                            </button>
+                            <button
+                              type="button"
+                              data-testid="queue-edit-btn"
+                              onClick={() => onEditQueuedPrompt?.(item.id)}
+                              title="Edit in prompt box"
+                              aria-label="Edit queued prompt"
+                              className={`flex h-7 w-7 items-center justify-center rounded-lg cursor-pointer transition-colors touch-manipulation ${iconBtn}`}
+                            >
+                              <Pencil className="h-3.5 w-3.5" strokeWidth={1.8} />
+                            </button>
+                            <button
+                              type="button"
+                              data-testid="queue-delete-btn"
+                              onClick={() => onDeleteQueuedPrompt?.(item.id)}
+                              title="Delete from queue"
+                              aria-label="Delete queued prompt"
+                              className={`flex h-7 w-7 items-center justify-center rounded-lg cursor-pointer transition-colors touch-manipulation ${iconBtn}`}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" strokeWidth={1.8} />
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Gyra Precision Matte Prompt Box */}
       <div
@@ -1523,9 +2679,147 @@ export function ModernPromptComposer({
               dark ? "border-white/[0.07]" : "border-slate-200/80"
             }`}
           >
-            {/* Compact Horizontal Media & Code File Strip */}
-            {(queuedImages.length > 0 || queuedFiles.length > 0) && (
+            {/* Compact Horizontal Media (Images + Videos) & Code File Strip */}
+            {(queuedImages.length > 0 || queuedVideos.length > 0 || queuedFiles.length > 0) && (
               <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                {queuedVideos.map((vid) => (
+                  <div
+                    key={vid.id}
+                    data-testid="queued-video-card"
+                    data-video-status={vid.uploadStatus}
+                    title={vid.uploadedWorkspacePath ? `Saved to ${vid.uploadedWorkspacePath}` : vid.name}
+                    className={`relative flex shrink-0 items-center gap-2 overflow-hidden rounded-lg border p-1 pr-1.5 ${
+                      vid.uploadStatus === "error"
+                        ? dark
+                          ? "border-rose-500/40 bg-rose-950/25"
+                          : "border-rose-300 bg-rose-50"
+                        : dark
+                          ? "border-white/[0.09] bg-[#0C0D11]"
+                          : "border-slate-200 bg-slate-50"
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setPreviewVideoId(vid.id)}
+                      aria-label={`Preview video ${vid.name}`}
+                      className="relative flex h-9 w-12 shrink-0 items-center justify-center overflow-hidden rounded-md border border-white/[0.08] bg-[#161922] cursor-pointer group"
+                    >
+                      {vid.posterDataUrl ? (
+                        /* eslint-disable-next-line @next/next/no-img-element */
+                        <img
+                          src={vid.posterDataUrl}
+                          alt={vid.name}
+                          className="h-full w-full object-cover opacity-85 group-hover:opacity-100 transition-opacity"
+                        />
+                      ) : (
+                        <Film className="h-4 w-4 text-sky-400" />
+                      )}
+                      <span className="absolute inset-0 flex items-center justify-center bg-black/25">
+                        {vid.uploadStatus === "uploading" ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-300" />
+                        ) : (
+                          <Play className="h-3 w-3 fill-white text-white drop-shadow" />
+                        )}
+                      </span>
+                      {typeof vid.durationSec === "number" && vid.durationSec > 0 && (
+                        <span className="absolute bottom-0.5 right-0.5 rounded bg-black/75 px-1 font-mono text-[8.5px] leading-tight text-white tabular-nums">
+                          {formatVoiceDuration(vid.durationSec)}
+                        </span>
+                      )}
+                    </button>
+
+                    <div className="min-w-0 max-w-[144px]">
+                      <div className={`truncate text-[11.5px] font-medium ${dark ? "text-[#EEF1F7]" : "text-slate-900"}`}>
+                        {vid.name}
+                      </div>
+                      <div className="flex items-center gap-1 font-mono text-[10px] tabular-nums">
+                        {vid.uploadStatus === "uploading" ? (
+                          <span className="text-sky-400" data-testid="video-upload-indicator">
+                            Uploading · {vid.uploadProgress}%
+                          </span>
+                        ) : vid.uploadStatus === "ready" ? (
+                          <span className={dark ? "text-emerald-400" : "text-emerald-700"} data-testid="video-upload-indicator">
+                            Video · {formatAttachmentBytes(vid.sizeBytes)}
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-rose-400" data-testid="video-upload-indicator">
+                            <AlertCircle className="h-2.5 w-2.5 shrink-0" />
+                            <span className="truncate">Upload failed</span>
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {vid.uploadStatus === "error" && vid.blob && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          uploadVideoToWorkspace(vid.id, vid.blob!, vid.name, activeProject.slug)
+                        }
+                        aria-label={`Retry uploading ${vid.name}`}
+                        title={vid.uploadError || "Retry upload"}
+                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-amber-400 hover:bg-white/[0.08] cursor-pointer"
+                      >
+                        <RefreshCw className="h-3 w-3" />
+                      </button>
+                    )}
+
+                    {vid.uploadStatus !== "uploading" && (
+                      <button
+                        type="button"
+                        data-testid="edit-queued-video-btn"
+                        onClick={() =>
+                          setActiveMediaEditor({
+                            kind: "video",
+                            id: vid.id,
+                            name: vid.name,
+                            srcUrl: vid.previewUrl,
+                            mimeType: vid.mimeType,
+                            blob: vid.blob,
+                            uploadedWorkspacePath: vid.uploadedWorkspacePath,
+                            durationSec: vid.durationSec,
+                          })
+                        }
+                        title="Cut & annotate video for AI"
+                        aria-label={`Edit video ${vid.name}`}
+                        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md cursor-pointer transition-colors ${
+                          dark
+                            ? "text-[#9CC0E6] hover:bg-white/[0.08] hover:text-white"
+                            : "text-[#1E4F85] hover:bg-black/[0.06]"
+                        }`}
+                      >
+                        <Scissors className="h-3 w-3" />
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => removeQueuedVideo(vid.id)}
+                      aria-label={`Remove video ${vid.name}`}
+                      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md cursor-pointer transition-colors ${
+                        dark
+                          ? "text-[#8C93A3] hover:bg-white/[0.08] hover:text-white"
+                          : "text-slate-400 hover:bg-black/[0.06] hover:text-slate-900"
+                      }`}
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+
+                    {/* Live linear byte-progress bar pinned along bottom edge while uploading */}
+                    {vid.uploadStatus === "uploading" && (
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-white/[0.08]"
+                      >
+                        <div
+                          className="h-full bg-sky-400 transition-all duration-150"
+                          style={{ width: `${Math.max(4, Math.min(100, vid.uploadProgress))}%` }}
+                        />
+                      </div>
+                    )}
+                  </div>
+                ))}
+
                 {queuedImages.map((img) => (
                   <div
                     key={img.id}
@@ -1536,20 +2830,63 @@ export function ModernPromptComposer({
                         : "border-slate-200 bg-slate-50"
                     }`}
                   >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={img.previewUrl}
-                      alt={img.name}
-                      className="h-8 w-8 shrink-0 rounded-md border border-white/[0.08] bg-[#161922] object-cover"
-                    />
-                    <div className="min-w-0 max-w-[116px]">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setActiveMediaEditor({
+                          kind: "image",
+                          id: img.id,
+                          name: img.name,
+                          srcUrl: img.previewUrl,
+                          mimeType: img.mimeType,
+                          blob: img.blob,
+                          uploadedWorkspacePath: img.uploadedWorkspacePath,
+                        })
+                      }
+                      title="Crop & annotate image for AI"
+                      aria-label={`Edit image ${img.name}`}
+                      className="relative h-8 w-8 shrink-0 overflow-hidden rounded-md border border-white/[0.08] bg-[#161922] cursor-pointer group"
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={img.previewUrl}
+                        alt={img.name}
+                        className="h-full w-full object-cover"
+                      />
+                    </button>
+                    <div className="min-w-0 max-w-[120px]">
                       <div className={`truncate text-[11.5px] font-medium ${dark ? "text-[#EEF1F7]" : "text-slate-900"}`}>
                         {img.name}
                       </div>
-                      <div className={`font-mono text-[10px] tabular-nums ${muted}`}>
+                      <div className={`truncate font-mono text-[10px] tabular-nums ${muted}`}>
+                        {img.annotatedNote ? "Edited · " : ""}
                         {formatAttachmentBytes(img.sizeBytes)}
                       </div>
                     </div>
+                    <button
+                      type="button"
+                      data-testid="edit-queued-image-btn"
+                      onClick={() =>
+                        setActiveMediaEditor({
+                          kind: "image",
+                          id: img.id,
+                          name: img.name,
+                          srcUrl: img.previewUrl,
+                          mimeType: img.mimeType,
+                          blob: img.blob,
+                          uploadedWorkspacePath: img.uploadedWorkspacePath,
+                        })
+                      }
+                      title="Crop & annotate image (arrows, circles, boxes, text)"
+                      aria-label={`Annotate image ${img.name}`}
+                      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md cursor-pointer transition-colors ${
+                        dark
+                          ? "text-[#9CC0E6] hover:bg-white/[0.08] hover:text-white"
+                          : "text-[#1E4F85] hover:bg-black/[0.06]"
+                      }`}
+                    >
+                      <Pencil className="h-3 w-3" />
+                    </button>
                     <button
                       type="button"
                       onClick={() => removeQueuedImage(img.id)}
@@ -1605,6 +2942,158 @@ export function ModernPromptComposer({
                     </button>
                   </div>
                 ))}
+              </div>
+            )}
+
+            {/* Smart Link Previews (Auto-titled on paste, clickable, inline-editable title & URL) */}
+            {queuedLinks.length > 0 && (
+              <div
+                data-testid="composer-smart-links-tray"
+                className="flex flex-wrap items-center gap-1.5"
+              >
+                {queuedLinks.map((lnk) => {
+                  const isEditingThis = editingLinkId === lnk.id;
+                  if (isEditingThis) {
+                    return (
+                      <div
+                        key={lnk.id}
+                        data-testid="smart-link-editor"
+                        className={`flex w-full flex-wrap items-center gap-1.5 rounded-lg border px-2 py-1.5 ${
+                          dark
+                            ? "border-white/[0.14] bg-[#0D0E12] text-[#E6E7EC]"
+                            : "border-[#CFCAC0] bg-white text-[#17181C]"
+                        }`}
+                      >
+                        <input
+                          type="text"
+                          value={editLinkTitle}
+                          onChange={(e) => setEditLinkTitle(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              saveEditedLink(lnk.id);
+                            } else if (e.key === "Escape") {
+                              setEditingLinkId(null);
+                            }
+                          }}
+                          placeholder="Link title"
+                          aria-label="Edit link title"
+                          data-testid="smart-link-title-input"
+                          autoFocus
+                          className={`min-w-[120px] flex-1 rounded border px-2 py-1 text-[11.5px] outline-none ${
+                            dark
+                              ? "border-white/[0.1] bg-[#15161B] text-white"
+                              : "border-zinc-300 bg-[#F7F5F0] text-zinc-900"
+                          }`}
+                        />
+                        <input
+                          type="url"
+                          value={editLinkUrl}
+                          onChange={(e) => setEditLinkUrl(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              saveEditedLink(lnk.id);
+                            } else if (e.key === "Escape") {
+                              setEditingLinkId(null);
+                            }
+                          }}
+                          placeholder="https://..."
+                          aria-label="Edit link URL"
+                          data-testid="smart-link-url-input"
+                          className={`min-w-[140px] flex-1 rounded border px-2 py-1 font-mono text-[11px] outline-none ${
+                            dark
+                              ? "border-white/[0.1] bg-[#15161B] text-[#C8CBD4]"
+                              : "border-zinc-300 bg-[#F7F5F0] text-zinc-700"
+                          }`}
+                        />
+                        <button
+                          type="button"
+                          data-testid="smart-link-save-btn"
+                          onClick={() => saveEditedLink(lnk.id)}
+                          title="Save link title & URL"
+                          aria-label="Save link"
+                          className={`flex h-6 w-6 items-center justify-center rounded-md text-[12px] cursor-pointer ${
+                            dark
+                              ? "bg-white/[0.12] text-white hover:bg-white/[0.2]"
+                              : "bg-zinc-900 text-white hover:bg-zinc-800"
+                          }`}
+                        >
+                          ✓
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingLinkId(null)}
+                          title="Cancel edit"
+                          aria-label="Cancel link edit"
+                          className={`flex h-6 w-6 items-center justify-center rounded-md text-[13px] cursor-pointer ${iconBtn}`}
+                        >
+                          ×
+                        </button>
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <div
+                      key={lnk.id}
+                      data-testid="smart-link-chip"
+                      title={lnk.description ? `${lnk.title} — ${lnk.description}` : lnk.url}
+                      className={`flex max-w-full items-center gap-1.5 rounded-lg border px-2 py-1 text-[11.5px] ${
+                        dark
+                          ? "border-white/[0.09] bg-[#0D0E12] text-[#D7D9E0]"
+                          : "border-[#D6D2C9] bg-[#F5F3EE] text-[#1D1F24]"
+                      }`}
+                    >
+                      {lnk.image ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={lnk.image}
+                          alt=""
+                          className="h-4 w-4 shrink-0 rounded object-cover"
+                        />
+                      ) : lnk.loading ? (
+                        <Loader2 className={`h-3 w-3 shrink-0 animate-spin ${muted}`} />
+                      ) : (
+                        <Globe className={`h-3 w-3 shrink-0 ${muted}`} />
+                      )}
+                      <a
+                        href={lnk.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        data-testid="smart-link-anchor"
+                        className={`min-w-0 max-w-[180px] sm:max-w-[260px] truncate font-medium hover:underline ${
+                          dark ? "text-[#9CC0E6]" : "text-[#1E4F85]"
+                        }`}
+                      >
+                        {lnk.loading ? `Resolving ${lnk.domain}…` : lnk.title}
+                      </a>
+                      <span className={`hidden sm:inline shrink-0 font-mono text-[10px] ${muted}`}>
+                        {lnk.domain}
+                      </span>
+                      <button
+                        type="button"
+                        data-testid="smart-link-edit-btn"
+                        onClick={() => startEditLink(lnk)}
+                        title="Edit link title or URL"
+                        aria-label={`Edit link ${lnk.title}`}
+                        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded text-[11.5px] leading-none cursor-pointer transition-colors ${iconBtn}`}
+                      >
+                        ✎
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="smart-link-remove-btn"
+                        onClick={() => removeQueuedLink(lnk.id)}
+                        title="Remove link"
+                        aria-label={`Remove link ${lnk.title}`}
+                        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded text-[13px] leading-none cursor-pointer transition-colors ${iconBtn}`}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             )}
 
@@ -1687,11 +3176,31 @@ export function ModernPromptComposer({
             if (pastedFiles && pastedFiles.length > 0) {
               e.preventDefault();
               void ingestFilesIntoPromptBox(pastedFiles);
+              return;
+            }
+            const pastedText = (e.clipboardData?.getData("text/plain") || "").trim();
+            if (!pastedText) return;
+            // Standalone URL paste -> automatically convert to clickable & editable Smart Link Preview chip!
+            if (/^https?:\/\/[^\s<>"'`]+$/i.test(pastedText)) {
+              const { cleanUrl } = stripTrailingUrlPunctuation(pastedText);
+              const safe = sanitizeLinkHref(cleanUrl);
+              if (safe && safe.kind === "external") {
+                e.preventDefault();
+                stageSmartLinkPreview(safe.safeHref);
+                return;
+              }
+            }
+            // Mixed prose + URL paste -> keep prose intact and attach Smart Link Previews for detected URLs
+            const foundUrls = pastedText.match(/https?:\/\/[^\s<>"'`]+/gi);
+            if (foundUrls && foundUrls.length > 0) {
+              for (const rawU of foundUrls.slice(0, 3)) {
+                stageSmartLinkPreview(rawU);
+              }
             }
           }}
           placeholder={
             isDraggingFiles
-              ? "Drop files, photos, or audio into this prompt…"
+              ? "Drop files, photos, videos, or audio into this prompt…"
               : placeholder
           }
           aria-label={ariaLabel}
@@ -1755,19 +3264,30 @@ export function ModernPromptComposer({
                 <ChevronDown className="h-3 w-3 opacity-60 shrink-0" />
               </button>
 
-              {/* Straight Linear Matte Token Usage Bar right under Model Selector */}
+              {/* Straight Linear Matte Token Usage Bar */}
               {tokenUsage.available && (
                 <button
                   type="button"
+                  data-testid="composer-token-meter"
                   onClick={() => {
                     setTokenOpen((v) => !v);
                     setModelOpen(false);
                     setAddOpen(false);
                     setPicker(null);
                   }}
-                  aria-label={`Token usage ${tokenUsage.formattedUsed} of ${tokenUsage.formattedLimit}`}
-                  title={`Context used: ${tokenUsage.formattedUsed} / ${tokenUsage.formattedLimit} (${tokenUsage.percentUsed}%)`}
-                  className="mt-0.5 flex items-center gap-1.5 rounded px-1.5 py-0.5 cursor-pointer transition-opacity hover:opacity-100"
+                  aria-label={
+                    tokenUsage.unlimited
+                      ? `Token usage ${tokenUsage.formattedUsed} of unlimited`
+                      : `Token usage ${tokenUsage.formattedUsed} of ${tokenUsage.formattedLimit}`
+                  }
+                  title={
+                    tokenUsage.unlimited
+                      ? `Unlimited tester tokens (${tokenUsage.formattedUsed} used · auto-compacting context)`
+                      : `Context used: ${tokenUsage.formattedUsed} / ${tokenUsage.formattedLimit} (${tokenUsage.percentUsed}%)`
+                  }
+                  className={`mt-0.5 items-center gap-1.5 rounded px-1.5 py-0.5 cursor-pointer transition-opacity hover:opacity-100 ${
+                    tokenUsage.unlimited || tokenUsage.percentUsed >= 60 ? "flex" : "hidden sm:flex"
+                  }`}
                 >
                   <span
                     className={`relative flex h-[2.5px] w-[58px] sm:w-[78px] items-center rounded-full ${
@@ -1793,7 +3313,7 @@ export function ModernPromptComposer({
                     className={`font-mono text-[9.5px] font-medium tabular-nums tracking-tight whitespace-nowrap ${tokenTextClass}`}
                   >
                     {tokenUsage.formattedUsed}
-                    <span className={`${hero ? "hidden xl:inline" : "hidden sm:inline"} opacity-65`}>
+                    <span className={`${tokenUsage.unlimited ? "inline" : hero ? "hidden xl:inline" : "hidden sm:inline"} opacity-65`}>
                       {" "}
                       / {tokenUsage.formattedLimit}
                     </span>
@@ -1806,12 +3326,12 @@ export function ModernPromptComposer({
                 <div
                   role="dialog"
                   aria-label="Session token usage breakdown"
-                  className={`absolute bottom-[calc(100%+10px)] left-0 z-50 w-64 rounded-2xl border p-3 space-y-2.5 ${popoverBg}`}
+                  className={`absolute bottom-[calc(100%+10px)] left-0 z-[70] w-64 rounded-2xl border p-3 space-y-2.5 ${popoverBg}`}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[12px] font-semibold">Context &amp; Token Usage</span>
                     <span className={`font-mono text-[11px] font-semibold tabular-nums ${tokenTextClass}`}>
-                      {tokenUsage.percentUsed}%
+                      {tokenUsage.unlimited ? "Unlimited" : `${tokenUsage.percentUsed}%`}
                     </span>
                   </div>
 
@@ -1845,7 +3365,9 @@ export function ModernPromptComposer({
                     <div className="flex items-center justify-between">
                       <span className={muted}>Window remaining</span>
                       <span className={`font-mono font-semibold tabular-nums ${dark ? "text-emerald-400" : "text-emerald-700"}`}>
-                        {tokenUsage.remainingTokens.toLocaleString()} tok
+                        {tokenUsage.unlimited
+                          ? "∞ Unlimited"
+                          : `${tokenUsage.remainingTokens.toLocaleString()} tok`}
                       </span>
                     </div>
                   </div>
@@ -1866,7 +3388,8 @@ export function ModernPromptComposer({
                 <div
                   role="menu"
                   aria-label="AI models and compatible endpoints"
-                  className={`absolute bottom-[calc(100%+10px)] left-0 z-50 w-64 overflow-hidden rounded-2xl border p-1.5 ${popoverBg}`}
+                  data-testid="model-picker-popover"
+                  className={`absolute bottom-[calc(100%+10px)] left-0 z-[70] w-64 overflow-hidden rounded-2xl border p-1.5 ${popoverBg}`}
                 >
                   <div className={`px-2.5 py-1 text-[10.5px] font-medium ${muted}`}>
                     Models &amp; Custom Endpoints
@@ -1918,8 +3441,8 @@ export function ModernPromptComposer({
                       }}
                       className={`flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-[11.5px] font-medium cursor-pointer transition-colors ${
                         dark
-                          ? "text-sky-300 hover:bg-sky-500/12"
-                          : "text-sky-700 hover:bg-sky-50"
+                          ? "text-[#D4D7DF] hover:bg-white/[0.06] hover:text-white"
+                          : "text-[#262930] hover:bg-black/[0.05]"
                       }`}
                     >
                       <span className="inline-flex items-center gap-1.5">
@@ -1975,8 +3498,8 @@ export function ModernPromptComposer({
                     className={`h-6 rounded-md px-2 cursor-pointer transition-colors whitespace-nowrap ${
                       active
                         ? dark
-                          ? "bg-[#1D2230] text-[#F4F6FA]"
-                          : "bg-white text-slate-900"
+                          ? "bg-[#23252B] text-[#F1F2F4]"
+                          : "bg-white text-zinc-900"
                         : `${muted} hover:text-current`
                     }`}
                   >
@@ -2021,30 +3544,112 @@ export function ModernPromptComposer({
               )}
             </button>
 
-            {/* Gyra Signature Matte Send / Stop Button */}
+            {/* Gyra Signature Matte Send / Queue + Stop Controls */}
             {isRunning && onStop ? (
-              <button
-                type="button"
-                onClick={onStop}
-                aria-label="Stop agent run"
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-rose-600/20 text-rose-400 hover:bg-rose-600/30 cursor-pointer transition-colors active:scale-95"
-              >
-                <Square className="h-3.5 w-3.5 fill-current" />
-              </button>
+              <div className="flex shrink-0 items-center gap-1.5">
+                {canSend && (
+                  <button
+                    type="button"
+                    data-testid="composer-queue-submit-btn"
+                    onClick={() => void handleSend()}
+                    disabled={submittingQueue || Boolean(transcribingClipId)}
+                    aria-label="Queue prompt while Gyra works"
+                    title="Queue prompt (Enter)"
+                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg cursor-pointer transition-colors active:scale-95 ${sendBtn}`}
+                  >
+                    {hasUploadingVideo ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <ArrowUp className="h-4 w-4" strokeWidth={2.2} />
+                    )}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onStop}
+                  aria-label="Stop agent run"
+                  title="Stop agent run"
+                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border cursor-pointer transition-colors active:scale-95 ${
+                    dark
+                      ? "border-white/[0.12] bg-[#1F2127] text-zinc-200 hover:bg-[#2A2D35] hover:text-white"
+                      : "border-zinc-300 bg-[#EAE7E0] text-zinc-800 hover:bg-[#DFDCD4]"
+                  }`}
+                >
+                  <Square className="h-3.5 w-3.5 fill-current" />
+                </button>
+              </div>
             ) : (
               <button
                 type="button"
                 onClick={() => void handleSend()}
                 disabled={!canSend || submittingQueue || Boolean(transcribingClipId)}
-                aria-label="Send prompt"
+                aria-label={hasUploadingVideo ? "Uploading video…" : "Send prompt"}
+                title={hasUploadingVideo ? "Uploading video…" : "Send prompt"}
                 className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg cursor-pointer transition-colors active:scale-95 ${sendBtn}`}
               >
-                <ArrowUp className="h-4 w-4" strokeWidth={2.2} />
+                {hasUploadingVideo ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <ArrowUp className="h-4 w-4" strokeWidth={2.2} />
+                )}
               </button>
             )}
           </div>
         </div>
       </div>
+
+      {/* Lightweight Inline Video Preview Modal when clicking a staged video thumbnail */}
+      {activePreviewVideo && (
+        <div
+          role="dialog"
+          aria-label={`Preview ${activePreviewVideo.name}`}
+          onClick={() => setPreviewVideoId(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className={`w-full max-w-2xl overflow-hidden rounded-2xl border shadow-2xl ${
+              dark ? "border-white/12 bg-[#0F1014] text-white" : "border-slate-200 bg-white text-slate-900"
+            }`}
+          >
+            <div className={`flex items-center justify-between border-b px-3.5 py-2.5 text-xs ${dark ? "border-white/10" : "border-slate-200"}`}>
+              <div className="flex min-w-0 items-center gap-2">
+                <Film className="h-3.5 w-3.5 shrink-0 text-sky-400" />
+                <span className="truncate font-medium">{activePreviewVideo.name}</span>
+                <span className={`font-mono text-[10.5px] tabular-nums ${muted}`}>
+                  {formatAttachmentBytes(activePreviewVideo.sizeBytes)}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewVideoId(null)}
+                aria-label="Close video preview"
+                className={`flex h-7 w-7 items-center justify-center rounded-lg cursor-pointer ${iconBtn}`}
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <div className="bg-black">
+              <video
+                src={activePreviewVideo.previewUrl}
+                controls
+                autoPlay
+                playsInline
+                className="max-h-[70vh] w-full object-contain"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+      {activeMediaEditor && (
+        <MediaAnnotatorModal
+          target={activeMediaEditor}
+          projectSlug={activeProject.slug}
+          dark={dark}
+          onClose={() => setActiveMediaEditor(null)}
+          onSave={handleSaveMediaEditor}
+        />
+      )}
     </div>
   );
 }

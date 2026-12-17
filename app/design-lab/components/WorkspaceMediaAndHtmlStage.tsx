@@ -1,20 +1,28 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import {
+  Check,
+  Copy,
   Download,
   ExternalLink,
+  FileText,
   Film,
   Grid,
   Image as ImageIcon,
-  Maximize2,
   MessageSquarePlus,
   Music,
+  Pencil,
   RefreshCw,
   Repeat,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
+import { copyTextWithFallback } from "@/app/lib/coding/messageFormatting";
+import { workspaceClientHeaders } from "../data/liveWorkspaceAdapter";
+import { MediaAnnotatorModal, type MediaAnnotatorSaveResult } from "./MediaAnnotatorModal";
 import type { WorkspaceFile } from "../data/prototypeEngine";
 
 export type WorkspacePreviewableKind =
@@ -24,6 +32,7 @@ export type WorkspacePreviewableKind =
   | "audio"
   | "pdf"
   | "html"
+  | "markdown"
   | "code";
 
 export function classifyWorkspaceFileMedia(
@@ -34,6 +43,7 @@ export function classifyWorkspaceFileMedia(
   const ext = lower.includes(".") ? `.${lower.split(".").pop()}` : "";
   if (ext === ".svg") return "svg";
   if (ext === ".html" || ext === ".htm") return "html";
+  if (ext === ".md" || ext === ".markdown") return "markdown";
   if (file?.mediaKind === "image" || [".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".ico", ".bmp"].includes(ext)) {
     return "image";
   }
@@ -114,6 +124,7 @@ export function WorkspaceMediaViewer({
   const [playbackRate, setPlaybackRate] = useState<number>(1);
   const [loopMedia, setLoopMedia] = useState(false);
   const [reloadNonce, setReloadNonce] = useState(0);
+  const [annotatingOpen, setAnnotatingOpen] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
@@ -266,6 +277,18 @@ export function WorkspaceMediaViewer({
           </button>
 
           <a
+            href={rawUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid="open-media-in-browser-btn"
+            title="Open file directly in Chrome / new browser tab"
+            className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 cursor-pointer ${btnCls}`}
+          >
+            <ExternalLink className="h-3 w-3" />
+            <span>Open</span>
+          </a>
+
+          <a
             href={downloadUrl}
             download={file.path.split("/").pop() || "asset"}
             className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 cursor-pointer ${btnCls}`}
@@ -273,6 +296,19 @@ export function WorkspaceMediaViewer({
             <Download className="h-3 w-3" />
             <span>Download</span>
           </a>
+
+          {(kind === "image" || kind === "video") && (
+            <button
+              type="button"
+              data-testid="workspace-media-annotate-btn"
+              onClick={() => setAnnotatingOpen(true)}
+              title={kind === "video" ? "Cut & annotate video for AI" : "Crop & annotate image for AI"}
+              className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 cursor-pointer ${btnCls}`}
+            >
+              <Pencil className="h-3 w-3" />
+              <span>Edit</span>
+            </button>
+          )}
 
           {onAskAgent && (
             <button
@@ -380,6 +416,48 @@ export function WorkspaceMediaViewer({
           />
         )}
       </div>
+
+      {annotatingOpen && (kind === "image" || kind === "video") && (
+        <MediaAnnotatorModal
+          target={{
+            kind,
+            id: file.path,
+            name: file.path.split("/").pop() || file.path,
+            srcUrl: rawUrl,
+            mimeType: kind === "video" ? "video/mp4" : "image/png",
+            uploadedWorkspacePath: file.path,
+            durationSec,
+          }}
+          projectSlug={projectSlug}
+          dark={dark}
+          onClose={() => setAnnotatingOpen(false)}
+          onSave={async (result: MediaAnnotatorSaveResult) => {
+            setAnnotatingOpen(false);
+            if (result.kind === "image" && result.blob) {
+              const form = new FormData();
+              form.append("project", projectSlug);
+              form.append("file", result.blob, result.name);
+              const headers = workspaceClientHeaders();
+              delete headers["Content-Type"];
+              const res = await fetch("/api/coding/live/upload", {
+                method: "POST",
+                headers,
+                body: form,
+              });
+              const data = (await res.json().catch(() => ({}))) as { ok?: boolean; path?: string };
+              const savedPath = data.ok && data.path ? data.path : file.path;
+              onAskAgent?.(
+                `Inspect annotated image @${savedPath} (${result.annotationCount} visual callout${result.annotationCount === 1 ? "" : "s"}) and address what I marked.`,
+              );
+            } else if (result.kind === "video") {
+              const targetPath = result.uploadedWorkspacePath || file.path;
+              onAskAgent?.(
+                `Inspect edited video @${targetPath}${result.annotationCount > 0 ? " with my visual annotations" : ""} and help with what I highlighted.`,
+              );
+            }
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -396,10 +474,15 @@ export function WorkspaceHtmlPreviewPane({
   isDirty?: boolean;
 }) {
   const [reloadNonce, setReloadNonce] = useState(0);
+  const [copiedUrl, setCopiedUrl] = useState(false);
 
   const rawHtmlUrl = useMemo(
     () => buildRawWorkspaceUrl(projectSlug, file.path, `v=${reloadNonce}`),
     [file.path, projectSlug, reloadNonce],
+  );
+  const cleanBrowserUrl = useMemo(
+    () => buildRawWorkspaceUrl(projectSlug, file.path),
+    [file.path, projectSlug],
   );
 
   const liveSrcDoc = useMemo(
@@ -410,8 +493,8 @@ export function WorkspaceHtmlPreviewPane({
   const barBg = dark ? "border-white/8 bg-[#0E1015] text-zinc-300" : "border-zinc-200 bg-zinc-50 text-zinc-700";
 
   return (
-    <div className="flex flex-1 min-h-0 flex-col">
-      <div className={`flex items-center justify-between gap-2 border-b px-3 py-1 text-[11px] ${barBg}`}>
+    <div data-testid="workspace-html-preview-pane" className="flex flex-1 min-h-0 flex-col">
+      <div className={`flex flex-wrap items-center justify-between gap-2 border-b px-3 py-1.5 text-[11px] ${barBg}`}>
         <div className="flex items-center gap-2 min-w-0">
           <span className="h-2 w-2 rounded-full bg-emerald-500 shrink-0" />
           <span className="font-mono truncate">HTML Preview · {file.path}</span>
@@ -429,17 +512,42 @@ export function WorkspaceHtmlPreviewPane({
             className="inline-flex items-center gap-1 rounded border border-current/15 px-2 py-0.5 cursor-pointer hover:opacity-80"
           >
             <RefreshCw className="h-3 w-3" />
-            <span>Reload</span>
+            <span className="hidden sm:inline">Reload</span>
           </button>
-          <a
-            href={rawHtmlUrl}
-            target="_blank"
-            rel="noreferrer"
-            title="Open rendered HTML in new browser tab"
+          <button
+            type="button"
+            onClick={() => {
+              const full =
+                typeof window !== "undefined"
+                  ? `${window.location.origin}${cleanBrowserUrl}`
+                  : cleanBrowserUrl;
+              void copyTextWithFallback(full).then((ok) => {
+                if (ok) {
+                  setCopiedUrl(true);
+                  window.setTimeout(() => setCopiedUrl(false), 1800);
+                }
+              });
+            }}
+            title="Copy live HTML URL"
             className="inline-flex items-center gap-1 rounded border border-current/15 px-2 py-0.5 cursor-pointer hover:opacity-80"
           >
+            {copiedUrl ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
+            <span className="hidden md:inline">{copiedUrl ? "Copied" : "Copy URL"}</span>
+          </button>
+          <a
+            href={cleanBrowserUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid="open-html-in-browser-btn"
+            title="Open live HTML file directly in Chrome / external browser"
+            className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 font-medium cursor-pointer transition-colors ${
+              dark
+                ? "border-sky-400/35 bg-sky-500/12 text-sky-300 hover:bg-sky-500/20"
+                : "border-blue-600/30 bg-blue-50 text-blue-700 hover:bg-blue-100"
+            }`}
+          >
             <ExternalLink className="h-3 w-3" />
-            <Maximize2 className="h-2.5 w-2.5 hidden sm:inline" />
+            <span>Open in Browser</span>
           </a>
         </div>
       </div>
@@ -461,6 +569,51 @@ export function WorkspaceHtmlPreviewPane({
           className="w-full flex-1 border-0 bg-white"
         />
       )}
+    </div>
+  );
+}
+
+export function WorkspaceMarkdownPreviewPane({
+  dark,
+  projectSlug,
+  file,
+}: {
+  dark: boolean;
+  projectSlug: string;
+  file: WorkspaceFile;
+}) {
+  const rawUrl = useMemo(
+    () => buildRawWorkspaceUrl(projectSlug, file.path),
+    [file.path, projectSlug],
+  );
+  const barBg = dark ? "border-white/8 bg-[#0E1015] text-zinc-300" : "border-zinc-200 bg-zinc-50 text-zinc-700";
+
+  return (
+    <div data-testid="workspace-markdown-preview-pane" className="flex flex-1 min-h-0 flex-col">
+      <div className={`flex items-center justify-between gap-2 border-b px-3 py-1.5 text-[11px] ${barBg}`}>
+        <div className="flex items-center gap-2 min-w-0">
+          <FileText className="h-3.5 w-3.5 text-sky-400 shrink-0" />
+          <span className="font-mono truncate">Document Preview · {file.path}</span>
+        </div>
+        <a
+          href={rawUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1 rounded border border-current/15 px-2 py-0.5 cursor-pointer hover:opacity-80"
+        >
+          <ExternalLink className="h-3 w-3" />
+          <span>Open Raw</span>
+        </a>
+      </div>
+      <div
+        className={`flex-1 min-h-0 overflow-y-auto px-6 py-5 text-[14px] leading-relaxed ${
+          dark ? "bg-[#0B0C0F] text-[#E4E6EC]" : "bg-[#FAF9F5] text-[#17191E]"
+        }`}
+      >
+        <div className="mx-auto max-w-3xl space-y-3 [&_h1]:text-xl [&_h1]:font-semibold [&_h1]:mt-2 [&_h2]:text-lg [&_h2]:font-semibold [&_h2]:mt-5 [&_h3]:text-base [&_h3]:font-semibold [&_h3]:mt-4 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_code]:rounded [&_code]:bg-current/10 [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[12px] [&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:border [&_pre]:border-current/10 [&_pre]:p-3 [&_pre]:font-mono [&_pre]:text-[12px] [&_table]:w-full [&_table]:border-collapse [&_th]:border-b [&_th]:border-current/15 [&_th]:px-2 [&_th]:py-1.5 [&_th]:text-left [&_td]:border-b [&_td]:border-current/10 [&_td]:px-2 [&_td]:py-1.5 [&_a]:text-sky-400 [&_a]:underline">
+          <ReactMarkdown remarkPlugins={[remarkGfm]}>{file.content || ""}</ReactMarkdown>
+        </div>
+      </div>
     </div>
   );
 }

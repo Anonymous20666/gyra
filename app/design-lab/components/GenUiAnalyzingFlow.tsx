@@ -1,6 +1,6 @@
 "use client";
 
-import { isValidElement, useEffect, useMemo, useState } from "react";
+import { isValidElement, memo, useEffect, useMemo, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
@@ -11,16 +11,19 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Circle,
   Code2,
   Copy,
   ExternalLink,
   Eye,
   FileDiff,
+  FileText,
   FolderSearch,
   Globe,
   History,
   Layers,
   Loader2,
+  Maximize2,
   Pencil,
   Play,
   Plus,
@@ -39,12 +42,17 @@ import { diffLines } from "@/app/lib/coding/diff";
 import {
   copyTextWithFallback,
   createRemarkSmartLinksPlugin,
+  extractEditedLineRange,
   formatCompactUrlDisplay,
   isLocalWorkspacePreviewUrl,
   normalizeStreamingMarkdown,
   sanitizeLinkHref,
 } from "@/app/lib/coding/messageFormatting";
 import { FileTypeIcon } from "./BrandFileIcons";
+import {
+  ChatMediaAttachmentStrip,
+  extractChatMediaAttachments,
+} from "./ChatMediaAttachmentStrip";
 import { DynamicGenUiBlocks, LiveApprovalGateCard } from "./DynamicGenUiBlocks";
 import { InlineAgentPreviewCards } from "./InlineAgentPreviewCards";
 import {
@@ -54,6 +62,7 @@ import {
 } from "./SmartLinkifiedText";
 import {
   deriveChronologicalTimeline,
+  humanizeShellSummary,
   workspaceClientHeaders,
 } from "../data/liveWorkspaceAdapter";
 import {
@@ -81,7 +90,7 @@ export function InlineCodeProse({
   dark: boolean;
   knownFiles?: Set<string>;
   projectSlug?: string;
-  onOpenFile?: (path: string) => void;
+  onOpenFile?: (path: string, range?: { startLine: number; endLine?: number }) => void;
   onOpenPreview?: (url?: string) => void;
   className?: string;
 }) {
@@ -264,7 +273,7 @@ function InlineCompactSourcesCard({
   artifact: Extract<AgentInlinePreview, { kind: "url_result" | "crawler" }>;
   dark: boolean;
   onOpenPreview: () => void;
-  onOpenFile: (path: string) => void;
+  onOpenFile: (path: string, range?: { startLine: number; endLine?: number }) => void;
 }) {
   const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
 
@@ -448,7 +457,7 @@ export interface GenUiAnalyzingFlowProps {
   onRevertDiffSuggestion: (suggestion: DiffSuggestion) => void;
   onApplyAllDiffSuggestions?: (suggestions: DiffSuggestion[]) => void;
   onRevertAllDiffSuggestions?: (suggestions: DiffSuggestion[]) => void;
-  onOpenFile: (path: string) => void;
+  onOpenFile: (path: string, range?: { startLine: number; endLine?: number }) => void;
   onOpenDiff: (path?: string) => void;
   onOpenBrowser: (url: string) => void;
   onOpenTerminal?: (command?: string) => void;
@@ -473,7 +482,7 @@ export interface GenUiAnalyzingFlowProps {
   onOpenModelManager?: () => void;
 }
 
-export function GenUiAnalyzingFlow({
+function GenUiAnalyzingFlowInner({
   run,
   files,
   dark,
@@ -531,6 +540,10 @@ export function GenUiAnalyzingFlow({
 
   // Per-row interactive expand/collapse state
   const [expandedThoughtIds, setExpandedThoughtIds] = useState<Record<string, boolean>>({});
+  const [expandedExploreGroupIds, setExpandedExploreGroupIds] = useState<Record<string, boolean>>({});
+  const [expandedWorkPhaseIds, setExpandedWorkPhaseIds] = useState<Record<string, boolean>>({});
+  const [expandedFilesLedger, setExpandedFilesLedger] = useState(false);
+  const [expandedWalkthrough, setExpandedWalkthrough] = useState(false);
   const [expandedShellIds, setExpandedShellIds] = useState<Record<string, boolean>>({});
   const [expandedSourceIds, setExpandedSourceIds] = useState<Record<string, boolean>>({});
   const [editOpenOverrides, setEditOpenOverrides] = useState<Record<string, boolean>>({});
@@ -581,34 +594,27 @@ export function GenUiAnalyzingFlow({
   const patchAdditions = run.diffSuggestions.reduce((acc, d) => acc + d.additions, 0);
   const patchDeletions = run.diffSuggestions.reduce((acc, d) => acc + d.deletions, 0);
 
-  const primaryText = dark ? "text-[#F4F4F6]" : "text-[#0C0E12]";
-  const muted = dark ? "text-[#9298A5]" : "text-[#4A5260]";
-  const subtleLine = dark ? "border-white/[0.08]" : "border-[#DCD7CE]";
-  const statusDone = dark ? "text-emerald-400" : "text-emerald-700";
-  const statusWarn = dark ? "text-amber-300" : "text-amber-700";
-  const statusErr = dark ? "text-rose-400" : "text-rose-700";
+  const primaryText = dark ? "text-[#ECEDF0]" : "text-[#14161A]";
+  const muted = dark ? "text-[#8B909C]" : "text-[#555B68]";
+  const subtleLine = dark ? "border-white/[0.06]" : "border-[#E3DFD7]";
+  const statusDone = dark ? "text-[#6BA583]" : "text-[#2E6F4E]";
+  const statusWarn = dark ? "text-[#C5A063]" : "text-[#9A7132]";
+  const statusErr = dark ? "text-[#C9757C]" : "text-[#A8444C]";
 
-  const surface =
-    variant === "conductor"
-      ? dark
-        ? "bg-[#111722] border-white/[0.1]"
-        : "bg-white border-slate-200"
-      : dark
-        ? "bg-[#121215] border-white/[0.09]"
-        : "bg-white border-slate-200";
+  // Seamless dash-canvas surfaces with whisper-thin hairlines (Antigravity editorial restraint)
+  const surface = dark
+    ? "bg-transparent border-white/[0.065]"
+    : "bg-transparent border-[#E0DCD4]";
 
   const codeWell = dark
-    ? "bg-[#090A0E] border-white/[0.09]"
-    : "bg-[#F6F5F1] border-[#DBD6CC]";
+    ? "bg-transparent border-white/[0.06]"
+    : "bg-transparent border-[#E0DCD4]";
 
-  const primaryBtn =
-    variant === "atelier"
-      ? dark
-        ? "bg-[#63A8CC] text-[#071017] hover:bg-[#77B8D9]"
-        : "bg-[#134A6B] text-white hover:bg-[#0E3B57]"
-      : "bg-[#2563EB] text-white hover:bg-[#1D4ED8]";
+  const primaryBtn = dark
+    ? "bg-[#E2E4E8] text-[#111215] hover:bg-white"
+    : "bg-[#1C1E22] text-white hover:bg-[#111215]";
 
-  const accentText = dark ? "text-[#60A5FA]" : "text-[#1D4ED8]";
+  const accentText = dark ? "text-[#A4B3C4]" : "text-[#3D4D5E]";
 
   const handleAddPlanStep = () => {
     const trimmed = newStepDraft.trim();
@@ -639,9 +645,11 @@ export function GenUiAnalyzingFlow({
   };
 
   const renderMarkdownBlock = (rawMarkdown: string, isActivelyStreaming: boolean) => {
-    const normalized = normalizeStreamingMarkdown(rawMarkdown, isActivelyStreaming);
+    const { cleanText, mediaItems } = extractChatMediaAttachments(rawMarkdown, projectSlug);
+    const normalized = normalizeStreamingMarkdown(cleanText, isActivelyStreaming);
     return (
       <div className="w-full max-w-full min-w-0 overflow-x-hidden space-y-2.5 text-[14.5px] leading-[1.68] tracking-[-0.005em] break-words">
+        {normalized.trim().length > 0 && (
         <ReactMarkdown
           remarkPlugins={remarkPlugins}
           urlTransform={(url) => {
@@ -679,15 +687,93 @@ export function GenUiAnalyzingFlow({
                   href={href || ""}
                   label={unwrappedLabel}
                   dark={dark}
+                  projectSlug={projectSlug}
                   onOpenPreview={() => onOpenTab("preview")}
                   onOpenFile={onOpenFile}
                 />
               );
             },
+            img: ({ src, alt }) => {
+              const imgSrc = typeof src === "string" ? src.trim() : "";
+              if (!imgSrc) return null;
+              const isSafe =
+                imgSrc.startsWith("/api/coding/") ||
+                /^https?:\/\//i.test(imgSrc) ||
+                imgSrc.startsWith("data:image/");
+              if (!isSafe) return null;
+              const label = (alt || imgSrc.split("/").pop() || "Image").trim();
+              const rawMatch = /^\/api\/coding\/live\/raw\/([^/]+)\/(.+)$/.exec(imgSrc);
+              const matchedWorkspacePath = rawMatch ? decodeURIComponent(rawMatch[2]) : null;
+              const isVideoSrc = /\.(mp4|webm|mov|m4v|ogv)(?:\?|$)/i.test(imgSrc);
+              return (
+                <span
+                  data-testid={isVideoSrc ? "chat-inline-video-card" : "chat-inline-image-card"}
+                  className={`my-2 inline-flex max-w-full flex-col overflow-hidden rounded-xl border ${
+                    dark
+                      ? "border-white/[0.09] bg-[#121318]"
+                      : "border-[#D8D4CB] bg-[#F5F3EE]"
+                  }`}
+                >
+                  {isVideoSrc ? (
+                    <video
+                      src={imgSrc}
+                      controls
+                      playsInline
+                      preload="metadata"
+                      className="max-h-[260px] w-auto max-w-full bg-black"
+                    />
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (matchedWorkspacePath) {
+                          onOpenFile(matchedWorkspacePath);
+                        } else {
+                          window.open(imgSrc, "_blank", "noopener,noreferrer");
+                        }
+                      }}
+                      title={matchedWorkspacePath ? `Open ${matchedWorkspacePath} in Workspace` : `Open ${label}`}
+                      className="block max-w-full cursor-pointer text-left"
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={imgSrc}
+                        alt={label}
+                        loading="lazy"
+                        className="max-h-[260px] w-auto max-w-full object-contain bg-black/20"
+                      />
+                    </button>
+                  )}
+                  <span
+                    className={`flex items-center justify-between gap-2 border-t px-2.5 py-1.5 text-[11px] ${
+                      dark ? "border-white/[0.07] text-[#9A9FA9]" : "border-[#E1DDD5] text-[#525866]"
+                    }`}
+                  >
+                    <span className="truncate font-mono">{label}</span>
+                    <a
+                      href={
+                        matchedWorkspacePath && projectSlug
+                          ? `/api/coding/live/download?project=${encodeURIComponent(projectSlug)}&path=${encodeURIComponent(matchedWorkspacePath)}`
+                          : imgSrc
+                      }
+                      download={label}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={`shrink-0 font-medium hover:underline ${
+                        dark ? "text-[#8DB6E0]" : "text-[#1E4F85]"
+                      }`}
+                    >
+                      ↓ Download
+                    </a>
+                  </span>
+                </span>
+              );
+            },
             table: ({ children }) => (
               <div
-                className={`table-scroll-wrapper my-3 border ${
-                  dark ? "border-white/[0.11] bg-[#0D0E13]" : "border-[#D8D3C9] bg-white"
+                data-testid="gyra-markdown-table"
+                className={`table-scroll-wrapper my-3 rounded-lg border bg-transparent ${
+                  dark ? "border-white/[0.07]" : "border-[#DFDBD2]"
                 }`}
               >
                 <table className="w-full min-w-[460px] border-collapse text-left text-[12.5px] leading-snug tabular-nums">
@@ -697,10 +783,10 @@ export function GenUiAnalyzingFlow({
             ),
             thead: ({ children }) => (
               <thead
-                className={`border-b text-[11.5px] font-semibold ${
+                className={`border-b text-[11.5px] font-medium ${
                   dark
-                    ? "border-white/[0.1] bg-white/[0.04] text-[#E4E7EE]"
-                    : "border-[#DDD8CE] bg-[#F6F5F0] text-[#181C24]"
+                    ? "border-white/[0.07] bg-white/[0.015] text-[#C9CDD6]"
+                    : "border-[#E3DFD6] bg-black/[0.02] text-[#2A2E37]"
                 }`}
               >
                 {children}
@@ -710,15 +796,15 @@ export function GenUiAnalyzingFlow({
               <tbody
                 className={
                   dark
-                    ? "divide-y divide-white/[0.06] [&>tr:nth-child(even)]:bg-white/[0.025]"
-                    : "divide-y divide-[#E7E3DA] [&>tr:nth-child(even)]:bg-[#FAF9F6]"
+                    ? "divide-y divide-white/[0.05]"
+                    : "divide-y divide-[#EAE6DE]"
                 }
               >
                 {children}
               </tbody>
             ),
             tr: ({ children }) => (
-              <tr className={dark ? "hover:bg-white/[0.04]" : "hover:bg-black/[0.025]"}>
+              <tr className={dark ? "hover:bg-white/[0.02]" : "hover:bg-black/[0.02]"}>
                 {children}
               </tr>
             ),
@@ -788,6 +874,15 @@ export function GenUiAnalyzingFlow({
         >
           {normalized}
         </ReactMarkdown>
+        )}
+        {mediaItems.length > 0 && (
+          <ChatMediaAttachmentStrip
+            items={mediaItems}
+            dark={dark}
+            align="left"
+            onOpenFile={onOpenFile}
+          />
+        )}
       </div>
     );
   };
@@ -888,80 +983,104 @@ export function GenUiAnalyzingFlow({
         );
       }
 
-      // 2b. SHELL / TERMINAL ROW (`[>_ icon] Shell  <command truncated cleanly>`, click expands stdout/stderr)
+      // 2b. ANTIGRAVITY-GRADE TERMINAL / SHELL ROW
+      // Clean human-readable summary row; expands into a single matte terminal well with zero duplicate command lines.
       if (item.toolCategory === "shell") {
         const failed = item.status === "failed" || (item.exitCode !== undefined && item.exitCode !== 0);
+        const isRunningShell = item.status === "running";
         const hasOutput = Boolean(item.commandOutput && item.commandOutput.trim());
-        const defaultExpanded = failed && hasOutput;
+        const displayCmd = (item.command || item.target || "").trim();
+        const friendlyTitle = humanizeShellSummary(item.command, item.target);
+        const defaultExpanded = isRunningShell;
         const isOpen =
           item.id in expandedShellIds ? expandedShellIds[item.id] : defaultExpanded;
+        const durationText =
+          typeof item.durationMs === "number" && item.durationMs > 0
+            ? item.durationMs >= 1000
+              ? `${(item.durationMs / 1000).toFixed(1).replace(/\.0$/, "")}s`
+              : `${item.durationMs}ms`
+            : null;
+        const statusPhrase = isRunningShell
+          ? "running…"
+          : failed
+            ? `exited with code ${item.exitCode ?? 1}`
+            : "finished";
 
         return (
           <div
             key={item.id}
             data-timeline-seq={item.seq}
             data-timeline-kind="shell"
+            data-shell-card="antigravity"
             className="w-full max-w-full min-w-0 space-y-1.5"
           >
             <button
               type="button"
               aria-expanded={isOpen}
-              onClick={() => {
-                if (hasOutput) {
-                  setExpandedShellIds((prev) => ({ ...prev, [item.id]: !isOpen }));
-                } else if (onOpenTerminal) {
-                  onOpenTerminal(item.command);
-                } else {
-                  onOpenTab("terminal");
-                }
-              }}
-              className={`group flex w-full min-w-0 items-center gap-2 rounded-lg px-2 py-1 text-left text-[12.5px] cursor-pointer transition-colors touch-manipulation ${
-                dark ? "hover:bg-white/[0.04]" : "hover:bg-black/[0.035]"
+              onClick={() => setExpandedShellIds((prev) => ({ ...prev, [item.id]: !isOpen }))}
+              className={`group flex w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-[12px] cursor-pointer transition-colors touch-manipulation ${
+                dark ? "hover:bg-white/[0.035]" : "hover:bg-black/[0.03]"
               }`}
             >
-              {item.status === "running" ? (
-                <Loader2 className={`h-3.5 w-3.5 shrink-0 animate-spin ${accentText}`} />
-              ) : (
-                <Terminal
-                  className={`h-3.5 w-3.5 shrink-0 ${failed ? statusErr : statusDone}`}
-                  strokeWidth={1.85}
-                />
+              {isRunningShell && (
+                <Loader2 className={`h-3 w-3 shrink-0 animate-spin ${accentText}`} />
               )}
-              <span className={`shrink-0 font-semibold ${dark ? "text-[#D4D8E2]" : "text-[#1E2430]"}`}>
-                {item.label}
+              <span
+                className={`min-w-0 truncate font-normal ${
+                  dark ? "text-[#9CA3B0] group-hover:text-[#D4D8E2]" : "text-[#586070] group-hover:text-[#181C24]"
+                }`}
+              >
+                {friendlyTitle}
               </span>
-              <code className="min-w-0 flex-1 truncate font-mono text-[12px] opacity-90">
-                {item.command || item.target}
-              </code>
-              {item.meta && (
-                <span
-                  className={`shrink-0 font-mono text-[10.5px] tabular-nums ${
-                    failed ? statusErr : muted
-                  }`}
-                >
-                  {item.meta}
-                </span>
+              <span
+                className={`shrink-0 text-[11.5px] ${
+                  failed
+                    ? dark
+                      ? "text-[#C5977B]"
+                      : "text-[#9A5B36]"
+                    : muted
+                }`}
+              >
+                {statusPhrase}
+              </span>
+              {isOpen ? (
+                <ChevronDown className={`h-3.5 w-3.5 shrink-0 opacity-65 ${muted}`} />
+              ) : (
+                <ChevronRight className={`h-3.5 w-3.5 shrink-0 opacity-55 group-hover:opacity-100 ${muted}`} />
               )}
-              {hasOutput &&
-                (isOpen ? (
-                  <ChevronDown className={`h-3.5 w-3.5 shrink-0 ${muted}`} />
-                ) : (
-                  <ChevronRight className={`h-3.5 w-3.5 shrink-0 opacity-70 group-hover:opacity-100 ${muted}`} />
-                ))}
             </button>
 
-            {isOpen && hasOutput && (
-              <div className={`ml-5 overflow-hidden rounded-xl border font-mono text-[11.5px] ${codeWell}`}>
-                <div className={`flex items-center justify-between gap-2 border-b px-3 py-1.5 ${subtleLine}`}>
-                  <span className="truncate font-semibold">
-                    <span className={`mr-1.5 ${muted}`}>$</span>
-                    {item.command || item.target}
-                  </span>
-                  <div className="flex shrink-0 items-center gap-1.5">
+            {isOpen && (
+              <div
+                data-shell-terminal-well="true"
+                className={`relative overflow-hidden rounded-xl border font-mono text-[11.5px] ${
+                  dark
+                    ? "border-white/[0.075] bg-[#0B0C10] text-[#D2D6DF]"
+                    : "border-black/[0.09] bg-[#F4F3EE] text-[#1D222B]"
+                }`}
+              >
+                {/* Single compact command bar — path + command + subtle icon-only Copy & Open Terminal */}
+                <div
+                  className={`flex items-start justify-between gap-2.5 px-3.5 py-2.5 ${
+                    hasOutput ? `border-b ${dark ? "border-white/[0.055]" : "border-black/[0.06]"}` : ""
+                  }`}
+                >
+                  <div className="min-w-0 flex-1 whitespace-pre-wrap break-words leading-[1.55]">
+                    <span className={`select-none mr-1.5 ${muted}`}>
+                      ~/{projectSlug || "workspace"} $
+                    </span>
+                    <span className={dark ? "text-[#E4E7EE]" : "text-[#141820]"}>
+                      {displayCmd || friendlyTitle}
+                    </span>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-0.5 pt-0.5">
                     <button
                       type="button"
                       onClick={() => {
-                        void copyTextWithFallback(item.commandOutput ?? "").then((ok) => {
+                        const copyTarget = hasOutput
+                          ? `${displayCmd ? `$ ${displayCmd}\n` : ""}${item.commandOutput ?? ""}`
+                          : displayCmd;
+                        void copyTextWithFallback(copyTarget).then((ok) => {
                           if (ok) {
                             setCopiedShellId(item.id);
                             window.setTimeout(
@@ -971,13 +1090,16 @@ export function GenUiAnalyzingFlow({
                           }
                         });
                       }}
+                      title="Copy command and output"
                       aria-label="Copy shell output"
-                      className={`rounded p-1 cursor-pointer ${muted} hover:text-current`}
+                      className={`rounded-md p-1.5 cursor-pointer transition-colors ${muted} ${
+                        dark ? "hover:bg-white/[0.07] hover:text-white" : "hover:bg-black/[0.06] hover:text-black"
+                      }`}
                     >
                       {copiedShellId === item.id ? (
-                        <Check className={`h-3 w-3 ${statusDone}`} />
+                        <Check className={`h-3.5 w-3.5 ${statusDone}`} />
                       ) : (
-                        <Copy className="h-3 w-3" />
+                        <Copy className="h-3.5 w-3.5" />
                       )}
                     </button>
                     <button
@@ -986,26 +1108,71 @@ export function GenUiAnalyzingFlow({
                         if (onOpenTerminal) onOpenTerminal(item.command);
                         else onOpenTab("terminal");
                       }}
-                      className={`rounded px-1.5 py-0.5 text-[10.5px] font-semibold cursor-pointer ${accentText} hover:underline`}
+                      title="Open in workspace terminal"
+                      aria-label="Open in workspace terminal"
+                      className={`rounded-md p-1.5 cursor-pointer transition-colors ${muted} ${
+                        dark ? "hover:bg-white/[0.07] hover:text-white" : "hover:bg-black/[0.06] hover:text-black"
+                      }`}
                     >
-                      Terminal
+                      <Maximize2 className="h-3.5 w-3.5" />
                     </button>
                   </div>
                 </div>
-                <pre
-                  className={`gyra-code-scroll max-h-48 overflow-auto px-3 py-2 whitespace-pre-wrap break-words leading-relaxed ${
-                    failed ? statusErr : dark ? "text-[#D4D6DC]" : "text-[#1E232C]"
-                  }`}
-                >
-                  <SmartLinkifiedText
-                    text={item.commandOutput || ""}
-                    dark={dark}
-                    knownFiles={knownFileSet}
-                    projectSlug={projectSlug}
-                    onOpenFile={onOpenFile}
-                    onOpenPreview={() => onOpenTab("preview")}
-                  />
-                </pre>
+
+                {/* Clean contained scrollable output body */}
+                {hasOutput && (
+                  <pre
+                    className={`gyra-code-scroll max-h-60 overflow-auto px-3.5 py-2.5 whitespace-pre-wrap break-words leading-[1.55] ${
+                      failed
+                        ? dark
+                          ? "text-[#D4A78D]"
+                          : "text-[#8A4A28]"
+                        : dark
+                          ? "text-[#BFC5D1]"
+                          : "text-[#2A303B]"
+                    }`}
+                  >
+                    <SmartLinkifiedText
+                      text={item.commandOutput || ""}
+                      dark={dark}
+                      knownFiles={knownFileSet}
+                      projectSlug={projectSlug}
+                      onOpenFile={onOpenFile}
+                      onOpenPreview={() => onOpenTab("preview")}
+                    />
+                  </pre>
+                )}
+
+                {/* Subtle status footer only when non-zero exit or notable duration */}
+                {(failed || (durationText && hasOutput)) && (
+                  <div
+                    className={`flex items-center justify-between gap-2 border-t px-3.5 py-1.5 text-[10.5px] tabular-nums ${
+                      dark
+                        ? "border-white/[0.05] bg-white/[0.015] text-[#7D8594]"
+                        : "border-black/[0.05] bg-black/[0.015] text-[#666E7D]"
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          isRunningShell
+                            ? "bg-sky-400 animate-pulse"
+                            : failed
+                              ? "bg-[#C5977B]"
+                              : "bg-emerald-500/80"
+                        }`}
+                      />
+                      <span>
+                        {isRunningShell
+                          ? "Running in workspace"
+                          : failed
+                            ? `Exited with code ${item.exitCode ?? 1}`
+                            : "Completed"}
+                      </span>
+                    </span>
+                    {durationText && <span>{durationText}</span>}
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -1020,6 +1187,12 @@ export function GenUiAnalyzingFlow({
           unifiedDiff: item.unifiedDiff,
           fileObj,
           streamingCode: item.streamingCode,
+        });
+        const editRange = extractEditedLineRange({
+          unifiedDiff: item.unifiedDiff,
+          originalContent: fileObj?.originalContent,
+          content: fileObj?.content,
+          rangeHint: item.meta,
         });
         const effAdds = item.additions ?? diffData.additions;
         const effDels = item.deletions ?? diffData.deletions;
@@ -1042,16 +1215,30 @@ export function GenUiAnalyzingFlow({
             data-timeline-kind="edit"
             className="w-full max-w-full min-w-0 space-y-1.5"
           >
-            <div className="flex items-center justify-between gap-2">
+            <div
+              className={`flex items-center justify-between gap-1 rounded-lg px-2 py-1 text-[12.5px] transition-colors ${
+                dark ? "hover:bg-white/[0.04]" : "hover:bg-black/[0.035]"
+              }`}
+            >
               <button
                 type="button"
-                aria-expanded={isEditOpen}
-                onClick={() =>
-                  setEditOpenOverrides((prev) => ({ ...prev, [item.id]: !isEditOpen }))
+                data-testid="timeline-edit-open-btn"
+                data-file-path={filePath || ""}
+                onClick={() => {
+                  if (filePath && item.toolName !== "delete_file") {
+                    onOpenFile(filePath, editRange ?? undefined);
+                  } else if (diffData.lines.length > 0) {
+                    setEditOpenOverrides((prev) => ({ ...prev, [item.id]: !isEditOpen }));
+                  }
+                }}
+                title={
+                  filePath && editRange
+                    ? `Jump to edited lines L${editRange.startLine}${editRange.endLine > editRange.startLine ? `–L${editRange.endLine}` : ""} in ${filePath}`
+                    : filePath
+                      ? `Open ${filePath} in Workspace`
+                      : item.label
                 }
-                className={`group flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-1 text-left text-[12.5px] cursor-pointer transition-colors touch-manipulation ${
-                  dark ? "hover:bg-white/[0.04]" : "hover:bg-black/[0.035]"
-                }`}
+                className="group flex min-w-0 flex-1 items-center gap-2 text-left cursor-pointer touch-manipulation"
               >
                 {item.status === "running" ? (
                   <Loader2 className={`h-3.5 w-3.5 shrink-0 animate-spin ${accentText}`} />
@@ -1062,22 +1249,49 @@ export function GenUiAnalyzingFlow({
                   {item.label}
                 </span>
                 <FileTypeIcon path={filePath || "file.ts"} size={13} dark={dark} />
-                <span className="min-w-0 flex-1 truncate font-mono text-[12px] font-medium group-hover:underline">
+                <span
+                  className={`min-w-0 flex-1 truncate font-mono text-[12px] font-medium group-hover:underline ${
+                    dark ? "text-[#7EA6D8]" : "text-[#1E4F85]"
+                  }`}
+                >
                   {filePath}
                 </span>
+                {editRange && (
+                  <span className={`hidden sm:inline shrink-0 font-mono text-[10.5px] tabular-nums ${muted}`}>
+                    {editRange.endLine > editRange.startLine
+                      ? `#L${editRange.startLine}-${editRange.endLine}`
+                      : `#L${editRange.startLine}`}
+                  </span>
+                )}
+              </button>
+
+              <div className="flex shrink-0 items-center gap-1.5">
                 {(effAdds > 0 || effDels > 0) && (
                   <span className="shrink-0 font-mono text-[11px] font-semibold tabular-nums space-x-1.5">
                     <span className={statusDone}>+{effAdds}</span>
                     <span className={statusErr}>-{effDels}</span>
                   </span>
                 )}
-                {diffData.lines.length > 0 &&
-                  (isEditOpen ? (
-                    <ChevronDown className={`h-3.5 w-3.5 shrink-0 ${muted}`} />
-                  ) : (
-                    <ChevronRight className={`h-3.5 w-3.5 shrink-0 opacity-75 ${muted}`} />
-                  ))}
-              </button>
+                {diffData.lines.length > 0 && (
+                  <button
+                    type="button"
+                    aria-expanded={isEditOpen}
+                    aria-label={isEditOpen ? "Collapse inline diff" : "Expand inline diff"}
+                    onClick={() =>
+                      setEditOpenOverrides((prev) => ({ ...prev, [item.id]: !isEditOpen }))
+                    }
+                    className={`rounded p-0.5 cursor-pointer transition-colors ${
+                      dark ? "hover:bg-white/[0.08]" : "hover:bg-black/[0.06]"
+                    }`}
+                  >
+                    {isEditOpen ? (
+                      <ChevronDown className={`h-3.5 w-3.5 shrink-0 ${muted}`} />
+                    ) : (
+                      <ChevronRight className={`h-3.5 w-3.5 shrink-0 opacity-75 ${muted}`} />
+                    )}
+                  </button>
+                )}
+              </div>
             </div>
 
             {isEditOpen && diffData.lines.length > 0 && (
@@ -1154,7 +1368,8 @@ export function GenUiAnalyzingFlow({
                 {filePath && (
                   <button
                     type="button"
-                    onClick={() => onOpenFile(filePath)}
+                    data-testid="inline-diff-open-file-btn"
+                    onClick={() => onOpenFile(filePath, editRange ?? undefined)}
                     className={`flex w-full items-center justify-between gap-2 border-t px-3 py-2 text-left text-[12px] font-medium cursor-pointer transition-colors touch-manipulation ${subtleLine} ${
                       dark
                         ? "bg-[#11131A] text-[#D4D8E2] hover:bg-[#171A24] hover:text-white"
@@ -1165,6 +1380,13 @@ export function GenUiAnalyzingFlow({
                       <Code2 className={`h-3.5 w-3.5 shrink-0 ${accentText}`} />
                       <span className="truncate">
                         Open <span className="font-mono font-semibold">{filePath}</span>
+                        {editRange ? (
+                          <span className={`ml-1.5 font-mono text-[11px] ${muted}`}>
+                            {editRange.endLine > editRange.startLine
+                              ? `L${editRange.startLine}–L${editRange.endLine}`
+                              : `L${editRange.startLine}`}
+                          </span>
+                        ) : null}
                       </span>
                     </span>
                     <ChevronRight className={`h-3.5 w-3.5 shrink-0 ${muted}`} />
@@ -1219,18 +1441,22 @@ export function GenUiAnalyzingFlow({
             {item.status === "running" ? (
               <Loader2 className={`h-3.5 w-3.5 shrink-0 animate-spin ${accentText}`} />
             ) : item.status === "failed" ? (
-              <XCircle className={`h-3.5 w-3.5 shrink-0 ${statusErr}`} />
-            ) : (
+              <XCircle className={`h-3.5 w-3.5 shrink-0 ${dark ? "text-[#C5977B]" : "text-[#9A5B36]"}`} />
+            ) : item.toolCategory === "read" || item.toolCategory === "search" ? null : (
               <RowIcon
-                className={`h-3.5 w-3.5 shrink-0 ${
-                  item.toolCategory === "read" ? statusDone : accentText
-                }`}
+                className={`h-3.5 w-3.5 shrink-0 ${accentText}`}
                 strokeWidth={1.85}
               />
             )}
 
-            <span className={`shrink-0 font-semibold ${dark ? "text-[#D4D8E2]" : "text-[#1E2430]"}`}>
-              {item.label}
+            <span
+              className={`shrink-0 ${
+                item.toolCategory === "read" || item.toolCategory === "search"
+                  ? `font-normal ${muted}`
+                  : `font-medium ${dark ? "text-[#D4D8E2]" : "text-[#1E2430]"}`
+              }`}
+            >
+              {item.toolCategory === "read" ? "Analyzed" : item.label}
             </span>
 
             {/* Individual clickable file chips for `Read fileA.tsx, fileB.tsx` */}
@@ -1240,7 +1466,13 @@ export function GenUiAnalyzingFlow({
                   <button
                     key={fp}
                     type="button"
-                    onClick={() => onOpenFile(fp)}
+                    onClick={() => {
+                      const readRange =
+                        item.readFiles?.length === 1
+                          ? extractEditedLineRange({ rangeHint: item.meta })
+                          : null;
+                      onOpenFile(fp, readRange ?? undefined);
+                    }}
                     className={`inline-flex max-w-full items-center gap-1 font-mono text-[12px] hover:underline cursor-pointer ${
                       dark ? "text-[#B8C0D0] hover:text-white" : "text-[#2A3240] hover:text-black"
                     }`}
@@ -1262,7 +1494,8 @@ export function GenUiAnalyzingFlow({
                   if (hasCompactSources) {
                     setExpandedSourceIds((prev) => ({ ...prev, [item.id]: !sourcesOpen }));
                   } else if (item.targetFile) {
-                    onOpenFile(item.targetFile);
+                    const targetRange = extractEditedLineRange({ rangeHint: item.meta });
+                    onOpenFile(item.targetFile, targetRange ?? undefined);
                   } else if (item.targetUrl) {
                     if (isLocalWorkspacePreviewUrl(item.targetUrl)) onOpenTab("preview");
                     else onOpenBrowser(item.targetUrl);
@@ -1343,7 +1576,29 @@ export function GenUiAnalyzingFlow({
       );
     }
 
-    // 3. CHRONOLOGICAL ASSISTANT PROSE / MARKDOWN ANSWER SEGMENT
+    // 3. CHRONOLOGICAL LIVE STEERING NOTE (quiet single-line confirmation when mid-run guidance was absorbed)
+    if (item.kind === "steer") {
+      return (
+        <div
+          key={item.id}
+          data-timeline-seq={item.seq}
+          data-timeline-kind="steer"
+          className={`flex items-baseline gap-2 rounded-lg border bg-transparent px-2.5 py-1.5 text-[12px] ${
+            dark
+              ? "border-white/[0.06] text-[#C8CBD3]"
+              : "border-[#E0DCD4] text-[#2A2D34]"
+          }`}
+        >
+          <span aria-hidden="true" className={`shrink-0 font-mono text-[11.5px] ${muted}`}>
+            ↳
+          </span>
+          <span className={`shrink-0 text-[11px] font-medium ${muted}`}>Steered</span>
+          <span className="min-w-0 flex-1 break-words leading-snug">{item.text}</span>
+        </div>
+      );
+    }
+
+    // 4. CHRONOLOGICAL ASSISTANT PROSE / MARKDOWN ANSWER SEGMENT
     if (item.kind === "prose") {
       return (
         <div
@@ -1359,69 +1614,196 @@ export function GenUiAnalyzingFlow({
 
     // 4. CHRONOLOGICAL BOTTOM ERROR / INTERRUPTED BANNER (frozen below completed work, with Retry / Connect API Key)
     if (item.kind === "error") {
-      const needsModelKey =
+      const isStoppedItem =
+        Boolean(item.isStopped) ||
+        /^(stopped\.?|run stopped by user\.?|agent run stopped\.?)$/i.test(item.message.trim());
+
+      const sanitizeUserFacingError = (raw: string): string => {
+        const trimmed = (raw || "").trim();
+        if (
+          /<(?:!doctype|html|head|body|center)\b/i.test(trimmed) ||
+          /502\s+bad\s+gateway|503\s+service|504\s+gateway|nginx\//i.test(trimmed)
+        ) {
+          return "Connection briefly interrupted while the server reloaded. Click Retry to continue.";
+        }
+        return trimmed;
+      };
+
+      const cleanErrorMessage = sanitizeUserFacingError(item.message);
+
+      const hasPreservedWork = timeline.some(
+        (t) =>
+          (t.kind === "tool" && t.status !== "failed") ||
+          (t.kind === "prose" && t.text.trim().length > 0),
+      );
+
+      // User-initiated Stop is strictly when the user clicked Stop (`cancelled: true`).
+      // Render a calm, minimal neutral matte row explicitly stating "Stopped by you".
+      if (isStoppedItem) {
+        return (
+          <div
+            key={item.id}
+            data-timeline-seq={item.seq}
+            data-timeline-kind="stopped"
+            className="flex items-center justify-between gap-2 py-1"
+          >
+            <span className={`inline-flex items-center gap-2 text-[12px] ${muted}`}>
+              <Square className="h-2.5 w-2.5 shrink-0 fill-current opacity-65" />
+              <span>{hasPreservedWork ? "Stopped by you · progress saved" : "Stopped by you"}</span>
+            </span>
+            {(onRetryRun || onRetryPrompt) && (
+              <button
+                type="button"
+                data-testid="continue-run-btn"
+                onClick={() => {
+                  if (onRetryRun) onRetryRun(run.id);
+                  else if (onRetryPrompt) onRetryPrompt(run.prompt, run.mode);
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11.5px] font-medium cursor-pointer transition-colors touch-manipulation ${subtleLine} ${
+                  dark
+                    ? "bg-[#17181C] text-zinc-300 hover:bg-[#202228] hover:text-white"
+                    : "bg-[#EFECE6] text-zinc-700 hover:bg-[#E5E1D9] hover:text-zinc-950"
+                }`}
+              >
+                <RotateCcw className="h-3 w-3" />
+                <span>{hasPreservedWork ? "Continue" : "Retry"}</span>
+              </button>
+            )}
+          </div>
+        );
+      }
+
+      const isDailyLimitMsg =
+        /daily model limit|daily free limit|free_limit_reached|resets?\s+at\s+[0-9:]+\s*UTC|org_token_rate_limit_day/i.test(
+          cleanErrorMessage,
+        );
+      const isTokenLimitMsg =
+        !isDailyLimitMsg &&
+        /api token limit|usage limit|allowance|quota|credits|billed to your credits/i.test(
+          cleanErrorMessage,
+        );
+      const isApiKeyMsg =
+        /api key|invalid_key|authentication_error|unauthorized|Model Manager/i.test(
+          cleanErrorMessage,
+        );
+      const isContextLimitMsg =
+        /context limit|context window|too many tokens|prompt is too long|compact/i.test(
+          cleanErrorMessage,
+        );
+      const isModelUnavailableMsg =
+        /model.*unavailable|not granted|promotion ended|model_not_found/i.test(
+          cleanErrorMessage,
+        );
+      const isRateLimitMsg =
+        !isDailyLimitMsg &&
+        /rate.?limit|429|too many requests|temporarily busy|pacing|capacity|saturated|overloaded/i.test(
+          cleanErrorMessage,
+        );
+      const isServerRestartMsg = /worker restarted|server reloaded/i.test(cleanErrorMessage);
+      const isConnMsg =
+        !isServerRestartMsg &&
+        /connection|interrupted|timeout|timed.?out|stalled|lag|network|502|503|504|gateway/i.test(
+          cleanErrorMessage,
+        );
+      const isToolMismatchMsg = /tool mismatch|switching tools|unavailable tool/i.test(
+        cleanErrorMessage,
+      );
+
+      // Always tell the user the exact plain-English reason it paused (rate limit, daily limit,
+      // token/credit limit, API key, context limit, timeout, server reload) without leaking
+      // raw external provider URLs/jargon — never leave them guessing with a blank "Paused".
+      const resetMatch = cleanErrorMessage.match(/resets?\s+at\s+[0-9:]+\s*UTC/i);
+      const coreReason = isDailyLimitMsg
+        ? resetMatch
+          ? `Daily model limit reached (${resetMatch[0].toLowerCase()})`
+          : "Daily model limit reached (resets at 00:00 UTC)"
+        : isTokenLimitMsg
+          ? "API token limit reached"
+          : isApiKeyMsg
+            ? "API key invalid or expired"
+            : isRateLimitMsg
+              ? "Rate limit reached — model is busy"
+              : isContextLimitMsg
+                ? "Context limit reached — continue to compact"
+                : isModelUnavailableMsg
+                  ? "Selected model is unavailable"
+                  : isServerRestartMsg
+                    ? "Server reloaded mid-task"
+                    : isConnMsg
+                      ? "Connection timed out while waiting for the model"
+                      : isToolMismatchMsg
+                        ? "Model hit a tool mismatch"
+                        : cleanErrorMessage &&
+                            !/^paused(?:\s+while\s+working)?\.?$/i.test(cleanErrorMessage) &&
+                            cleanErrorMessage.length <= 120
+                          ? cleanErrorMessage.replace(/\.$/, "")
+                          : "Model interrupted unexpectedly";
+
+      const singleLineNotice = hasPreservedWork
+        ? `${coreReason} · progress saved`
+        : coreReason;
+
+      const showSwitchModel = Boolean(
         onOpenModelManager &&
-        /API key|Model Manager|quota|503|allowance|credits/i.test(item.message);
+          (isDailyLimitMsg ||
+            isTokenLimitMsg ||
+            isApiKeyMsg ||
+            isRateLimitMsg ||
+            isModelUnavailableMsg),
+      );
 
       return (
         <div
           key={item.id}
           data-timeline-seq={item.seq}
           data-timeline-kind="error"
-          className={`mt-1 rounded-2xl border p-3.5 space-y-2.5 ${
-            dark
-              ? "border-rose-500/30 bg-rose-950/25 text-[#F4F4F6]"
-              : "border-rose-300 bg-rose-50/80 text-[#0C0E12]"
-          }`}
+          data-testid="single-line-pause-notice"
+          className="flex flex-wrap items-center justify-between gap-2 py-1"
         >
-          <div className="flex items-start gap-2.5">
-            <AlertTriangle className={`mt-0.5 h-4 w-4 shrink-0 ${statusErr}`} />
-            <div className="min-w-0 flex-1 space-y-1">
-              <div className="text-[12.5px] font-semibold">
-                {item.isStopped ? "Agent run stopped" : "Execution interrupted"}
-              </div>
-              {!item.isStopped && (
-                <p className={`text-[12.5px] leading-relaxed break-words ${muted}`}>
-                  <SmartLinkifiedText
-                    text={item.message}
-                    dark={dark}
-                    knownFiles={knownFileSet}
-                    projectSlug={projectSlug}
-                    onOpenFile={onOpenFile}
-                    onOpenPreview={() => onOpenTab("preview")}
-                  />
-                </p>
-              )}
-            </div>
-          </div>
+          <span className={`inline-flex min-w-0 items-center gap-2 text-[12px] ${muted}`}>
+            <span
+              aria-hidden="true"
+              className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                isDailyLimitMsg || isTokenLimitMsg || isRateLimitMsg || isApiKeyMsg || isModelUnavailableMsg
+                  ? "bg-amber-400/85"
+                  : "bg-zinc-400/75"
+              }`}
+            />
+            <span className="break-words">{singleLineNotice}</span>
+          </span>
 
-          {(onRetryRun || onRetryPrompt || needsModelKey) && (
-            <div className="flex flex-wrap items-center gap-2 pl-6">
+          {(onRetryRun || onRetryPrompt || showSwitchModel) && (
+            <div className="flex shrink-0 items-center gap-1.5">
+              {showSwitchModel && (
+                <button
+                  type="button"
+                  data-testid="switch-model-notice-btn"
+                  onClick={onOpenModelManager}
+                  className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium cursor-pointer transition-colors touch-manipulation ${subtleLine} ${
+                    dark
+                      ? "bg-transparent text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-200"
+                      : "bg-transparent text-zinc-600 hover:bg-black/[0.04] hover:text-zinc-900"
+                  }`}
+                >
+                  <span>Switch model</span>
+                </button>
+              )}
               {(onRetryRun || onRetryPrompt) && (
                 <button
                   type="button"
+                  data-testid="continue-run-btn"
                   onClick={() => {
                     if (onRetryRun) onRetryRun(run.id);
                     else if (onRetryPrompt) onRetryPrompt(run.prompt, run.mode);
                   }}
-                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-[12px] font-semibold cursor-pointer transition-colors touch-manipulation ${subtleLine} ${
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11.5px] font-medium cursor-pointer transition-colors touch-manipulation ${subtleLine} ${
                     dark
-                      ? "bg-white/[0.06] hover:bg-white/[0.12] text-white"
-                      : "bg-white hover:bg-zinc-100 text-zinc-900"
+                      ? "bg-[#17181C] text-zinc-300 hover:bg-[#202228] hover:text-white"
+                      : "bg-[#EFECE6] text-zinc-700 hover:bg-[#E5E1D9] hover:text-zinc-950"
                   }`}
                 >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  <span>Retry</span>
-                </button>
-              )}
-              {needsModelKey && (
-                <button
-                  type="button"
-                  onClick={onOpenModelManager}
-                  className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-[12px] font-semibold cursor-pointer transition-colors touch-manipulation ${primaryBtn}`}
-                >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  <span>Connect API Key</span>
+                  <RotateCcw className="h-3 w-3" />
+                  <span>{hasPreservedWork ? "Continue" : "Retry"}</span>
                 </button>
               )}
             </div>
@@ -1433,10 +1815,370 @@ export function GenUiAnalyzingFlow({
     return null;
   };
 
+  // Aggregate every unique workspace file edited/written/deleted during this run
+  // for the Antigravity-style `N files changed +add -del > [Review]` footer ledger.
+  const liveFileLedger = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        path: string;
+        additions: number;
+        deletions: number;
+        deleted?: boolean;
+        editRange?: { startLine: number; endLine: number } | null;
+      }
+    >();
+    for (const item of timeline) {
+      if (item.kind !== "tool" || item.toolCategory !== "edit" || !item.targetFile) continue;
+      const p = item.targetFile.trim();
+      if (!p) continue;
+      const prev = map.get(p) ?? { path: p, additions: 0, deletions: 0 };
+      const fileObj = files[p];
+      const nextRange =
+        extractEditedLineRange({
+          unifiedDiff: item.unifiedDiff,
+          originalContent: fileObj?.originalContent,
+          content: fileObj?.content,
+          rangeHint: item.meta,
+        }) ?? prev.editRange;
+      map.set(p, {
+        path: p,
+        additions: prev.additions + (typeof item.additions === "number" ? item.additions : 0),
+        deletions: prev.deletions + (typeof item.deletions === "number" ? item.deletions : 0),
+        deleted: item.toolName === "delete_file" ? true : prev.deleted,
+        editRange: nextRange,
+      });
+    }
+    return Array.from(map.values());
+  }, [files, timeline]);
+
+  const ledgerTotalAdditions = useMemo(
+    () => liveFileLedger.reduce((sum, f) => sum + f.additions, 0),
+    [liveFileLedger],
+  );
+  const ledgerTotalDeletions = useMemo(
+    () => liveFileLedger.reduce((sum, f) => sum + f.deletions, 0),
+    [liveFileLedger],
+  );
+
+  const effectiveWalkthrough = useMemo(() => {
+    if (run.walkthroughArtifact) return run.walkthroughArtifact;
+    if (!isRunStreaming && liveFileLedger.length >= 3) {
+      return {
+        title: "Walkthrough",
+        summary: `Updated ${liveFileLedger.length} files (+${ledgerTotalAdditions} -${ledgerTotalDeletions}) across the workspace.`,
+        highlights: liveFileLedger.slice(0, 6).map((f) => `${f.path} (+${f.additions} -${f.deletions})`),
+        fileCount: liveFileLedger.length,
+      };
+    }
+    return null;
+  }, [run.walkthroughArtifact, isRunStreaming, liveFileLedger, ledgerTotalAdditions, ledgerTotalDeletions]);
+
+  // Collapse completed tool-work & reasoning bursts between prose updates into calm
+  // Antigravity-style `Worked for Xs >` disclosure rows. Intermediate recovered shell commands
+  // fold cleanly inside the trace instead of cluttering the main chat with red error boxes;
+  // only actively running tools, GenUI blocks, and rich preview/browser cards stay inline.
+  const groupedTimeline = useMemo(() => {
+    type GroupedEntry =
+      | { kind: "single"; item: AgentTimelineItem }
+      | { kind: "explore_group"; id: string; items: Extract<AgentTimelineItem, { kind: "tool" }>[] }
+      | {
+          kind: "work_phase";
+          id: string;
+          items: AgentTimelineItem[];
+          durationSec: number;
+          summaryLabel: string;
+          isLastPhase: boolean;
+        };
+
+    const isFoldableActivity = (item: AgentTimelineItem): boolean => {
+      if (item.kind === "thought") return item.status !== "streaming";
+      if (item.kind !== "tool") return false;
+      if (item.status === "running") return false;
+      if (item.toolCategory === "genui") return false;
+      // Keep preview/browser/deploy inline artifacts visible outside the fold when they carry rich cards
+      if (item.inlineArtifact && (item.inlineArtifact.kind === "deploy" || item.inlineArtifact.kind === "browser")) {
+        return false;
+      }
+      return true;
+    };
+
+    const summarizePhase = (items: AgentTimelineItem[]): { summaryLabel: string; durationSec: number } => {
+      let readCount = 0;
+      let searchCount = 0;
+      let shellCount = 0;
+      let editCount = 0;
+      let totalMs = 0;
+
+      for (const it of items) {
+        if (it.kind === "thought") {
+          totalMs += Math.max(1000, (it.durationSec ?? 1) * 1000);
+          continue;
+        }
+        if (it.kind === "tool") {
+          totalMs += typeof it.durationMs === "number" && it.durationMs > 0 ? it.durationMs : 1200;
+          if (it.toolCategory === "read") readCount += 1;
+          else if (it.toolCategory === "search") searchCount += 1;
+          else if (it.toolCategory === "shell") shellCount += 1;
+          else if (it.toolCategory === "edit") editCount += 1;
+        }
+      }
+
+      const actions: string[] = [];
+      if (readCount > 0 || searchCount > 0) {
+        actions.push(readCount + searchCount === 1 ? "explored file" : "explored files");
+      }
+      if (shellCount > 0) {
+        actions.push(shellCount === 1 ? "ran command" : "ran commands");
+      }
+      if (editCount > 0) {
+        actions.push(editCount === 1 ? "edited file" : "edited files");
+      }
+      if (actions.length === 0) {
+        actions.push("thought through next steps");
+      }
+
+      const rawLabel = actions.join(", ");
+      const summaryLabel = rawLabel.charAt(0).toUpperCase() + rawLabel.slice(1);
+      return {
+        summaryLabel,
+        durationSec: Math.max(1, Math.round(totalMs / 1000)),
+      };
+    };
+
+    const out: GroupedEntry[] = [];
+    let idx = 0;
+
+    while (idx < timeline.length) {
+      const current = timeline[idx];
+
+      // Skip empty whitespace prose entries so adjacent work phases merge cleanly
+      if (current.kind === "prose" && !current.text.trim()) {
+        idx += 1;
+        continue;
+      }
+
+      // Check if we have a foldable completed work/thought burst starting here
+      if (isFoldableActivity(current)) {
+        let end = idx;
+        let toolCount = 0;
+        let thoughtCount = 0;
+        while (end < timeline.length && isFoldableActivity(timeline[end])) {
+          if (timeline[end].kind === "tool") toolCount += 1;
+          else if (timeline[end].kind === "thought") thoughtCount += 1;
+          end += 1;
+        }
+
+        const hasFollowingItem = end < timeline.length;
+        const shouldFoldAsPhase =
+          (toolCount >= 1 || thoughtCount >= 1) && (hasFollowingItem || !isRunStreaming);
+
+        if (shouldFoldAsPhase) {
+          const slice = timeline.slice(idx, end);
+          const prev = out[out.length - 1];
+          if (prev && prev.kind === "work_phase") {
+            const merged = [...prev.items, ...slice];
+            const { summaryLabel, durationSec } = summarizePhase(merged);
+            prev.items = merged;
+            prev.summaryLabel = summaryLabel;
+            prev.durationSec = durationSec;
+          } else {
+            const { summaryLabel, durationSec } = summarizePhase(slice);
+            out.push({
+              kind: "work_phase",
+              id: `phase-${slice[0].id}`,
+              items: slice,
+              durationSec,
+              summaryLabel,
+              isLastPhase: false,
+            });
+          }
+          idx = end;
+          continue;
+        }
+      }
+
+      // Otherwise fall back to grouping consecutive live read/search exploration tools
+      const isExploreTool =
+        current.kind === "tool" &&
+        (current.toolCategory === "read" || current.toolCategory === "search");
+      if (isExploreTool) {
+        const prev = out[out.length - 1];
+        if (prev && prev.kind === "explore_group") {
+          prev.items.push(current);
+        } else if (
+          prev &&
+          prev.kind === "single" &&
+          prev.item.kind === "tool" &&
+          (prev.item.toolCategory === "read" || prev.item.toolCategory === "search")
+        ) {
+          out[out.length - 1] = {
+            kind: "explore_group",
+            id: `explore-${prev.item.id}`,
+            items: [prev.item, current],
+          };
+        } else {
+          out.push({ kind: "single", item: current });
+        }
+      } else {
+        out.push({ kind: "single", item: current });
+      }
+      idx += 1;
+    }
+
+    // Mark the final work_phase so it can display the checklist step badge (e.g. `5/6 steps`)
+    for (let i = out.length - 1; i >= 0; i--) {
+      const entry = out[i];
+      if (entry.kind === "work_phase") {
+        entry.isLastPhase = true;
+        break;
+      }
+    }
+
+    return out;
+  }, [timeline, isRunStreaming]);
+
+  const checklistDoneCount = Array.isArray(run.checklistSteps)
+    ? run.checklistSteps.filter((s) => s.status === "done").length
+    : 0;
+  const checklistTotalCount = Array.isArray(run.checklistSteps) ? run.checklistSteps.length : 0;
+
   return (
     <div className={`w-full max-w-full min-w-0 overflow-x-hidden space-y-2 ${primaryText}`}>
-      {/* STRICT TOP-TO-BOTTOM CHRONOLOGICAL TIMELINE (`seq: 1, 2, 3...`) */}
-      {timeline.map((item) => renderTimelineItem(item))}
+      {/* Antigravity-style `✓ Proceeded with [Implementation Plan]` header pill */}
+      {run.approvedPlanTitle && (
+        <div
+          data-proceeded-plan="true"
+          className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-[12px] ${surface}`}
+        >
+          <CheckCircle2 className={`h-3.5 w-3.5 shrink-0 ${statusDone}`} />
+          <span className={muted}>Proceeded with</span>
+          <span className={`inline-flex items-center gap-1 font-medium truncate ${accentText}`}>
+            <FileText className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">{run.approvedPlanTitle}</span>
+          </span>
+        </div>
+      )}
+
+      {/* STRICT TOP-TO-BOTTOM CHRONOLOGICAL TIMELINE (`seq: 1, 2, 3...`) with Antigravity work-phase folding */}
+      {groupedTimeline.map((entry) => {
+        if (entry.kind === "single") {
+          return renderTimelineItem(entry.item);
+        }
+
+        if (entry.kind === "work_phase") {
+          const isOpen = Boolean(expandedWorkPhaseIds[entry.id]);
+          const durLabel =
+            entry.durationSec >= 60
+              ? `${Math.floor(entry.durationSec / 60)}m ${entry.durationSec % 60}s`
+              : `${entry.durationSec}s`;
+
+          return (
+            <div
+              key={entry.id}
+              data-work-phase="true"
+              className="w-full max-w-full min-w-0 space-y-1"
+            >
+              <button
+                type="button"
+                aria-expanded={isOpen}
+                onClick={() =>
+                  setExpandedWorkPhaseIds((prev) => ({ ...prev, [entry.id]: !isOpen }))
+                }
+                className={`group inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-md px-1 py-0.5 text-left text-[12px] cursor-pointer transition-colors touch-manipulation ${
+                  dark ? "hover:bg-white/[0.035]" : "hover:bg-black/[0.03]"
+                }`}
+              >
+                <span className={`shrink-0 font-normal tabular-nums ${muted} group-hover:text-current`}>
+                  Worked for {durLabel}
+                </span>
+                {entry.isLastPhase && checklistTotalCount > 0 && (
+                  <span className={`inline-flex shrink-0 items-center gap-1 font-mono text-[11px] tabular-nums ${muted}`}>
+                    <span>·</span>
+                    <CheckCircle2 className="h-3 w-3 opacity-75" />
+                    <span>
+                      {checklistDoneCount}/{checklistTotalCount} steps
+                    </span>
+                  </span>
+                )}
+                {isOpen ? (
+                  <ChevronDown className={`h-3.5 w-3.5 shrink-0 opacity-70 ${muted}`} />
+                ) : (
+                  <ChevronRight
+                    className={`h-3.5 w-3.5 shrink-0 opacity-55 group-hover:opacity-100 ${muted}`}
+                  />
+                )}
+              </button>
+
+              {isOpen && (
+                <div className={`ml-1.5 border-l pl-3 pt-0.5 pb-1 space-y-1.5 ${subtleLine}`}>
+                  <div className={`text-[11.5px] font-normal ${muted} opacity-80`}>
+                    {entry.summaryLabel}
+                  </div>
+                  <div className="space-y-1">
+                    {entry.items.map((it) => renderTimelineItem(it))}
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        }
+        const anyRunning = entry.items.some((it) => it.status === "running");
+        const isExpanded = Boolean(expandedExploreGroupIds[entry.id]);
+        const readCount = entry.items.filter((it) => it.toolCategory === "read").length;
+        const searchCount = entry.items.filter((it) => it.toolCategory === "search").length;
+        const summaryParts: string[] = [];
+        if (readCount > 0) summaryParts.push(`${readCount} ${readCount === 1 ? "file" : "files"}`);
+        if (searchCount > 0) summaryParts.push(`${searchCount} ${searchCount === 1 ? "search" : "searches"}`);
+        const previewTargets = entry.items
+          .map((it) => it.target)
+          .filter(Boolean)
+          .slice(0, 3)
+          .join(", ");
+
+        return (
+          <div
+            key={entry.id}
+            data-explore-group="true"
+            className="w-full max-w-full min-w-0 space-y-1"
+          >
+            <button
+              type="button"
+              aria-expanded={isExpanded}
+              onClick={() =>
+                setExpandedExploreGroupIds((prev) => ({ ...prev, [entry.id]: !isExpanded }))
+              }
+              className={`group flex w-full min-w-0 items-center gap-2 rounded-lg px-2 py-1 text-left text-[12.5px] cursor-pointer transition-colors touch-manipulation ${
+                dark ? "hover:bg-white/[0.04]" : "hover:bg-black/[0.035]"
+              }`}
+            >
+              {anyRunning ? (
+                <Loader2 className={`h-3.5 w-3.5 shrink-0 animate-spin ${accentText}`} />
+              ) : (
+                <Eye className={`h-3.5 w-3.5 shrink-0 ${muted}`} strokeWidth={1.75} />
+              )}
+              <span className={`shrink-0 font-medium ${dark ? "text-[#C5CBD6]" : "text-[#2A303B]"}`}>
+                {anyRunning ? "Exploring" : "Explored"} {summaryParts.join(" & ")}
+              </span>
+              {previewTargets && (
+                <span className={`min-w-0 flex-1 truncate font-mono text-[11px] ${muted}`}>
+                  {previewTargets}
+                </span>
+              )}
+              {isExpanded ? (
+                <ChevronDown className={`h-3.5 w-3.5 shrink-0 ${muted}`} />
+              ) : (
+                <ChevronRight className={`h-3.5 w-3.5 shrink-0 opacity-65 group-hover:opacity-100 ${muted}`} />
+              )}
+            </button>
+            {isExpanded && (
+              <div className={`ml-3 border-l pl-2 space-y-0.5 ${subtleLine}`}>
+                {entry.items.map((it) => renderTimelineItem(it))}
+              </div>
+            )}
+          </div>
+        );
+      })}
 
       {/* Live Command / Operation Approval Gate (inline right above Working when awaiting user decision) */}
       {run.pendingApproval && (
@@ -1545,36 +2287,268 @@ export function GenUiAnalyzingFlow({
         </div>
       )}
 
-      {/* ACTIVE `Working` ANCHOR — STRICTLY PINNED AT THE VERY BOTTOM WHILE STREAMING!
-          Nothing (no preview cards, no source cards, no error banners, no timestamp/feedback footer)
-          ever renders below `Working` while `isRunStreaming === true`. */}
+      {/* ACTIVE LIVE CHECKLIST + `Working` ANCHOR — BOTH RIDE TOGETHER AT THE VERY BOTTOM WHILE STREAMING!
+          Matches Antigravity's step-by-step live tracker right above `Working` so steps never scroll out of view. */}
       {isRunStreaming ? (
-        <div
-          data-gyra-working-anchor="true"
-          className="flex items-center justify-between gap-2 pt-1.5 pb-0.5"
-        >
-          <div className="inline-flex items-center gap-2 px-2 py-1">
-            <span className="relative flex h-2 w-2 shrink-0">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-sky-400 opacity-75" />
-              <span className="relative inline-flex h-2 w-2 rounded-full bg-sky-500" />
-            </span>
-            <span className={`text-[12.5px] font-medium ${accentText}`}>Working</span>
-            <span className={`font-mono text-[11px] tabular-nums ${muted}`}>
-              {(workingTenths / 10).toFixed(1)}s
-            </span>
-          </div>
+        <div className="space-y-2 pt-1.5 pb-0.5">
+          {Array.isArray(run.checklistSteps) && run.checklistSteps.length > 0 && (
+            <div
+              data-gyra-checklist="true"
+              className={`rounded-xl border px-3 py-2.5 space-y-1.5 ${surface}`}
+            >
+              <div className="space-y-1.5">
+                {run.checklistSteps.map((st, idx) => (
+                  <div key={`${st.title}-${idx}`} className="flex items-center gap-2 text-[12.5px]">
+                    {st.status === "done" ? (
+                      <CheckCircle2 className={`h-3.5 w-3.5 shrink-0 ${muted}`} />
+                    ) : st.status === "in_progress" ? (
+                      <Loader2 className={`h-3.5 w-3.5 shrink-0 animate-spin ${accentText}`} />
+                    ) : st.status === "failed" ? (
+                      <AlertTriangle className={`h-3.5 w-3.5 shrink-0 ${statusErr}`} />
+                    ) : (
+                      <Circle className={`h-3.5 w-3.5 shrink-0 opacity-45 ${muted}`} />
+                    )}
+                    <span
+                      className={`min-w-0 flex-1 truncate ${
+                        st.status === "done"
+                          ? muted
+                          : st.status === "in_progress"
+                            ? "font-medium"
+                            : muted
+                      }`}
+                    >
+                      {st.title}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
-          <button
-            type="button"
-            onClick={() => onStopRun(run.id)}
-            className={`inline-flex shrink-0 items-center gap-1 rounded-lg border border-rose-600/40 px-2.5 py-1 text-[11px] font-semibold hover:bg-rose-500/12 cursor-pointer transition-colors touch-manipulation ${statusErr}`}
+          <div
+            data-gyra-working-anchor="true"
+            className="flex items-center justify-between gap-2"
           >
-            <Square className="h-2.5 w-2.5 fill-current" />
-            <span>Stop</span>
-          </button>
+            <div className="inline-flex items-center gap-2 px-2 py-1 min-w-0">
+              <span className="relative flex h-2 w-2 shrink-0">
+                <span
+                  className={`relative inline-flex h-2 w-2 rounded-full ${
+                    run.connectionState === "reconnecting" ? "bg-[#C5A063]" : "bg-[#8B98A8]"
+                  }`}
+                />
+              </span>
+              <span
+                className={`truncate text-[12.5px] font-medium ${
+                  run.connectionState === "reconnecting" ? statusWarn : muted
+                }`}
+              >
+                {run.connectionState === "reconnecting"
+                  ? "Reconnecting · AI still running"
+                  : run.connectionState === "catching_up"
+                    ? "Syncing latest progress"
+                    : "Working"}
+              </span>
+              <span className={`shrink-0 font-mono text-[11px] tabular-nums ${muted}`}>
+                {(workingTenths / 10).toFixed(1)}s
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => onStopRun(run.id)}
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-medium cursor-pointer transition-colors touch-manipulation ${subtleLine} ${
+                dark
+                  ? "bg-[#1A1B20] text-zinc-300 hover:bg-[#23252C] hover:text-white"
+                  : "bg-[#EFECE6] text-zinc-700 hover:bg-[#E5E2DA] hover:text-zinc-950"
+              }`}
+            >
+              <Square className="h-2.5 w-2.5 fill-current" />
+              <span>Stop</span>
+            </button>
+          </div>
         </div>
       ) : (
         <>
+          {/* Post-Completion Walkthrough Artifact Card (emitted via publish_walkthrough or >=3 edited files) */}
+          {effectiveWalkthrough && (
+            <div
+              data-walkthrough-card="true"
+              className={`overflow-hidden rounded-lg border transition-colors ${surface}`}
+            >
+              <button
+                type="button"
+                aria-expanded={expandedWalkthrough}
+                onClick={() => setExpandedWalkthrough((prev) => !prev)}
+                className={`flex w-full items-start justify-between gap-2.5 px-3.5 py-2.5 text-left cursor-pointer transition-colors ${
+                  dark ? "hover:bg-white/[0.03]" : "hover:bg-black/[0.025]"
+                }`}
+              >
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex items-center gap-2">
+                    <FileText className={`h-3.5 w-3.5 shrink-0 ${muted}`} />
+                    <span className="text-[12.5px] font-semibold tracking-tight truncate">
+                      {effectiveWalkthrough.title}
+                    </span>
+                  </div>
+                  {effectiveWalkthrough.summary && (
+                    <p
+                      className={`text-[12px] leading-snug ${
+                        expandedWalkthrough ? "" : "line-clamp-2"
+                      } ${muted}`}
+                    >
+                      {effectiveWalkthrough.summary}
+                    </p>
+                  )}
+                </div>
+                {effectiveWalkthrough.highlights && effectiveWalkthrough.highlights.length > 0 && (
+                  expandedWalkthrough ? (
+                    <ChevronDown className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${muted}`} />
+                  ) : (
+                    <ChevronRight className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${muted}`} />
+                  )
+                )}
+              </button>
+              {expandedWalkthrough &&
+                effectiveWalkthrough.highlights &&
+                effectiveWalkthrough.highlights.length > 0 && (
+                  <div className={`border-t px-3.5 py-2 space-y-1 text-[12px] ${subtleLine}`}>
+                    {effectiveWalkthrough.highlights.map((hl, i) => (
+                      <div key={`${hl}-${i}`} className="flex items-start gap-2">
+                        <Check className={`mt-0.5 h-3 w-3 shrink-0 ${statusDone}`} />
+                        <span className="min-w-0 break-words">{hl}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+            </div>
+          )}
+
+          {/* Post-Completion Live File-Change Ledger (`N files changed +add -del > [Review]`) */}
+          {liveFileLedger.length > 0 && (
+            <div
+              data-live-file-ledger="true"
+              className={`overflow-hidden rounded-lg border transition-colors ${surface}`}
+            >
+              <div className="flex items-center justify-between gap-2 px-3 py-1.5">
+                <button
+                  type="button"
+                  aria-expanded={expandedFilesLedger}
+                  onClick={() => setExpandedFilesLedger((prev) => !prev)}
+                  className="flex min-w-0 flex-1 items-center gap-2 text-left text-[12px] cursor-pointer"
+                >
+                  <span className="font-medium tabular-nums">
+                    {liveFileLedger.length} {liveFileLedger.length === 1 ? "file" : "files"} changed
+                  </span>
+                  <span className="font-mono text-[11px] font-medium tabular-nums space-x-1">
+                    <span className={statusDone}>+{ledgerTotalAdditions}</span>
+                    <span className={statusErr}>-{ledgerTotalDeletions}</span>
+                  </span>
+                  {expandedFilesLedger ? (
+                    <ChevronDown className={`h-3.5 w-3.5 shrink-0 ${muted}`} />
+                  ) : (
+                    <ChevronRight className={`h-3.5 w-3.5 shrink-0 ${muted}`} />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenDiff(liveFileLedger[0]?.path)}
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11.5px] font-medium cursor-pointer transition-colors ${subtleLine} ${
+                    dark ? "bg-transparent text-zinc-300 hover:bg-white/[0.05] hover:text-white" : "bg-transparent text-zinc-700 hover:bg-black/[0.04]"
+                  }`}
+                >
+                  <FileDiff className="h-3 w-3" />
+                  <span>Review</span>
+                </button>
+              </div>
+              {expandedFilesLedger && (
+                <div
+                  className={`border-t divide-y ${subtleLine} ${
+                    dark ? "divide-white/[0.045]" : "divide-[#EAE6DE]"
+                  }`}
+                >
+                  {liveFileLedger.map((entry) => {
+                    const parts = entry.path.split("/");
+                    const base = parts[parts.length - 1] || entry.path;
+                    const dir = parts.length > 1 ? parts.slice(0, -1).join("/") : "";
+                    return (
+                      <button
+                        key={entry.path}
+                        type="button"
+                        data-testid="ledger-file-jump-btn"
+                        data-file-path={entry.path}
+                        onClick={() => {
+                          if (entry.deleted) {
+                            onOpenDiff(entry.path);
+                          } else {
+                            onOpenFile(entry.path, entry.editRange ?? undefined);
+                          }
+                        }}
+                        title={
+                          entry.deleted
+                            ? `Inspect deletion diff for ${entry.path}`
+                            : entry.editRange
+                              ? `Jump to edited lines L${entry.editRange.startLine}${entry.editRange.endLine > entry.editRange.startLine ? `–L${entry.editRange.endLine}` : ""} in ${entry.path}`
+                              : `Open ${entry.path} in Workspace`
+                        }
+                        className={`flex w-full min-w-0 items-center justify-between gap-2 px-3 py-1.5 text-left text-[11.5px] cursor-pointer transition-colors ${
+                          dark ? "hover:bg-white/[0.04]" : "hover:bg-black/[0.03]"
+                        }`}
+                      >
+                        <div className="flex min-w-0 flex-1 items-center gap-2">
+                          <FileTypeIcon path={entry.path} size={14} dark={dark} />
+                          <span
+                            className={`shrink-0 font-mono font-medium truncate max-w-[45%] ${
+                              dark ? "text-[#7EA6D8]" : "text-[#1E4F85]"
+                            }`}
+                          >
+                            {base}
+                          </span>
+                          {dir && (
+                            <span className={`min-w-0 flex-1 truncate font-mono text-[10.5px] ${muted}`}>
+                              {dir}
+                            </span>
+                          )}
+                        </div>
+                        <span className="shrink-0 font-mono text-[11px] font-semibold tabular-nums space-x-1">
+                          {entry.editRange && !entry.deleted && (
+                            <span className={`font-normal text-[10px] mr-1 ${muted}`}>
+                              {entry.editRange.endLine > entry.editRange.startLine
+                                ? `L${entry.editRange.startLine}–${entry.editRange.endLine}`
+                                : `L${entry.editRange.startLine}`}
+                            </span>
+                          )}
+                          {entry.deleted ? (
+                            <span className={statusErr}>deleted</span>
+                          ) : (
+                            <>
+                              <span className={statusDone}>+{entry.additions}</span>
+                              <span className={statusErr}>-{entry.deletions}</span>
+                            </>
+                          )}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Subtle Running Background Tasks Indicator (`N task(s) running`) */}
+          {(run.activeBackgroundTasks ?? 0) > 0 && (
+            <button
+              type="button"
+              onClick={() => onOpenTab("terminal")}
+              className={`inline-flex items-center gap-1.5 px-1 text-[11.5px] font-medium cursor-pointer transition-colors hover:underline ${muted}`}
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+              <span className="tabular-nums">
+                {run.activeBackgroundTasks}{" "}
+                {run.activeBackgroundTasks === 1 ? "task" : "tasks"} running
+              </span>
+            </button>
+          )}
+
           {/* Post-Completion Suggested Patches Bundle (never rendered while streaming) */}
           {run.diffSuggestions.length > 0 && (
             <div className={`overflow-hidden rounded-2xl border transition-colors ${surface}`}>
@@ -1712,7 +2686,7 @@ export function GenUiAnalyzingFlow({
 
           {/* Post-Completion Verification Checks Summary */}
           {run.qaChecks && run.qaChecks.length > 0 && (
-            <div className={`rounded-xl border px-3 py-2 text-[11.5px] ${surface}`}>
+            <div className={`rounded-lg border px-3 py-1.5 text-[11.5px] ${surface}`}>
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 font-semibold">
                   <ShieldCheck className={`h-3.5 w-3.5 ${statusDone}`} />
@@ -1724,40 +2698,6 @@ export function GenUiAnalyzingFlow({
               </div>
             </div>
           )}
-
-          {/* Post-Completion Checkpoints Strip (only when turn edited files) */}
-          {checkpoints.length > 0 &&
-            onRestoreCheckpoint &&
-            timeline.some((it) => it.kind === "tool" && it.toolCategory === "edit") && (
-              <div className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-[11px] ${surface}`}>
-                <span className={`inline-flex items-center gap-1.5 font-medium ${muted}`}>
-                  <History className="h-3.5 w-3.5" />
-                  <span>Restore checkpoint</span>
-                </span>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {checkpoints.map((cp) => {
-                    const active = cp.id === activeCheckpointId;
-                    return (
-                      <button
-                        key={cp.id}
-                        type="button"
-                        onClick={() => onRestoreCheckpoint(cp.id)}
-                        title={cp.note}
-                        className={`rounded-md border px-2 py-0.5 font-mono text-[10.5px] font-medium cursor-pointer transition-colors ${
-                          active
-                            ? dark
-                              ? "border-sky-400/50 bg-sky-500/15 text-sky-200 font-semibold"
-                              : "border-[#2563EB]/40 bg-sky-50 text-[#1D4ED8] font-semibold"
-                            : `${subtleLine} ${muted} hover:text-current`
-                        }`}
-                      >
-                        {cp.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
 
           {/* Message Timestamp & Feedback Footer — ONLY rendered AFTER stream completes (`!isRunStreaming`)! */}
           <div
@@ -1828,3 +2768,20 @@ export function GenUiAnalyzingFlow({
     </div>
   );
 }
+
+/**
+ * Memoized run renderer: prevents all historical completed runs from re-rendering
+ * (and re-parsing Markdown/syntax blocks) on every streamed token of the active run!
+ */
+export const GenUiAnalyzingFlow = memo(
+  GenUiAnalyzingFlowInner,
+  (prev, next) =>
+    prev.run === next.run &&
+    prev.dark === next.dark &&
+    prev.variant === next.variant &&
+    prev.projectSlug === next.projectSlug &&
+    prev.appliedDiffIds === next.appliedDiffIds &&
+    prev.defaultClarity === next.defaultClarity &&
+    prev.showInlinePreviews === next.showInlinePreviews &&
+    (prev.run.status !== "running" || prev.files === next.files),
+);
