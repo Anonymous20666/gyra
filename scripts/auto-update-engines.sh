@@ -99,21 +99,28 @@ update_copilotkit() {
       rm -f /tmp/gyra-pkg.bak /tmp/gyra-lock.bak
       return
     fi
-    log_entry "Installed updated runtime packages. Verifying typecheck & memory-bounded build..."
-    if NODE_OPTIONS="--max-old-space-size=1536" npx tsc --noEmit && rm -rf .next && NODE_OPTIONS="--max-old-space-size=1536" npm run build; then
+    log_entry "Installed updated runtime packages. Backing up .next and running memory-bounded webpack build..."
+    rm -rf /tmp/gyra-next.bak
+    if [ -d .next ]; then
+      cp -a .next /tmp/gyra-next.bak || true
+    fi
+    if NODE_OPTIONS="--max-old-space-size=1520" npx tsc --noEmit && NEXT_TELEMETRY_DISABLED=1 UV_THREADPOOL_SIZE=2 NODE_OPTIONS="--max-old-space-size=1520" ./node_modules/.bin/next build --webpack; then
       systemctl restart gyra.service || true
-      sleep 2
-      if curl -fsS http://127.0.0.1:3001/api/copilotkit/info >/dev/null 2>&1; then
+      sleep 3
+      if curl -fsS http://127.0.0.1:3001/coding >/dev/null 2>&1; then
         log_entry "OK: ui-runtime upgraded, built, and live verified."
-        rm -f /tmp/gyra-pkg.bak /tmp/gyra-lock.bak
+        rm -rf /tmp/gyra-pkg.bak /tmp/gyra-lock.bak /tmp/gyra-next.bak
         return
       fi
     fi
-    log_entry "WARN: Build/health check failed after runtime update; rolling back..."
+    log_entry "WARN: Build/health check failed after runtime update; restoring previous .next & packages..."
     cp /tmp/gyra-pkg.bak package.json
     cp /tmp/gyra-lock.bak package-lock.json 2>/dev/null || true
     npm ci --include=dev --no-audit --no-fund || npm install --include=dev --no-audit --no-fund || true
-    npm run build || true
+    if [ -d /tmp/gyra-next.bak ]; then
+      rm -rf .next
+      mv /tmp/gyra-next.bak .next
+    fi
     systemctl restart gyra.service || true
     OVERALL_STATUS="rolled_back"
   else
