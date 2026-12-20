@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Sample 06 — Deep-Branch Drilldown Studio · Gyra</title>
+  <title>Sample 06 — Deep-Branch Drilldown Studio · Vinsin</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&family=DM+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
@@ -281,7 +281,7 @@
       <div>
         <div class="crumb-bar">
           <div class="crumbs font-mono" id="crumbs">
-            <strong>GENVIA</strong><span>/</span><strong>GYRA PLATFORM</strong><span>/</span><span class="active">ECOSYSTEM OVERVIEW</span>
+            <strong>GENVIA</strong><span>/</span><strong>VINSIN PLATFORM</strong><span>/</span><span class="active">ECOSYSTEM OVERVIEW</span>
           </div>
           <button class="back-btn font-mono" id="btnBack">← Back to Full Ecosystem</button>
         </div>
@@ -291,7 +291,7 @@
 
       <div class="deep-console font-mono" id="footerConsole">
         <div class="deep-console-lines" id="consoleOut">
-          &gt; Ecosystem overview active · Click Gyra Chat, Gyra Image, Gyra Video, or Gyra API to zoom inside its live sub-engine tree.
+          &gt; Ecosystem overview active · Click Vinsin Chat, Vinsin Image, Vinsin Video, or Vinsin API to zoom inside its live sub-engine tree.
         </div>
         <button class="rerun-btn font-mono" id="btnRerun" style="display:none;">Replay Trace</button>
       </div>
@@ -318,8 +318,8 @@
         currentBranchId = null;
         btnBack.classList.remove("show");
         btnRerun.style.display = "none";
-        crumbs.innerHTML = `<strong>GENVIA</strong><span>/</span><strong>GYRA PLATFORM</strong><span>/</span><span class="active">ECOSYSTEM OVERVIEW</span>`;
-        consoleOut.innerHTML = `&gt; Ecosystem overview active · Click Gyra Chat, Gyra Image, Gyra Video, or Gyra API to zoom inside its live sub-engine tree.`;
+        crumbs.innerHTML = `<strong>GENVIA</strong><span>/</span><strong>VINSIN PLATFORM</strong><span>/</span><span class="active">ECOSYSTEM OVERVIEW</span>`;
+        consoleOut.innerHTML = `&gt; Ecosystem overview active · Click Vinsin Chat, Vinsin Image, Vinsin Video, or Vinsin API to zoom inside its live sub-engine tree.`;
 
         const paths = [
           "M 600 4 C 600 72, 150 42, 150 116",
@@ -340,8 +340,8 @@
               </svg>
               <div class="core-hero-node">
                 <div class="top">
-                  <img src="/gyra-logo.png" alt="Gyra" onerror="this.style.display='none'" />
-                  <h2 class="font-display">Gyra Intelligence Core</h2>
+                  <img src="/gyra-logo.png" alt="Vinsin" onerror="this.style.display='none'" />
+                  <h2 class="font-display">Vinsin Intelligence Core</h2>
                 </div>
                 <div class="core-triad">
                   ${arch.stages.map(s => `
@@ -396,7 +396,7 @@
         if (!b) return;
         btnBack.classList.add("show");
         btnRerun.style.display = "inline-block";
-        crumbs.innerHTML = `<strong>GENVIA</strong><span>/</span><strong>GYRA CORE</strong><span>/</span><span class="active">${b.name.toUpperCase()} INTERNAL ARCHITECTURE</span>`;
+        crumbs.innerHTML = `<strong>GENVIA</strong><span>/</span><strong>VINSIN CORE</strong><span>/</span><span class="active">${b.name.toUpperCase()} INTERNAL ARCHITECTURE</span>`;
 
         const subPaths = [
           "M 600 4 C 600 62, 150 38, 150 102",

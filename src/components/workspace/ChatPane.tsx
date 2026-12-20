@@ -116,7 +116,7 @@ export function ChatPane({
                   <Cpu className="h-2.5 w-2.5" />
                 </span>
                 <span className="font-medium text-zinc-300">
-                  {msg.modelLabel ?? `Gyra (${modelTier})`}
+                  {msg.modelLabel ?? `Vinsin (${modelTier})`}
                 </span>
                 <span className="tabular-nums">{msg.timestamp}</span>
               </div>

@@ -206,9 +206,9 @@ function UpgradePageInner() {
       <div className="relative z-10 border-b border-zinc-800/50 px-6 py-4 flex items-center justify-between sticky top-0 bg-black/80 backdrop-blur">
         <Link href="/" className="flex items-center gap-3">
           <Logo size={26} animated={false} />
-          <span className="font-bold tracking-widest text-sm">GYRA</span>
+          <span className="font-bold tracking-widest text-sm">VINSIN</span>
           <span className="text-zinc-600 text-xs tracking-widest">
-            {wallet ? wallet.label.toUpperCase() : "SUPERGYRA"}
+            {wallet ? wallet.label.toUpperCase() : "SUPERVINSIN"}
           </span>
         </Link>
         <Link
@@ -245,7 +245,7 @@ function UpgradePageInner() {
               ) : (
                 <>
                   <h1 className="text-3xl font-bold tracking-tight mb-2">
-                    Upgrade to SuperGyra
+                    Upgrade to SuperVinsin
                   </h1>
                   <p className="text-zinc-400">
                     Choose the plan that fits you
@@ -359,7 +359,7 @@ function UpgradePageInner() {
                   </p>
                   <div className="flex flex-col gap-3">
                     {[
-                      "Unlimited conversations with Gyra",
+                      "Unlimited conversations with Vinsin",
                       "AI video generation in Studio",
                       "AI image generation",
                       "Animate your photos into videos",
@@ -637,7 +637,7 @@ function UpgradePageInner() {
             <p className="text-zinc-400 max-w-md mx-auto leading-relaxed mb-8">
               {wallet
                 ? `We're verifying your payment. Your $${usdAmount} credits will appear within 30 minutes.`
-                : "We're verifying your payment. SuperGyra will activate within 30 minutes."}
+                : "We're verifying your payment. SuperVinsin will activate within 30 minutes."}
             </p>
             <Link
               href={wallet ? "/console" : "/dashboard"}

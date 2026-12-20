@@ -106,7 +106,7 @@ export async function runDemo3(runId: number): Promise<void> {
     id: msgId,
     role: "assistant",
     timestamp: clock(),
-    modelLabel: "Gyra Pro · Data & Schema",
+    modelLabel: "Vinsin Pro · Data & Schema",
     text: "",
     isStreaming: true,
     blocks: [],

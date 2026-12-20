@@ -7,6 +7,10 @@ import {
   searchNpmRegistry,
 } from "@/app/lib/coding/devPack";
 import { sanitizeProjectSlug } from "@/app/lib/coding/vpsFs";
+import {
+  assertWorkspaceAccess,
+  buildAccessDeniedResponse,
+} from "@/app/lib/coding/workspaceAccess";
 
 export const dynamic = "force-dynamic";
 
@@ -15,6 +19,12 @@ export async function GET(req: NextRequest) {
   if (!guard.ok) return guard.response;
   try {
     const project = sanitizeProjectSlug(req.nextUrl.searchParams.get("project") || "gyra-starter");
+    const access = assertWorkspaceAccess(guard.ctx, {
+      projectSlug: project,
+      requireMutate: false,
+      autoAttachIfUnowned: false,
+    });
+    if (!access.ok) return buildAccessDeniedResponse(access);
     const q = req.nextUrl.searchParams.get("q") || "";
 
     const [installed, searchResults] = await Promise.all([
@@ -52,6 +62,12 @@ export async function POST(req: NextRequest) {
     };
 
     const project = sanitizeProjectSlug(body.project || "gyra-starter");
+    const access = assertWorkspaceAccess(guard.ctx, {
+      projectSlug: project,
+      requireMutate: true,
+      autoAttachIfUnowned: false,
+    });
+    if (!access.ok) return buildAccessDeniedResponse(access);
     const pkgs = Array.isArray(body.packages) ? body.packages : [];
 
     if (body.action === "install") {

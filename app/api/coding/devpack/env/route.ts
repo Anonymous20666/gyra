@@ -6,6 +6,10 @@ import {
   upsertWorkspaceEnvVar,
 } from "@/app/lib/coding/devPack";
 import { sanitizeProjectSlug } from "@/app/lib/coding/vpsFs";
+import {
+  assertWorkspaceAccess,
+  buildAccessDeniedResponse,
+} from "@/app/lib/coding/workspaceAccess";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +18,12 @@ export async function GET(req: NextRequest) {
   if (!guard.ok) return guard.response;
   try {
     const project = sanitizeProjectSlug(req.nextUrl.searchParams.get("project") || "gyra-starter");
+    const access = assertWorkspaceAccess(guard.ctx, {
+      projectSlug: project,
+      requireMutate: false,
+      autoAttachIfUnowned: false,
+    });
+    if (!access.ok) return buildAccessDeniedResponse(access);
     return NextResponse.json({
       ok: true,
       project,
@@ -42,6 +52,12 @@ export async function POST(req: NextRequest) {
       value?: string;
     };
     const project = sanitizeProjectSlug(body.project || "gyra-starter");
+    const access = assertWorkspaceAccess(guard.ctx, {
+      projectSlug: project,
+      requireMutate: true,
+      autoAttachIfUnowned: false,
+    });
+    if (!access.ok) return buildAccessDeniedResponse(access);
 
     if (body.action === "set") {
       const vars = upsertWorkspaceEnvVar(project, body.key ?? "", body.value ?? "");

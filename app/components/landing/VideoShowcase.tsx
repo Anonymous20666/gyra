@@ -103,7 +103,7 @@ export function VideoShowcase({ routeBase = "" }: VideoShowcaseProps) {
         <div className="grid grid-cols-1 items-end gap-6 lg:grid-cols-12">
           <div className="lg:col-span-7">
             <p className="font-mono-tech text-[12px] tracking-[0.14em] text-[#164E6D] uppercase dark:text-[#78B0CE]">
-              [ 03 · Gyra Video ]
+              [ 03 · Vinsin Video ]
             </p>
             <h2 className="font-display mt-3.5 text-[clamp(2.35rem,4.2vw,3.75rem)] leading-[0.96] tracking-[-0.02em] uppercase [text-wrap:balance]">
               <span className="font-light text-[#4A5C6E] dark:text-white/75">Direct cinematic motion</span>{" "}
@@ -119,7 +119,7 @@ export function VideoShowcase({ routeBase = "" }: VideoShowcaseProps) {
               href={resolveGyraRoute("/studio", routeBase)}
               className="font-mono-tech mt-4 inline-flex items-center gap-1.5 text-[12px] tracking-[0.1em] text-[#0B1218] uppercase underline decoration-[#1B587A] underline-offset-4 transition-colors hover:text-[#1B587A] dark:text-white dark:decoration-[#5B9EC2] dark:hover:text-[#5B9EC2]"
             >
-              Open Gyra Studio
+              Open Vinsin Studio
               <ArrowUpRight className="h-3.5 w-3.5" />
             </a>
           </div>
@@ -369,13 +369,13 @@ export function VideoShowcase({ routeBase = "" }: VideoShowcaseProps) {
               <div className="mt-6 border-t border-[#E4EBF2] pt-5 dark:border-[#1A1A1A]">
                 <div className="flex items-center justify-between font-mono-tech text-[11px]">
                   <span className="text-[#737373] uppercase">Queue Cost</span>
-                  <span className="text-[#0B1218] dark:text-white">$2.00 / render · SuperGyra</span>
+                  <span className="text-[#0B1218] dark:text-white">$2.00 / render · SuperVinsin</span>
                 </div>
                 <a
                   href={resolveGyraRoute("/studio", routeBase)}
                   className="font-mono-tech mt-4 inline-flex min-h-[44px] w-full items-center justify-center gap-2 bg-[#1F5B7C] px-4 text-[12px] font-medium tracking-[0.08em] text-white uppercase transition-colors hover:bg-[#296E93]"
                 >
-                  Open Gyra Studio
+                  Open Vinsin Studio
                   <ArrowUpRight className="h-3.5 w-3.5" />
                 </a>
               </div>

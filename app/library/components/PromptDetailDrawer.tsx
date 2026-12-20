@@ -249,7 +249,7 @@ export default function PromptDetailDrawer({
               })}
             </div>
             <p className="text-xs text-zinc-500 dark:text-zinc-400">
-              Opening in Gyra Chat places this prompt in your composer so you can review or edit before sending.
+              Opening in Vinsin Chat places this prompt in your composer so you can review or edit before sending.
             </p>
           </section>
         </div>
@@ -279,7 +279,7 @@ export default function PromptDetailDrawer({
             onClick={() => onUseResolvedPrompt(resolvedPrompt)}
             className="inline-flex h-11 flex-1 sm:flex-initial items-center justify-center gap-2 rounded-xl bg-zinc-900 dark:bg-zinc-100 px-5 text-xs font-semibold text-white dark:text-zinc-950 hover:opacity-90 transition-opacity whitespace-nowrap"
           >
-            <span>Use in Gyra Chat</span>
+            <span>Use in Vinsin Chat</span>
             <ArrowUpRight className="h-4 w-4" strokeWidth={2} />
           </button>
         </div>

@@ -94,7 +94,7 @@ export function ConsoleWorkspace({
             Live Account Connection
           </h1>
           <p className="mt-2 text-[14px] text-[#A1A1AA] leading-relaxed">
-            Sign in with your Gyra account to connect directly to{" "}
+            Sign in with your Vinsin account to connect directly to{" "}
             <code className="text-[#D4D4D8]">/api/me/wallets</code>,{" "}
             <code className="text-[#D4D4D8]">/api/keys</code>, and{" "}
             <code className="text-[#D4D4D8]">/api/me/activity</code> for live wallets, scoped keys,
@@ -105,7 +105,7 @@ export function ConsoleWorkspace({
               href="/login"
               className="px-4 py-2 text-[13px] font-medium bg-[#1F5B7C] hover:bg-[#286F96] text-[#F4F4F5] rounded-md transition-colors inline-flex items-center gap-2"
             >
-              <span>Sign in to Gyra</span>
+              <span>Sign in to Vinsin</span>
               <ArrowRight className="w-4 h-4" />
             </a>
             <button
@@ -144,7 +144,7 @@ export function ConsoleWorkspace({
                   ? "dev-platform@gyra.ng · Demonstration workspace · Current billing cycle"
                   : dataMode === "empty"
                     ? "Zero-usage empty state preview · Current billing cycle"
-                    : `${userEmail || "Connected Gyra account"} · Live workspace · Current billing cycle`}
+                    : `${userEmail || "Connected Vinsin account"} · Live workspace · Current billing cycle`}
               </p>
             </div>
 
@@ -306,7 +306,7 @@ export function ConsoleWorkspace({
               <div>
                 <p className="text-[12px] font-medium text-[#71717A]">Top Up Wallets</p>
                 <p className="mt-1 text-[13px] text-[#A1A1AA]">
-                  Fund your AI or Media wallet via Gyra Billing and manage scoped keys in one place.
+                  Fund your AI or Media wallet via Vinsin Billing and manage scoped keys in one place.
                 </p>
               </div>
               <div className="mt-4 flex flex-wrap gap-2">

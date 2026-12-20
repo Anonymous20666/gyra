@@ -62,7 +62,7 @@ export function NewChatCanvas({
   return (
     <div className="flex min-h-full flex-col items-center justify-center px-4 py-10">
       <div className="w-full max-w-[640px] space-y-7 text-center">
-        {/* Subtle monochrome Gyra emblem + calm greeting (Screenshot 5) */}
+        {/* Subtle monochrome Vinsin emblem + calm greeting (Screenshot 5) */}
         <div className="space-y-3">
           <div className="mx-auto grid h-11 w-11 place-items-center rounded-2xl border border-white/[0.08] bg-[#141418] font-mono text-[18px] font-semibold text-zinc-200 shadow-inner">
             G

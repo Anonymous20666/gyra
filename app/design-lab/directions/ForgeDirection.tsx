@@ -12,6 +12,7 @@ import {
   ChevronRight,
   Code2,
   Columns2,
+  Cpu,
   Eye,
   FileDiff,
   Folder,
@@ -27,6 +28,7 @@ import {
   MessageSquare,
   Minimize2,
   Moon,
+  MoreHorizontal,
   Paintbrush,
   PanelLeft,
   PanelRight,
@@ -60,6 +62,7 @@ import {
 import { ResizableSplitDivider } from "../components/ResizableSplitDivider";
 import { TerminalStageView } from "../components/TerminalStageView";
 import { UserMessageBubble } from "../components/UserMessageBubble";
+import { VinsinWorkspaceHeader } from "../components/VinsinWorkspaceHeader";
 import { WebCrawlerStageView } from "../components/WebCrawlerStageView";
 import {
   DASHBOARD_LAUNCHERS,
@@ -112,9 +115,11 @@ export function ForgeDirection(props: DirectionSharedProps) {
     activeFilePath,
     onSelectFile,
     onUpdateFile,
+    onSaveFile,
     onCreateFile,
     onCreateFolder,
     onRenamePath,
+    onDuplicatePath,
     onDeletePath,
     onSaveCrawledFile,
     onRevertFile,
@@ -149,7 +154,9 @@ export function ForgeDirection(props: DirectionSharedProps) {
     onNavigateBrowser,
     terminalEntries,
     onRunTerminalCommand,
+    onStopTerminalJob,
     onClearTerminal,
+    onRestartSandbox,
     connectors,
     onToggleConnector,
     onOpenConnectors,
@@ -158,8 +165,12 @@ export function ForgeDirection(props: DirectionSharedProps) {
     models,
     activeModelId,
     onSelectModel,
+    onUpdateModelEffort,
+    onRemoveModel,
     onOpenModelManager,
     questionFlow,
+    onUpdateQuestionFlow,
+    onSubmitQuestionFlow,
     onAnswerQuestion,
     onChangeQuestionPage,
     onDismissQuestionFlow,
@@ -182,7 +193,9 @@ export function ForgeDirection(props: DirectionSharedProps) {
     open: false,
     scope: "files",
   });
-  const [execMode, setExecMode] = useState<ExecutionMode>("build");
+  const [execMode, setExecMode] = useState<ExecutionMode>(
+    () => settings.defaultExecutionMode ?? "build",
+  );
   const [composerInsert, setComposerInsert] = useState<{
     text: string;
     nonce: number;
@@ -198,8 +211,6 @@ export function ForgeDirection(props: DirectionSharedProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [convFilterOpen, setConvFilterOpen] = useState(false);
   const [convFilterText, setConvFilterText] = useState("");
-  const [projectsExpanded, setProjectsExpanded] = useState(true);
-  const [expandedProjectIds, setExpandedProjectIds] = useState<Record<string, boolean>>({});
   const [showAllConvs, setShowAllConvs] = useState(false);
   const [creatingProject, setCreatingProject] = useState(false);
   const [newProjectName, setNewProjectName] = useState("");
@@ -379,13 +390,13 @@ export function ForgeDirection(props: DirectionSharedProps) {
   );
 
   const handleRestartSandbox = () => {
+    if (onRestartSandbox) {
+      onRestartSandbox();
+      return;
+    }
     const projId = activeProject.id;
     setSandboxStatusOverrides((prev) => ({ ...prev, [projId]: "warm" }));
     onNotify(`Restarting sandbox ${sandboxOverview.sandbox.id}…`);
-    window.setTimeout(() => {
-      setSandboxStatusOverrides((prev) => ({ ...prev, [projId]: "running" }));
-      onNotify(`Sandbox ${sandboxOverview.sandbox.id} is running`);
-    }, 850);
   };
 
   const handleOpenConversationFolder = () => {
@@ -634,14 +645,14 @@ export function ForgeDirection(props: DirectionSharedProps) {
     },
     { id: "preview", label: "Preview", Icon: Eye },
     { id: "terminal", label: "Terminal", Icon: Terminal },
+    { id: "browser", label: "Browser", Icon: Globe },
   ];
 
   const secondaryStageTabs: Array<{ id: ForgeStageView; label: string; Icon: typeof Code2; badge?: number }> = [
-    { id: "browser", label: "Cloud Browser", Icon: Globe },
     { id: "changes", label: "Diff Review", Icon: FileDiff, badge: changedFiles.length || undefined },
+    { id: "eval", label: "Audit & Usage", Icon: Activity },
     { id: "hub", label: "Workspace Overview", Icon: LayoutGrid },
     { id: "crawler", label: "Web Crawler", Icon: Bug },
-    { id: "eval", label: "Eval Lab", Icon: Activity },
   ];
 
   const currentStageId: ForgeStageView = showHub
@@ -660,181 +671,38 @@ export function ForgeDirection(props: DirectionSharedProps) {
             : "text-[14px]"
       }`}
     >
-      {/* Slim Razor-Clean Top Bar (matching reference screenshots: Brand + Sidebar Toggle + Breadcrumb — Workspace Toggle + Minimal Actions) */}
-      <header className={`flex h-11 w-full max-w-[100vw] shrink-0 items-center justify-between gap-2 overflow-hidden border-b px-3 ${bgHeader}`}>
-        <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
-          <button
-            type="button"
-            onClick={() => onChangeSurface("workspace")}
-            className="inline-flex items-center gap-2 cursor-pointer shrink-0"
-          >
-            <GyraMark size={17} />
-            <span className="text-[13.5px] font-semibold tracking-tight whitespace-nowrap">
-              Gyra
-            </span>
-          </button>
-
-          {surface === "workspace" && (
-            <button
-              type="button"
-              onClick={toggleLeftSidebar}
-              title={explorerOpen ? "Collapse conversations sidebar (⌘B)" : "Expand conversations sidebar (⌘B)"}
-              aria-label={explorerOpen ? "Collapse conversations sidebar" : "Expand conversations sidebar"}
-              aria-expanded={explorerOpen}
-              className={`flex h-7 w-7 items-center justify-center rounded-md cursor-pointer transition-colors ${
-                explorerOpen
-                  ? dark
-                    ? "bg-white/[0.12] text-white"
-                    : "bg-black/[0.08] text-zinc-950"
-                  : ghostBtn
-              }`}
-            >
-              <PanelLeft className="h-3.5 w-3.5" />
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setPaletteState({ open: true, scope: "projects" })}
-            title="Switch isolated project folder"
-            className={`inline-flex min-w-0 items-center gap-1 rounded-md px-1.5 py-1 text-[12px] sm:text-[12.5px] font-medium cursor-pointer transition-colors ${ghostBtn}`}
-          >
-            <span className={`truncate max-w-[130px] sm:max-w-[160px] ${muted}`}>
-              {surface === "dashboard"
-                ? "Dashboard"
-                : surface === "projects"
-                  ? "Projects"
-                  : activeProject.name}
-            </span>
-          </button>
-
-          {surface === "workspace" && activeConversation && (
-            <>
-              <span className={`hidden md:inline text-[12px] opacity-35 ${muted}`}>/</span>
-              <span
-                className={`hidden md:inline truncate max-w-[260px] text-[12.5px] font-medium ${
-                  dark ? "text-[#E4E4E7]" : "text-[#0C0E12]"
-                }`}
-              >
-                {activeConversation.title}
-              </span>
-            </>
-          )}
-        </div>
-
-        {/* Right Minimalist Action Controls (Workspace Sec Bar Toggle + Expand + Quick Tools) */}
-        <div className="flex shrink-0 items-center gap-1">
-          {surface === "workspace" && (
-            <>
-              {workspaceLayout !== "chat" && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setWorkspaceLayout((prev) => (prev === "stage" ? "split" : "stage"))
-                  }
-                  title={workspaceLayout === "stage" ? "Show split view with chat" : "Expand workspace full screen"}
-                  aria-label={workspaceLayout === "stage" ? "Exit full workspace" : "Expand workspace full screen"}
-                  className={`hidden md:flex h-7 w-7 items-center justify-center rounded-md cursor-pointer transition-colors ${ghostBtn}`}
-                >
-                  {workspaceLayout === "stage" ? (
-                    <Minimize2 className="h-3.5 w-3.5" />
-                  ) : (
-                    <Maximize2 className="h-3.5 w-3.5" />
-                  )}
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={toggleRightWorkspace}
-                title={workspaceLayout === "chat" ? "Open workspace panel (⌘.)" : "Close workspace panel (⌘.)"}
-                aria-label={workspaceLayout === "chat" ? "Open Workspace" : "Close Workspace"}
-                aria-pressed={workspaceLayout !== "chat"}
-                className={`hidden md:inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[11.5px] font-medium cursor-pointer transition-colors whitespace-nowrap ${
-                  workspaceLayout !== "chat"
-                    ? dark
-                      ? "border-white/[0.16] bg-[#202126] text-[#F1F2F4] hover:bg-[#27292F]"
-                      : "border-zinc-300 bg-[#EAE8E2] text-zinc-900 hover:bg-[#E1DFD8]"
-                    : `${border} ${ghostBtn}`
-                }`}
-              >
-                <PanelRight className="h-3.5 w-3.5" />
-                <span>Workspace</span>
-              </button>
-            </>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setPaletteState({ open: true, scope: "files" })}
-            title="Search files and commands (⌘K)"
-            aria-label="Search files and commands"
-            className={`hidden sm:flex h-7 w-7 items-center justify-center rounded-md cursor-pointer transition-colors ${ghostBtn}`}
-          >
-            <Search className="h-3.5 w-3.5" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onChangeSurface(surface === "workspace" ? "dashboard" : "workspace")}
-            title={surface === "workspace" ? "All workspaces" : "Back to studio"}
-            aria-label={surface === "workspace" ? "All workspaces" : "Back to studio"}
-            className={`hidden sm:flex h-7 w-7 items-center justify-center rounded-md cursor-pointer transition-colors ${ghostBtn}`}
-          >
-            {surface === "workspace" ? (
-              <Home className="h-3.5 w-3.5" />
-            ) : (
-              <FolderKanban className="h-3.5 w-3.5" />
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onOpenConnectors("overview")}
-            title="Connectors & MCP"
-            aria-label="Open Connectors"
-            className={`hidden sm:flex h-7 w-7 items-center justify-center rounded-md cursor-pointer transition-colors ${ghostBtn}`}
-          >
-            <Blocks className="h-3.5 w-3.5" />
-          </button>
-
-          <button
-            type="button"
-            onClick={onOpenSharePreview}
-            title="Share workspace by email"
-            aria-label="Share workspace by email"
-            className={`hidden sm:inline-flex h-7 items-center gap-1.5 rounded-md border px-2 text-[11.5px] font-medium cursor-pointer transition-colors whitespace-nowrap ${
-              dark
-                ? "border-white/[0.11] bg-[#191A1E] text-zinc-200 hover:border-white/[0.18] hover:bg-[#212328]"
-                : "border-zinc-300 bg-[#EFECE6] text-zinc-800 hover:bg-[#E6E3DC]"
-            }`}
-          >
-            <Share2 className="h-3.5 w-3.5" />
-            <span>Share</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onOpenShip("git")}
-            title="Push branch, PR, or deploy"
-            aria-label="Push branch or deploy"
-            className={`hidden sm:inline-flex h-7 items-center gap-1.5 rounded-md border px-2 text-[11.5px] font-medium cursor-pointer transition-colors whitespace-nowrap ${border} ${ghostBtn}`}
-          >
-            <GitPullRequest className="h-3.5 w-3.5" />
-            <span>Push / PR</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onChangeSettings({ theme: dark ? "light" : "dark" })}
-            title="Switch theme"
-            aria-label="Switch theme"
-            className={`flex h-7 w-7 items-center justify-center rounded-md cursor-pointer transition-colors ${ghostBtn}`}
-          >
-            {dark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
-          </button>
-        </div>
-      </header>
+      {/* Vinsin Application Header (Brand Identity | Workspace Context — Controls | Actions) */}
+      <VinsinWorkspaceHeader
+        dark={dark}
+        surface={surface}
+        projectName={activeProject.name}
+        conversationTitle={activeConversation?.title}
+        explorerOpen={explorerOpen}
+        workspaceLayout={workspaceLayout}
+        sandboxStatus={sandboxOverview.sandbox.status}
+        agentRunning={Boolean(
+          activeRun &&
+            (activeRun.status === "running" || activeRun.status === "waiting_approval"),
+        )}
+        changedFilesCount={changedFiles.length}
+        onClickBrand={() => onChangeSurface("workspace")}
+        onToggleSidebar={toggleLeftSidebar}
+        onOpenProjectSwitcher={() => setPaletteState({ open: true, scope: "projects" })}
+        onToggleWorkspacePanel={toggleRightWorkspace}
+        onToggleExpandWorkspace={() =>
+          setWorkspaceLayout((prev) => (prev === "stage" ? "split" : "stage"))
+        }
+        onOpenSharePreview={onOpenSharePreview}
+        onOpenModelManager={onOpenModelManager}
+        onOpenSearchPalette={() => setPaletteState({ open: true, scope: "files" })}
+        onOpenGitShip={() => onOpenShip("git")}
+        onOpenConnectors={() => onOpenConnectors("overview")}
+        onToggleSurface={() =>
+          onChangeSurface(surface === "workspace" ? "dashboard" : "workspace")
+        }
+        onToggleTheme={() => onChangeSettings({ theme: dark ? "light" : "dark" })}
+        onOpenSettings={onOpenSettings}
+      />
 
       {/* Surface 1 & 2: Operational Dashboard / Projects Directory */}
       {(surface === "dashboard" || surface === "projects") && (
@@ -872,6 +740,8 @@ export function ForgeDirection(props: DirectionSharedProps) {
                   models={models}
                   activeModelId={activeModelId}
                   onSelectModel={onSelectModel}
+                  onUpdateModelEffort={onUpdateModelEffort}
+                  onRemoveModel={onRemoveModel}
                   onOpenModelManager={onOpenModelManager}
                   runs={runs}
                   onTriggerQuestionFlow={() => {
@@ -884,7 +754,7 @@ export function ForgeDirection(props: DirectionSharedProps) {
                   onChangeExecMode={setExecMode}
                   onSubmit={submitFromComposer}
                   onOpenPalette={() => setPaletteState({ open: true, scope: "files" })}
-                  ariaLabel="Gyra task launcher"
+                  ariaLabel="Vinsin task launcher"
                   onNotify={onNotify}
                 />
               </div>
@@ -907,7 +777,7 @@ export function ForgeDirection(props: DirectionSharedProps) {
                   >
                     <div className="min-w-0">
                       <div className="text-[12.5px] font-semibold truncate">Guide me with Quick Q&amp;A</div>
-                      <div className={`text-[11.5px] truncate ${muted}`}>Answer 2–3 simple choices and let Gyra build it cleanly</div>
+                      <div className={`text-[11.5px] truncate ${muted}`}>Answer 2–3 simple choices and let Vinsin build it cleanly</div>
                     </div>
                     <span className="font-mono text-[11px] shrink-0">Start →</span>
                   </button>
@@ -1027,7 +897,7 @@ export function ForgeDirection(props: DirectionSharedProps) {
                   dark ? "bg-[#0B0C0F] border-white/[0.08]" : "bg-[#FAF9F7] border-black/[0.08]"
                 }`}
               >
-                {/* Top: + New Conversation CTA (matching reference screenshots) */}
+                {/* Top: + New Conversation CTA */}
                 <div className="shrink-0 p-2.5 pb-2 flex items-center gap-1.5">
                   <button
                     type="button"
@@ -1036,7 +906,7 @@ export function ForgeDirection(props: DirectionSharedProps) {
                       returnToChat();
                       if (window.innerWidth < 768) setExplorerOpen(false);
                     }}
-                    className={`flex flex-1 items-center gap-2 rounded-lg border px-3 py-2 text-[12.5px] font-medium cursor-pointer transition-colors ${
+                    className={`flex flex-1 items-center gap-2 rounded-full border px-3.5 py-2 text-[12.5px] font-medium cursor-pointer transition-colors ${
                       dark
                         ? "border-white/[0.1] bg-white/[0.04] text-[#F4F4F6] hover:bg-white/[0.08]"
                         : "border-black/[0.1] bg-white text-[#0C0E12] hover:bg-black/[0.04]"
@@ -1050,28 +920,19 @@ export function ForgeDirection(props: DirectionSharedProps) {
                     onClick={() => setExplorerOpen(false)}
                     title="Close sidebar"
                     aria-label="Close sidebar"
-                    className={`md:hidden flex h-8 w-8 shrink-0 items-center justify-center rounded-lg cursor-pointer ${ghostBtn}`}
+                    className={`md:hidden flex h-8 w-8 shrink-0 items-center justify-center rounded-full cursor-pointer ${ghostBtn}`}
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
                 </div>
 
-                {/* Middle Scrollable Projects & Conversation History List */}
+                {/* Middle Scrollable Chat Topics List */}
                 <div className="min-h-0 flex-1 overflow-y-auto px-2 py-1 space-y-2">
-                  {/* Projects Header Row */}
+                  {/* Chats Header Row */}
                   <div className="flex items-center justify-between px-1.5 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => setProjectsExpanded((v) => !v)}
-                      className={`inline-flex items-center gap-1 text-[11.5px] font-medium cursor-pointer transition-colors ${muted} hover:text-current`}
-                    >
-                      <span>Projects</span>
-                      {projectsExpanded ? (
-                        <ChevronDown className="h-3 w-3 opacity-75" />
-                      ) : (
-                        <ChevronRight className="h-3 w-3 opacity-75" />
-                      )}
-                    </button>
+                    <span className={`text-[11.5px] font-medium ${muted}`}>
+                      Chats
+                    </span>
                     <div className="flex items-center gap-0.5">
                       <button
                         type="button"
@@ -1079,9 +940,9 @@ export function ForgeDirection(props: DirectionSharedProps) {
                           setConvFilterOpen((v) => !v);
                           if (convFilterOpen) setConvFilterText("");
                         }}
-                        title="Filter conversations"
-                        aria-label="Filter conversations"
-                        className={`flex h-6 w-6 items-center justify-center rounded cursor-pointer transition-colors ${
+                        title="Search chats"
+                        aria-label="Search chats"
+                        className={`flex h-6 w-6 items-center justify-center rounded-full cursor-pointer transition-colors ${
                           convFilterOpen
                             ? dark
                               ? "bg-white/[0.1] text-white"
@@ -1094,9 +955,9 @@ export function ForgeDirection(props: DirectionSharedProps) {
                       <button
                         type="button"
                         onClick={() => setCreatingProject((v) => !v)}
-                        title="Create new isolated project"
-                        aria-label="Create new isolated project"
-                        className={`flex h-6 w-6 items-center justify-center rounded cursor-pointer transition-colors ${ghostBtn}`}
+                        title="Create new project sandbox"
+                        aria-label="Create new project sandbox"
+                        className={`flex h-6 w-6 items-center justify-center rounded-full cursor-pointer transition-colors ${ghostBtn}`}
                       >
                         <FolderPlus className="h-3.5 w-3.5" />
                       </button>
@@ -1109,9 +970,9 @@ export function ForgeDirection(props: DirectionSharedProps) {
                         type="text"
                         value={convFilterText}
                         onChange={(e) => setConvFilterText(e.target.value)}
-                        placeholder="Filter conversations…"
+                        placeholder="Search chats…"
                         autoFocus
-                        className={`w-full rounded-lg border px-2.5 py-1.5 text-[11.5px] outline-none ${
+                        className={`w-full rounded-xl border px-2.5 py-1.5 text-[11.5px] outline-none ${
                           dark
                             ? "border-white/[0.1] bg-white/[0.04] text-white placeholder:text-zinc-500"
                             : "border-black/[0.1] bg-white text-zinc-900 placeholder:text-zinc-400"
@@ -1162,7 +1023,7 @@ export function ForgeDirection(props: DirectionSharedProps) {
                         </div>
                         <button
                           type="submit"
-                          className="shrink-0 rounded-lg bg-[#E2E4E8] px-2.5 py-1 text-[11px] font-semibold text-[#111215] hover:bg-white cursor-pointer"
+                          className="shrink-0 rounded-full bg-[#E2E4E8] px-3 py-1 text-[11px] font-semibold text-[#111215] hover:bg-white cursor-pointer"
                         >
                           Create
                         </button>
@@ -1170,126 +1031,77 @@ export function ForgeDirection(props: DirectionSharedProps) {
                     </form>
                   )}
 
-                  {/* Project Groups + Nested Conversation Threads */}
-                  {projectsExpanded && (
-                    <div className="space-y-1.5">
-                      {projects.map((proj) => {
-                        const isActiveProject = proj.id === activeProject.id;
-                        const isExpanded = expandedProjectIds[proj.id] ?? isActiveProject;
-                        const projConvs = conversations.filter((c) => {
-                          if (c.projectId !== proj.id) return false;
-                          if (!convFilterText.trim()) return true;
-                          return c.title.toLowerCase().includes(convFilterText.trim().toLowerCase());
-                        });
-                        const visibleConvs =
-                          showAllConvs || convFilterText.trim()
-                            ? projConvs
-                            : projConvs.slice(0, 6);
+                  {/* Flat Chronological Chat Topics List (zero folder clutter) */}
+                  {(() => {
+                    const q = convFilterText.trim().toLowerCase();
+                    const filteredConvs = conversations.filter((c) => {
+                      if (!q) return true;
+                      return c.title.toLowerCase().includes(q);
+                    });
+                    const visibleConvs =
+                      showAllConvs || q ? filteredConvs : filteredConvs.slice(0, 14);
 
-                        return (
-                          <div key={proj.id} className="space-y-0.5">
-                            <div className="group flex items-center justify-between gap-1 rounded-lg px-1.5 py-1">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setExpandedProjectIds((prev) => ({
-                                    ...prev,
-                                    [proj.id]: !isExpanded,
-                                  }));
-                                  if (!isActiveProject) {
-                                    onSelectProject(proj.id);
-                                  }
-                                }}
-                                className={`flex min-w-0 flex-1 items-center gap-2 text-left text-[12px] font-medium cursor-pointer transition-colors ${
-                                  isActiveProject
-                                    ? dark
-                                      ? "text-[#E4E4E7]"
-                                      : "text-[#0C0E12]"
-                                    : `${muted} hover:text-current`
-                                }`}
-                              >
-                                <Folder className="h-3.5 w-3.5 shrink-0 opacity-75" />
-                                <span className="truncate">{proj.name}</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  onNewConversation?.(proj.id);
-                                  returnToChat();
-                                  if (window.innerWidth < 768) setExplorerOpen(false);
-                                }}
-                                title={`New conversation in ${proj.name}`}
-                                aria-label={`New conversation in ${proj.name}`}
-                                className={`flex h-5 w-5 shrink-0 items-center justify-center rounded opacity-70 hover:opacity-100 cursor-pointer transition-opacity ${ghostBtn}`}
-                              >
-                                <Plus className="h-3 w-3" />
-                              </button>
-                            </div>
-
-                            {isExpanded && (
-                              <div className="space-y-0.5 pl-2">
-                                {visibleConvs.map((conv) => {
-                                  const isSelected = conv.id === activeConversation?.id;
-                                  return (
-                                    <button
-                                      key={conv.id}
-                                      type="button"
-                                      onClick={() => {
-                                        onSelectConversation?.(conv.id);
-                                        if (window.innerWidth < 768) setExplorerOpen(false);
-                                      }}
-                                      className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12.5px] cursor-pointer transition-colors ${
-                                        isSelected
-                                          ? dark
-                                            ? "bg-white/[0.1] text-white font-medium"
-                                            : "bg-black/[0.07] text-[#0C0E12] font-medium"
-                                          : dark
-                                            ? "text-[#A1A6B2] hover:bg-white/[0.04] hover:text-[#F4F4F6]"
-                                            : "text-[#4D5462] hover:bg-black/[0.04] hover:text-[#0C0E12]"
-                                      }`}
-                                    >
-                                      <span className="truncate">{conv.title}</span>
-                                      <span className="shrink-0 flex items-center gap-1.5">
-                                        {conv.unread ? (
-                                          <span
-                                            aria-label="Unread reply"
-                                            className="h-1.5 w-1.5 rounded-full bg-sky-400"
-                                          />
-                                        ) : (
-                                          <span className={`font-mono text-[10.5px] tabular-nums ${muted}`}>
-                                            {conv.updatedLabel}
-                                          </span>
-                                        )}
-                                      </span>
-                                    </button>
-                                  );
-                                })}
-
-                                {projConvs.length > 6 && !convFilterText.trim() && (
-                                  <button
-                                    type="button"
-                                    onClick={() => setShowAllConvs((v) => !v)}
-                                    className={`px-2.5 py-1 text-[11.5px] cursor-pointer transition-colors ${muted} hover:text-current`}
-                                  >
-                                    {showAllConvs ? "See less" : `See more (${projConvs.length - 6})`}
-                                  </button>
+                    return (
+                      <div data-testid="sidebar-chat-topics" className="space-y-0.5">
+                        {visibleConvs.map((conv) => {
+                          const isSelected = conv.id === activeConversation?.id;
+                          return (
+                            <button
+                              key={conv.id}
+                              type="button"
+                              data-testid="sidebar-chat-topic-item"
+                              onClick={() => {
+                                onSelectConversation?.(conv.id);
+                                if (window.innerWidth < 768) setExplorerOpen(false);
+                              }}
+                              className={`flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-[12.5px] cursor-pointer transition-colors ${
+                                isSelected
+                                  ? dark
+                                    ? "bg-white/[0.1] text-white font-medium"
+                                    : "bg-black/[0.07] text-[#0C0E12] font-medium"
+                                  : dark
+                                    ? "text-[#A8ADB9] hover:bg-white/[0.045] hover:text-[#F4F4F6]"
+                                    : "text-[#4D5462] hover:bg-black/[0.04] hover:text-[#0C0E12]"
+                              }`}
+                            >
+                              <span className="truncate">{conv.title}</span>
+                              <span className="shrink-0 flex items-center gap-1.5">
+                                {conv.unread ? (
+                                  <span
+                                    aria-label="Unread reply"
+                                    className="h-1.5 w-1.5 rounded-full bg-sky-400"
+                                  />
+                                ) : (
+                                  <span className={`font-mono text-[10.5px] tabular-nums ${muted}`}>
+                                    {conv.updatedLabel}
+                                  </span>
                                 )}
+                              </span>
+                            </button>
+                          );
+                        })}
 
-                                {projConvs.length === 0 && (
-                                  <div className={`px-2.5 py-1 text-[11px] ${muted}`}>
-                                    No matching conversations
-                                  </div>
-                                )}
-                              </div>
-                            )}
+                        {filteredConvs.length > 14 && !q && (
+                          <button
+                            type="button"
+                            onClick={() => setShowAllConvs((v) => !v)}
+                            className={`px-2.5 py-1.5 text-[11.5px] cursor-pointer transition-colors ${muted} hover:text-current`}
+                          >
+                            {showAllConvs ? "See less" : `See more (${filteredConvs.length - 14})`}
+                          </button>
+                        )}
+
+                        {filteredConvs.length === 0 && (
+                          <div className={`px-2.5 py-2 text-[11.5px] ${muted}`}>
+                            {q ? "No matching chats" : "No chats yet — start a new conversation above."}
                           </div>
-                        );
-                      })}
-                    </div>
-                  )}
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
 
-                {/* Bottom-Left Pinned Footer: Synced Gyra Account, Settings & Custom Cloud Sandbox Switcher */}
+                {/* Bottom-Left Pinned Footer: Synced Vinsin Account, Settings & Custom Cloud Sandbox Switcher */}
                 <div className={`shrink-0 border-t p-2 space-y-1.5 ${border}`}>
                   {gyraAccount && (
                     <div
@@ -1337,8 +1149,8 @@ export function ForgeDirection(props: DirectionSharedProps) {
                         <button
                           type="button"
                           onClick={onSignOutGyra}
-                          title="Sign out of Gyra"
-                          aria-label="Sign out of Gyra"
+                          title="Sign out of Vinsin"
+                          aria-label="Sign out of Vinsin"
                           className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg cursor-pointer transition-colors ${ghostBtn}`}
                         >
                           <LogOut className="h-3.5 w-3.5" />
@@ -1357,7 +1169,7 @@ export function ForgeDirection(props: DirectionSharedProps) {
                       className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[12px] font-medium cursor-pointer transition-colors ${ghostBtn}`}
                     >
                       <MessageSquare className="h-3.5 w-3.5 shrink-0" />
-                      <span>Main Gyra Chat</span>
+                      <span>Main Vinsin Chat</span>
                     </button>
                   )}
 
@@ -1496,10 +1308,10 @@ export function ForgeDirection(props: DirectionSharedProps) {
                 }
                 lastScrollTopRef.current = scroller.scrollTop;
               }}
-              className="w-full max-w-full min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-3.5 py-5 sm:px-6 sm:py-6"
+              className="w-full max-w-full min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-3 py-3.5 sm:px-6 sm:py-6"
             >
               {runs.length === 0 ? (
-                /* Live Action-Triggering Gyra Launch Canvas */
+                /* Live Action-Triggering Vinsin Launch Canvas */
                 <div className="mx-auto flex min-h-full w-full max-w-[680px] flex-col items-center justify-center py-8 sm:py-12">
                   {/* Live Sandbox Signal Strip (clicks straight into Workspace Hub) */}
                   <button
@@ -1534,7 +1346,7 @@ export function ForgeDirection(props: DirectionSharedProps) {
                     What are we shipping today?
                   </h1>
                   <p className={`mt-2 max-w-[500px] text-center text-[13.5px] leading-relaxed ${muted}`}>
-                    Describe what you want to build, paste a bug, or open a live URL. Gyra writes real files, runs sandbox commands, and verifies results live.
+                    Describe what you want to build, paste a bug, or open a live URL. Vinsin writes real files, runs sandbox commands, and verifies results live.
                   </p>
 
                   {/* 4 Live Action Triggers */}
@@ -1563,7 +1375,7 @@ export function ForgeDirection(props: DirectionSharedProps) {
                           <ChevronRight className={`h-3.5 w-3.5 shrink-0 transition-transform group-hover:translate-x-0.5 ${muted}`} />
                         </div>
                         <p className={`mt-0.5 text-[12px] leading-snug ${muted}`}>
-                          Answer 3 quick choices and watch Gyra scaffold &amp; preview live
+                          Answer 3 quick choices and watch Vinsin scaffold &amp; preview live
                         </p>
                       </div>
                     </button>
@@ -1626,14 +1438,14 @@ export function ForgeDirection(props: DirectionSharedProps) {
                           <ChevronRight className={`h-3.5 w-3.5 shrink-0 transition-transform group-hover:translate-x-0.5 ${muted}`} />
                         </div>
                         <p className={`mt-0.5 text-[12px] leading-snug ${muted}`}>
-                          Launch Gyra Cloud Browser, take control, or inspect DOM &amp; console
+                          Launch Vinsin Cloud Browser, take control, or inspect DOM &amp; console
                         </p>
                       </div>
                     </button>
 
                     <button
                       type="button"
-                      onClick={() => submitFromComposer("!npm test", "build")}
+                      onClick={() => submitFromComposer("/test", "build")}
                       className={`group flex items-start gap-3 rounded-xl border p-3.5 text-left cursor-pointer transition-all ${
                         dark
                           ? "border-white/[0.09] bg-[#111216] hover:border-amber-400/35 hover:bg-[#181612]"
@@ -1651,11 +1463,11 @@ export function ForgeDirection(props: DirectionSharedProps) {
                       </span>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-2 text-[13px] font-semibold">
-                          <span>Run live sandbox check</span>
+                          <span>Inspect &amp; verify project</span>
                           <ChevronRight className={`h-3.5 w-3.5 shrink-0 transition-transform group-hover:translate-x-0.5 ${muted}`} />
                         </div>
                         <p className={`mt-0.5 text-[12px] leading-snug ${muted}`}>
-                          Execute <span className="font-mono text-[11px]">npm test</span> directly in the container shell
+                          Run diagnostics and tests with automatic error detection &amp; repair
                         </p>
                       </div>
                     </button>
@@ -1663,7 +1475,7 @@ export function ForgeDirection(props: DirectionSharedProps) {
                 </div>
               ) : (
                 <div
-                  className={`space-y-7 min-w-0 max-w-full overflow-x-hidden break-words ${
+                  className={`space-y-5 sm:space-y-7 min-w-0 max-w-full overflow-x-hidden break-words ${
                     workspaceLayout === "chat" ? "mx-auto w-full max-w-[780px]" : "w-full"
                   }`}
                 >
@@ -1675,7 +1487,7 @@ export function ForgeDirection(props: DirectionSharedProps) {
                       key={run.id}
                       ref={isLatestTurn ? latestTurnRef : undefined}
                       data-latest-turn={isLatestTurn ? "true" : undefined}
-                      className={`space-y-4 w-full max-w-full min-w-0 overflow-x-hidden ${
+                      className={`space-y-3 sm:space-y-4 w-full max-w-full min-w-0 overflow-x-hidden ${
                         needsPushUpCushion ? "min-h-[62vh]" : ""
                       } ${!isLatestTurn ? "gyra-turn-offscreen" : ""}`}
                     >
@@ -1766,27 +1578,28 @@ export function ForgeDirection(props: DirectionSharedProps) {
 
             {/* Floating "Follow Live / Jump to Bottom" Pill when User Scrolls Up Mid-Stream */}
             {detachedFromBottom && runs.length > 0 && (
-              <div className="pointer-events-none flex justify-center px-4 -mt-9 mb-1 z-20">
+              <div className="pointer-events-none flex justify-center px-4 -mt-10 mb-1.5 z-20">
                 <button
                   type="button"
                   data-follow-bottom-btn="true"
                   onClick={() => reattachBottomFollow("smooth")}
-                  className={`pointer-events-auto inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11.5px] font-medium shadow-md cursor-pointer transition-colors touch-manipulation active:scale-[0.98] ${
+                  aria-label={activeRun?.status === "running" ? "Follow live output" : "Jump to bottom"}
+                  title={activeRun?.status === "running" ? "Follow live output" : "Jump to bottom"}
+                  className={`pointer-events-auto flex h-8 w-8 items-center justify-center rounded-full border shadow-md cursor-pointer transition-colors touch-manipulation active:scale-95 ${
                     dark
-                      ? "border-white/[0.12] bg-[#16171B] text-zinc-200 hover:border-white/[0.2] hover:bg-[#1E2025] hover:text-white"
+                      ? "border-white/[0.14] bg-[#16171B] text-zinc-200 hover:border-white/[0.24] hover:bg-[#1E2025] hover:text-white"
                       : "border-zinc-300 bg-[#F4F2ED] text-zinc-800 hover:bg-[#EAE7E0]"
                   }`}
                 >
-                  <ArrowDown className={`h-3.5 w-3.5 shrink-0 ${dark ? "text-zinc-400" : "text-zinc-600"}`} />
-                  <span>{activeRun?.status === "running" ? "Follow live" : "Jump to bottom"}</span>
+                  <ArrowDown className="h-4 w-4 shrink-0" />
                 </button>
               </div>
             )}
 
             {/* Solid Matte Prompt Composer Dock — overflow-visible so model picker, [+] sheet & @ menu never clip! */}
-            <div className="relative z-30 shrink-0 w-full max-w-full overflow-visible px-3 pb-3 pt-1 sm:px-5 sm:pb-4 min-w-0">
+            <div className="relative z-30 shrink-0 w-full max-w-full overflow-visible px-2.5 pb-1.5 pt-0.5 sm:px-5 sm:pb-4 min-w-0">
               <div
-                className={`space-y-2.5 min-w-0 max-w-full ${
+                className={`space-y-1.5 sm:space-y-2.5 min-w-0 max-w-full ${
                   workspaceLayout === "chat" ? "mx-auto w-full max-w-[780px]" : "w-full"
                 }`}
               >
@@ -1800,61 +1613,17 @@ export function ForgeDirection(props: DirectionSharedProps) {
                   (aiSuggestionsLoading || smartSuggestions.length > 0) && (
                     <div
                       role="region"
-                      aria-label="AI codebase-aware suggestions"
+                      aria-label="Follow-up suggestions"
                       data-testid="ai-suggestions-dock"
                       data-suggestions-source={aiSuggestionsSource}
-                      className="w-full max-w-full space-y-1"
+                      className="flex w-full max-w-full items-center gap-1.5"
                     >
-                      <div className="flex items-center justify-between gap-2 px-1">
-                        <span
-                          className={`inline-flex items-center gap-1.5 text-[11px] font-medium ${muted}`}
-                        >
-                          <span aria-hidden="true" className="text-[11px] leading-none">
-                            ✦
-                          </span>
-                          <span>
-                            {aiSuggestionsLoading
-                              ? "Analyzing codebase for next steps…"
-                              : runs.length > 0
-                                ? "Suggested next"
-                                : "Suggestions"}
-                          </span>
-                        </span>
-                        <div className="flex shrink-0 items-center gap-0.5">
-                          {onRefreshAiSuggestions && (
-                            <button
-                              type="button"
-                              data-testid="ai-suggestions-refresh-btn"
-                              onClick={onRefreshAiSuggestions}
-                              disabled={aiSuggestionsLoading}
-                              title="Refresh AI codebase suggestions"
-                              aria-label="Refresh AI codebase suggestions"
-                              className={`flex h-5 w-5 items-center justify-center rounded text-[11.5px] leading-none cursor-pointer transition-colors disabled:opacity-40 ${ghostBtn}`}
-                            >
-                              ↻
-                            </button>
-                          )}
-                          {onDismissAiSuggestions && (
-                            <button
-                              type="button"
-                              data-testid="ai-suggestions-dismiss-btn"
-                              onClick={onDismissAiSuggestions}
-                              title="Hide suggestions"
-                              aria-label="Hide suggestions"
-                              className={`flex h-5 w-5 items-center justify-center rounded text-[13px] leading-none cursor-pointer transition-colors ${ghostBtn}`}
-                            >
-                              ×
-                            </button>
-                          )}
-                        </div>
-                      </div>
-
                       {aiSuggestionsLoading && smartSuggestions.length === 0 ? (
-                        <div className="flex items-center gap-1.5 overflow-hidden py-0.5">
+                        <div className="flex flex-1 items-center gap-1.5 overflow-hidden py-0.5">
                           {[0, 1, 2].map((sk) => (
                             <div
                               key={sk}
-                              className={`h-7 w-36 shrink-0 animate-pulse rounded-lg border ${
+                              className={`h-6 w-28 shrink-0 animate-pulse rounded-full border ${
                                 dark
                                   ? "border-white/[0.06] bg-[#141519]"
                                   : "border-[#E1DDD5] bg-[#EFECE6]"
@@ -1867,7 +1636,7 @@ export function ForgeDirection(props: DirectionSharedProps) {
                           role="group"
                           aria-label="Smart next-step suggestions"
                           data-quick-action-dock="true"
-                          className="flex w-full max-w-full items-center gap-1.5 overflow-x-auto overscroll-x-contain py-0.5 [-webkit-overflow-scrolling:touch] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                          className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto overscroll-x-contain py-0.5 [-webkit-overflow-scrolling:touch] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
                         >
                           {smartSuggestions.map((sug) => (
                             <button
@@ -1882,23 +1651,45 @@ export function ForgeDirection(props: DirectionSharedProps) {
                                   submitFromComposer(sug.prompt, "build");
                                 }
                               }}
-                              className={`inline-flex h-7 sm:h-7 shrink-0 items-center gap-1.5 rounded-lg border bg-transparent px-2.5 text-[11.5px] font-medium cursor-pointer transition-colors whitespace-nowrap touch-manipulation active:scale-[0.98] ${
+                              className={`inline-flex h-6 sm:h-[26px] shrink-0 items-center gap-1 rounded-full border bg-transparent px-2.5 text-[10.5px] sm:text-[11px] font-medium cursor-pointer transition-colors whitespace-nowrap touch-manipulation active:scale-[0.98] ${
                                 dark
-                                  ? "border-white/[0.065] text-[#C6CAD4] hover:border-white/[0.14] hover:bg-white/[0.04] hover:text-white"
+                                  ? "border-white/[0.07] text-[#B8BDC9] hover:border-white/[0.16] hover:bg-white/[0.04] hover:text-white"
                                   : "border-[#DFDBD2] text-[#2C3038] hover:border-[#C7C2B7] hover:bg-black/[0.03] hover:text-[#111317]"
                               }`}
                             >
-                              <span
-                                aria-hidden="true"
-                                className={`text-[10.5px] leading-none opacity-60 ${muted}`}
-                              >
-                                ↳
-                              </span>
                               <span>{sug.label}</span>
                             </button>
                           ))}
                         </div>
                       )}
+
+                      <div className="flex shrink-0 items-center gap-0.5">
+                        {onRefreshAiSuggestions && (
+                          <button
+                            type="button"
+                            data-testid="ai-suggestions-refresh-btn"
+                            onClick={onRefreshAiSuggestions}
+                            disabled={aiSuggestionsLoading}
+                            title="Refresh suggestions"
+                            aria-label="Refresh suggestions"
+                            className={`flex h-5 w-5 items-center justify-center rounded-full text-[11px] leading-none cursor-pointer transition-colors disabled:opacity-40 ${ghostBtn}`}
+                          >
+                            ↻
+                          </button>
+                        )}
+                        {onDismissAiSuggestions && (
+                          <button
+                            type="button"
+                            data-testid="ai-suggestions-dismiss-btn"
+                            onClick={onDismissAiSuggestions}
+                            title="Hide suggestions"
+                            aria-label="Hide suggestions"
+                            className={`flex h-5 w-5 items-center justify-center rounded-full text-[12px] leading-none cursor-pointer transition-colors ${ghostBtn}`}
+                          >
+                            ×
+                          </button>
+                        )}
+                      </div>
                     </div>
                   )}
 
@@ -1922,9 +1713,13 @@ export function ForgeDirection(props: DirectionSharedProps) {
                   models={models}
                   activeModelId={activeModelId}
                   onSelectModel={onSelectModel}
+                  onUpdateModelEffort={onUpdateModelEffort}
+                  onRemoveModel={onRemoveModel}
                   onOpenModelManager={onOpenModelManager}
                   runs={runs}
                   questionFlow={questionFlow}
+                  onUpdateQuestionFlow={onUpdateQuestionFlow}
+                  onSubmitQuestionFlow={onSubmitQuestionFlow}
                   onAnswerQuestion={onAnswerQuestion}
                   onChangeQuestionPage={onChangeQuestionPage}
                   onDismissQuestionFlow={onDismissQuestionFlow}
@@ -1941,7 +1736,7 @@ export function ForgeDirection(props: DirectionSharedProps) {
                   onSteerQueuedPrompt={onSteerQueuedPrompt}
                   onRevertSteeringToPrompt={onRevertSteeringToPrompt}
                   onOpenPalette={() => setPaletteState({ open: true, scope: "files" })}
-                  ariaLabel="Gyra agent prompt"
+                  ariaLabel="Vinsin agent prompt"
                   onNotify={onNotify}
                   externalInsert={effectiveComposerInsert}
                 />
@@ -2338,6 +2133,9 @@ export function ForgeDirection(props: DirectionSharedProps) {
                       projectRootFolder={projectRootFolder}
                       files={files}
                       onOpenFile={handleOpenFile}
+                      onSendErrorToAgent={(msg) => {
+                        onSubmitPrompt(msg, "debug");
+                      }}
                       onRunCommand={(cmd) => {
                         onRunTerminalCommand(cmd);
                         openStageTab("terminal");
@@ -2348,9 +2146,15 @@ export function ForgeDirection(props: DirectionSharedProps) {
                       dark={dark}
                       entries={terminalEntries}
                       onRunCommand={onRunTerminalCommand}
+                      onStopJob={onStopTerminalJob}
                       onClear={onClearTerminal}
                       onJumpToFile={handleOpenFile}
                       projectSlug={activeProject.slug}
+                      activePorts={
+                        activeProject.port
+                          ? [{ label: activeProject.name, port: activeProject.port, running: activeProject.status === "active" }]
+                          : []
+                      }
                     />
                   ) : activeTab === "crawler" ? (
                     <WebCrawlerStageView
@@ -2402,9 +2206,11 @@ export function ForgeDirection(props: DirectionSharedProps) {
                       onFocusFolder={setFocusedFolderPath}
                       onSelectFile={handleSelectExplorerFile}
                       onUpdateFile={onUpdateFile}
+                      onSaveFile={onSaveFile}
                       onCreateFile={onCreateFile}
                       onCreateFolder={onCreateFolder}
                       onRenamePath={onRenamePath}
+                      onDuplicatePath={onDuplicatePath}
                       onDeletePath={onDeletePath}
                       onRevertFile={onRevertFile}
                       onNotify={onNotify}
@@ -2457,6 +2263,9 @@ export function ForgeDirection(props: DirectionSharedProps) {
                         projectRootFolder={projectRootFolder}
                         files={files}
                         onOpenFile={handleOpenFile}
+                        onSendErrorToAgent={(msg) => {
+                          onSubmitPrompt(msg, "debug");
+                        }}
                         onRunCommand={(cmd) => {
                           onRunTerminalCommand(cmd);
                           openStageTab("terminal");
@@ -2475,9 +2284,10 @@ export function ForgeDirection(props: DirectionSharedProps) {
                       [
                         ["hub", "Overview"],
                         ["code", "Files"],
+                        ["browser", "Browser"],
                         ["changes", `Review${changedFiles.length ? ` (${changedFiles.length})` : ""}`],
                         ["crawler", "Crawler"],
-                        ["eval", "Eval Lab"],
+                        ["eval", "Verify"],
                       ] as const
                     ).map(([paneId, lbl]) => (
                       <button
@@ -2499,9 +2309,9 @@ export function ForgeDirection(props: DirectionSharedProps) {
                   <button
                     type="button"
                     onClick={() => onOpenShip("git")}
-                    className="rounded-md bg-[#E2E4E8] px-2 py-1 text-[11px] font-semibold text-[#111215] hover:bg-white whitespace-nowrap cursor-pointer"
+                    className="rounded-full bg-[#E2E4E8] px-3 py-1 text-[11px] font-semibold text-[#111215] hover:bg-white whitespace-nowrap cursor-pointer"
                   >
-                    Push / PR
+                    Git
                   </button>
                 </div>
 
@@ -2539,6 +2349,10 @@ export function ForgeDirection(props: DirectionSharedProps) {
                     projectRootFolder={projectRootFolder}
                     files={files}
                     onOpenFile={handleOpenFile}
+                    onSendErrorToAgent={(msg) => {
+                      onSubmitPrompt(msg, "debug");
+                      setMobilePane("agent");
+                    }}
                     onRunCommand={(cmd) => {
                       onRunTerminalCommand(cmd);
                       setMobilePane("terminal");
@@ -2588,9 +2402,15 @@ export function ForgeDirection(props: DirectionSharedProps) {
                     dark={dark}
                     entries={terminalEntries}
                     onRunCommand={onRunTerminalCommand}
+                    onStopJob={onStopTerminalJob}
                     onClear={onClearTerminal}
                     onJumpToFile={handleOpenFile}
                     projectSlug={activeProject.slug}
+                    activePorts={
+                      activeProject.port
+                        ? [{ label: activeProject.name, port: activeProject.port, running: activeProject.status === "active" }]
+                        : []
+                    }
                   />
                 ) : (
                   <EditableCodeStage
@@ -2607,9 +2427,11 @@ export function ForgeDirection(props: DirectionSharedProps) {
                     onFocusFolder={setFocusedFolderPath}
                     onSelectFile={handleSelectExplorerFile}
                     onUpdateFile={onUpdateFile}
+                    onSaveFile={onSaveFile}
                     onCreateFile={onCreateFile}
                     onCreateFolder={onCreateFolder}
                     onRenamePath={onRenamePath}
+                    onDuplicatePath={onDuplicatePath}
                     onDeletePath={onDeletePath}
                     onRevertFile={onRevertFile}
                     onNotify={onNotify}
@@ -2664,7 +2486,7 @@ export function ForgeDirection(props: DirectionSharedProps) {
                   key={id}
                   type="button"
                   onClick={() => setMobilePane(id)}
-                  className={`relative flex min-h-[52px] flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium cursor-pointer transition-colors ${
+                  className={`relative flex min-h-[44px] py-1 flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer transition-colors ${
                     isActive
                       ? dark
                         ? "text-white"
@@ -2675,12 +2497,12 @@ export function ForgeDirection(props: DirectionSharedProps) {
                   {isActive && (
                     <span
                       aria-hidden="true"
-                      className={`absolute top-0 left-1/2 h-[2px] w-7 -translate-x-1/2 rounded-full ${
+                      className={`absolute top-0 left-1/2 h-[2px] w-6 -translate-x-1/2 rounded-full ${
                         dark ? "bg-[#D4D6DC]" : "bg-[#1C1E22]"
                       }`}
                     />
                   )}
-                  <Icon className="h-4 w-4" strokeWidth={isActive ? 2 : 1.7} />
+                  <Icon className="h-3.5 w-3.5" strokeWidth={isActive ? 2 : 1.7} />
                   <span>{label}</span>
                 </button>
               );

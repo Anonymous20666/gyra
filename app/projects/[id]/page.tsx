@@ -222,7 +222,7 @@ export default function ProjectWorkspace() {
             {showMenu && (
               <div className="absolute right-0 top-12 w-56 bg-[#1c1c1e] border border-zinc-800 rounded-2xl shadow-2xl z-50 py-2 animate-in fade-in zoom-in-95">
                 <button onClick={() => { router.push(`/coding?projectId=${encodeURIComponent(projectId)}`); setShowMenu(false); }} className="w-full flex items-center gap-3 px-4 py-3 hover:bg-zinc-800 text-sm text-sky-300">
-                  <Terminal className="w-4 h-4" /> Open in Gyra Coding
+                  <Terminal className="w-4 h-4" /> Open in Vinsin Coding
                 </button>
                 <button onClick={() => { router.push(`/projects/${projectId}/files`); setShowMenu(false); }} className="w-full flex items-center gap-3 px-4 py-3 hover:bg-zinc-800 text-sm text-zinc-300">
                   <FolderOpen className="w-4 h-4" /> Project Files

@@ -373,7 +373,7 @@ function TestPanel() {
       </Action>
 
       {!testRun ? (
-        <Notice>No test run yet. Gyra detects the framework from package.json.</Notice>
+        <Notice>No test run yet. Vinsin detects the framework from package.json.</Notice>
       ) : (
         <div className="space-y-2">
           <div>
@@ -481,7 +481,7 @@ function PlanPanel() {
       </Action>
 
       {!plan ? (
-        <Notice>No plan yet. Gyra writes one from your project state and agent mode.</Notice>
+        <Notice>No plan yet. Vinsin writes one from your project state and agent mode.</Notice>
       ) : (
         <div className="space-y-2">
           <p className="text-[12px] text-white/85">{plan.title}</p>

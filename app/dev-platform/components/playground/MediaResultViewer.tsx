@@ -131,7 +131,7 @@ export function MediaResultViewer({
             <p className="text-[13px] font-medium text-[#E4E4E7]">
               {isSamplePreview
                 ? "Video Player Ready for Live Render"
-                : "Render in progress on Gyra Video 1.0"}
+                : "Render in progress on Vinsin Video 1.0"}
             </p>
             <p className="mt-1 text-[12px] text-[#71717A] max-w-sm mx-auto">
               Once a live render finishes and returns a <code className="text-[#A1A1AA]">videoUrl</code>,

@@ -300,7 +300,7 @@ export async function runLiveWebCrawl(params: {
 
   const markdown = [
     `# Crawled Knowledge: ${seedUrl.hostname}`,
-    `> Source: ${seedUrl.toString()} · Strategy: ${strategy} · Engine: ${jsRender ? "Gyra Headless Engine" : "Gyra Fast Fetch"} · Pages: ${pages.length} · Token reduction: ${tokenReductionPct}%`,
+    `> Source: ${seedUrl.toString()} · Strategy: ${strategy} · Engine: ${jsRender ? "Vinsin Headless Engine" : "Vinsin Fast Fetch"} · Pages: ${pages.length} · Token reduction: ${tokenReductionPct}%`,
     "",
     ...pages.map((p) => p.markdownSection),
   ].join("\n\n");

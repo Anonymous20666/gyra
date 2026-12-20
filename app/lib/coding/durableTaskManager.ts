@@ -1,6 +1,7 @@
 import { EventEmitter } from "node:events";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
+import path from "node:path";
 import type { AgentRun } from "@/app/design-lab/data/prototypeEngine";
 import {
   applyAgUiEventToRun,
@@ -12,6 +13,7 @@ import {
   runDurableAgentExecution,
   type IncomingAgentMessage,
 } from "./durableAgentRunner";
+import type { TaskBudgetLimits } from "./usageBudget";
 import {
   appendDurableTaskEvent,
   appendDurableTerminalChunk,
@@ -50,6 +52,9 @@ export interface SubmitDurableTaskInput {
   modelLabel?: string;
   messages: IncomingAgentMessage[];
   forwardedHeaders?: Record<string, string>;
+  budget?: TaskBudgetLimits;
+  webSearchEnabled?: boolean;
+  memoryEnabled?: boolean;
 }
 
 export interface TaskSteerEntry {
@@ -132,7 +137,7 @@ export function submitDurableAgentTask(input: SubmitDurableTaskInput): {
     id: `task-init-${Date.now()}`,
     prompt: promptText,
     mode: uiMode,
-    modelLabel: input.modelLabel || "Gyra Max",
+    modelLabel: input.modelLabel || "Vinsin Max",
   });
 
   const { task, deduplicated } = createOrGetDurableAgentTask({
@@ -144,7 +149,7 @@ export function submitDurableAgentTask(input: SubmitDurableTaskInput): {
     mode: input.mode,
     autonomy: input.autonomy,
     modelId: input.modelId || "",
-    modelLabel: input.modelLabel || "Gyra Max",
+    modelLabel: input.modelLabel || "Vinsin Max",
     initialSnapshot,
   });
 
@@ -238,6 +243,9 @@ export function submitDurableAgentTask(input: SubmitDurableTaskInput): {
         modelId: input.modelId,
         messages: input.messages,
         forwardedHeaders: input.forwardedHeaders,
+        budget: input.budget,
+        webSearchEnabled: input.webSearchEnabled,
+        memoryEnabled: input.memoryEnabled,
         taskSignal: abortController.signal,
         emitEvent: emitAndPersist,
         consumePendingSteers: () => consumePendingTaskSteers(task.id),
@@ -580,6 +588,8 @@ export function createTaskSseStream(params: {
 export function submitDurableTerminalJob(input: {
   clientRequestId?: string;
   projectSlug: string;
+  conversationId?: string;
+  cwd?: string;
   userId?: string;
   command: string;
   timeoutMs?: number;
@@ -588,6 +598,8 @@ export function submitDurableTerminalJob(input: {
   const { job, deduplicated } = createOrGetDurableTerminalJob({
     clientRequestId: input.clientRequestId,
     projectSlug: slug,
+    conversationId: input.conversationId,
+    cwd: input.cwd,
     userId: input.userId,
     command: input.command,
   });
@@ -603,13 +615,25 @@ export function submitDurableTerminalJob(input: {
 
   const root = resolveProjectRoot(slug);
   fs.mkdirSync(/*turbopackIgnore: true*/ root, { recursive: true });
+  let effectiveCwd = root;
+  if (input.cwd && input.cwd.trim() && input.cwd.trim() !== ".") {
+    const cleanRel = input.cwd.trim().replace(/^\/+/, "");
+    const candidate = path.resolve(root, cleanRel);
+    if (
+      (candidate === root || candidate.startsWith(root + path.sep)) &&
+      fs.existsSync(candidate) &&
+      fs.statSync(candidate).isDirectory()
+    ) {
+      effectiveCwd = candidate;
+    }
+  }
   const env = buildSanitizedWorkspaceEnv(slug);
   const timeoutMs = Math.min(Math.max(input.timeoutMs ?? 120_000, 3_000), 600_000);
   const bus = getBus();
 
   const executableCommand = resolveVirtualWorkspacePathsInCommand(input.command, slug, root);
   const child = spawn("bash", ["-c", executableCommand], {
-    cwd: root,
+    cwd: effectiveCwd,
     env,
     detached: true,
     stdio: ["ignore", "pipe", "pipe"],
@@ -638,13 +662,13 @@ export function submitDurableTerminalJob(input: {
     const seq = appendDurableTerminalChunk(
       job.id,
       "stderr",
-      `\n[Gyra Terminal] Command timed out after ${Math.round(timeoutMs / 1000)}s.`,
+      `\n[Vinsin Terminal] Command timed out after ${Math.round(timeoutMs / 1000)}s.`,
     );
     bus.emit(`term:${job.id}`, {
       seq,
       type: "chunk",
       stream: "stderr",
-      text: `\n[Gyra Terminal] Command timed out after ${Math.round(timeoutMs / 1000)}s.`,
+      text: `\n[Vinsin Terminal] Command timed out after ${Math.round(timeoutMs / 1000)}s.`,
     });
   }, timeoutMs);
   timeoutHandle.unref?.();

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Sample 02 — Horizontal Intelligence River · Gyra</title>
+  <title>Sample 02 — Horizontal Intelligence River · Vinsin</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&family=DM+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
@@ -70,7 +70,7 @@
       padding: 28px 28px;
     }
 
-    /* Left Column: GenVIA -> Gyra Gateway */
+    /* Left Column: GenVIA -> Vinsin Gateway */
     .left-origin {
       display: flex;
       flex-direction: column;
@@ -218,7 +218,7 @@
     <div class="header">
       <div>
         <h1 class="font-display">Sample 02 · Horizontal Intelligence River</h1>
-        <p>Full-bleed left-to-right optical Sankey stream from Genvia → Gyra → 3-stage core → 4 live product terminals.</p>
+        <p>Full-bleed left-to-right optical Sankey stream from Genvia → Vinsin → 3-stage core → 4 live product terminals.</p>
       </div>
       <div class="controls">
         <button class="btn primary font-mono" id="btnCycle">Cycle Stream</button>
@@ -233,13 +233,13 @@
           <div class="parent-box">
             <div class="kicker font-mono">Parent AI Company</div>
             <div class="title font-display">GENVIA</div>
-            <div class="sub">Unified AI research & platform company building Gyra.</div>
+            <div class="sub">Unified AI research & platform company building Vinsin.</div>
           </div>
           <div class="connector-v"></div>
           <div class="platform-box">
             <div class="row">
-              <img src="/gyra-logo.png" alt="Gyra" onerror="this.style.display='none'" />
-              <span class="title font-display">GYRA</span>
+              <img src="/gyra-logo.png" alt="Vinsin" onerror="this.style.display='none'" />
+              <span class="title font-display">VINSIN</span>
             </div>
             <div class="meta font-mono">
               AI PLATFORM GATEWAY<br/>
@@ -250,7 +250,7 @@
         </div>
 
         <div class="center-core">
-          <div class="core-label font-mono">GYRA INTELLIGENCE CORE · HORIZONTAL STREAM</div>
+          <div class="core-label font-mono">VINSIN INTELLIGENCE CORE · HORIZONTAL STREAM</div>
           <div class="stages-chain">
             <div class="stage-pill" id="r-st-0">
               <div class="num font-mono">01 · STAGE</div>
@@ -272,7 +272,7 @@
             </div>
           </div>
           <div class="core-telemetry font-mono" id="riverLog">
-            &gt; Optical river flowing at standby across all 4 Gyra channels.<br/>
+            &gt; Optical river flowing at standby across all 4 Vinsin channels.<br/>
             &gt; Click any product terminal on the right to focus the full intelligence stream.
           </div>
         </div>
@@ -459,7 +459,7 @@
         riverState.textContent = "STATUS: AMBIENT IDLE";
         stageEls.forEach(el => el.className = "stage-pill");
         document.querySelectorAll(".term-card").forEach(el => el.classList.remove("selected", "completed"));
-        riverLog.innerHTML = `&gt; Optical river flowing at standby across all 4 Gyra channels.<br/>&gt; Click any product terminal on the right to focus the full intelligence stream.`;
+        riverLog.innerHTML = `&gt; Optical river flowing at standby across all 4 Vinsin channels.<br/>&gt; Click any product terminal on the right to focus the full intelligence stream.`;
       }
 
       document.getElementById("btnCycle").addEventListener("click", () => {

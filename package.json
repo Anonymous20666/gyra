@@ -2,11 +2,15 @@
   "name": "gyra",
   "version": "0.1.0",
   "private": true,
+  "bin": {
+    "gyra": "./bin/gyra.ts"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build --webpack",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "gyra:cli": "node --experimental-transform-types --import ./scripts/ts-loader.mjs bin/gyra.ts"
   },
   "dependencies": {
     "@ag-ui/core": "^1.0.5",
@@ -25,8 +29,8 @@
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.2",
     "@codesandbox/sandpack-react": "^2.20.0",
-    "@copilotkit/react-core": "^1.92.1",
-    "@copilotkit/runtime": "^1.92.1",
+    "@copilotkit/react-core": "^1.93.0",
+    "@copilotkit/runtime": "^1.93.0",
     "@e2b/code-interpreter": "^2.9.1",
     "@fal-ai/client": "^1.10.1",
     "@fal-ai/server-proxy": "^1.2.1",

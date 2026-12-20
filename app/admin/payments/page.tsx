@@ -61,7 +61,7 @@ export default function AdminPaymentsPage() {
   }, []);
 
   const approve = async (id: string) => {
-    if (!confirm("Approve this payment and activate SuperGyra for this user?"))
+    if (!confirm("Approve this payment and activate SuperVinsin for this user?"))
       return;
     setProcessing(id);
     const token = await getAccessToken();
@@ -76,7 +76,7 @@ export default function AdminPaymentsPage() {
       const data = await res.json().catch(() => ({}));
       alert(`Approval failed: ${data?.error?.message || "Unknown error"}`);
     } else {
-      alert("Approved. User is now SuperGyra.");
+      alert("Approved. User is now SuperVinsin.");
     }
 
     setProcessing(null);
@@ -128,7 +128,7 @@ export default function AdminPaymentsPage() {
         </div>
         <h1 className="text-3xl font-bold mb-4">Access Denied</h1>
         <p className="text-zinc-500 mb-8">
-          This area is reserved for Gyra administrators.
+          This area is reserved for Vinsin administrators.
         </p>
         <Link
           href="/dashboard"
@@ -160,7 +160,7 @@ export default function AdminPaymentsPage() {
           </div>
           <div>
             <span className="font-bold tracking-tight text-lg block leading-none">
-              Gyra Admin
+              Vinsin Admin
             </span>
             <span className="text-[10px] text-zinc-500">Payment Approvals</span>
           </div>
@@ -340,7 +340,7 @@ export default function AdminPaymentsPage() {
                           >
                             {processing === p.id
                               ? "Approving…"
-                              : "✓ Approve & activate SuperGyra"}
+                              : "✓ Approve & activate SuperVinsin"}
                           </button>
                           <button
                             onClick={() => reject(p.id)}

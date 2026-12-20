@@ -1,13 +1,13 @@
-// Canonical Gyra Intelligence Architecture Data (shared across all 6 HTML flow samples)
-// All product names, models, agents, and endpoints reflect the actual Gyra repository.
+// Canonical Vinsin Intelligence Architecture Data (shared across all 6 HTML flow samples)
+// All product names, models, agents, and endpoints reflect the actual Vinsin repository.
 window.GYRA_ARCH = {
   parent: {
     name: "GENVIA",
     role: "Parent AI Company",
-    tagline: "Research, models, and unified AI infrastructure behind Gyra."
+    tagline: "Research, models, and unified AI infrastructure behind Vinsin."
   },
   platform: {
-    name: "GYRA",
+    name: "VINSIN",
     role: "AI Platform",
     surfaces: ["Web", "Android", "Telegram", "REST API"]
   },
@@ -38,21 +38,21 @@ window.GYRA_ARCH = {
     {
       id: "chat",
       code: "01",
-      name: "Gyra Chat",
+      name: "Vinsin Chat",
       category: "Reasoning & Agents",
       endpoint: "POST /api/chat",
-      summary: "Conversational intelligence with Gyra 1.0, SuperGyra 2.0, and a 6-agent build pipeline.",
+      summary: "Conversational intelligence with Vinsin 1.0, SuperVinsin 2.0, and a 6-agent build pipeline.",
       status: "Available",
       subEngines: [
-        { name: "Gyra 1.0", role: "Fast everyday inference & live search" },
-        { name: "SuperGyra 2.0", role: "Deep multi-step engineering reasoning" },
+        { name: "Vinsin 1.0", role: "Fast everyday inference & live search" },
+        { name: "SuperVinsin 2.0", role: "Deep multi-step engineering reasoning" },
         { name: "6-Agent Pipeline", role: "Atlas · Orion · Architect · Forge · Sentinel · Mentor" },
         { name: "Projects RAG", role: "PDF, codebase & document grounding" }
       ],
       capabilities: ["Live Web Search", "File & Vision Input", "6-Agent Build Mode", "Voice I/O"],
       trace: [
         { stage: "understand", log: "[UNDERSTAND] Parsed user prompt + workspace context · Auth verified" },
-        { stage: "orchestrate", log: "[ORCHESTRATE] Routed to SuperGyra 2.0 · Engaged Atlas -> Architect -> Forge -> Sentinel" },
+        { stage: "orchestrate", log: "[ORCHESTRATE] Routed to SuperVinsin 2.0 · Engaged Atlas -> Architect -> Forge -> Sentinel" },
         { stage: "execute", log: "[EXECUTE] Streaming SSE response tokens to client workspace · Complete" }
       ],
       failTrace: [
@@ -64,21 +64,21 @@ window.GYRA_ARCH = {
     {
       id: "image",
       code: "02",
-      name: "Gyra Image",
+      name: "Vinsin Image",
       category: "Synthesis & I2I Edit",
       endpoint: "POST /api/fal/proxy",
-      summary: "Text-to-image synthesis via Flux Dev and geometry-locked editing via Gyra Pro Ultra.",
+      summary: "Text-to-image synthesis via Flux Dev and geometry-locked editing via Vinsin Pro Ultra.",
       status: "Available",
       subEngines: [
         { name: "Flux Dev", role: "High-resolution text-to-image synthesis" },
-        { name: "Gyra Pro Ultra I2I", role: "Geometry-locked lighting & scene edits" },
+        { name: "Vinsin Pro Ultra I2I", role: "Geometry-locked lighting & scene edits" },
         { name: "Prompt Refiner", role: "Aspect, framing & material guidance" },
         { name: "Signed Proxy", role: "Authenticated server-side asset delivery" }
       ],
       capabilities: ["Text-to-Image", "Image-to-Image Edit", "Geometry Lock", "High-Res Export"],
       trace: [
         { stage: "understand", log: "[UNDERSTAND] Loaded reference frame + lighting edit instruction" },
-        { stage: "orchestrate", log: "[ORCHESTRATE] Selected Gyra Pro Ultra I2I with structure preservation lock" },
+        { stage: "orchestrate", log: "[ORCHESTRATE] Selected Vinsin Pro Ultra I2I with structure preservation lock" },
         { stage: "execute", log: "[EXECUTE] Denoising passes finalized · Delivered 1440x1080 asset" }
       ],
       failTrace: [
@@ -90,10 +90,10 @@ window.GYRA_ARCH = {
     {
       id: "video",
       code: "03",
-      name: "Gyra Video",
+      name: "Vinsin Video",
       category: "Cinematic Motion",
       endpoint: "POST /api/v1/video/generate",
-      summary: "Text-to-video and image-to-video 720p, 24 fps clips queued inside Gyra Studio.",
+      summary: "Text-to-video and image-to-video 720p, 24 fps clips queued inside Vinsin Studio.",
       status: "Available",
       subEngines: [
         { name: "LTX-Video 13B", role: "720p · 24 fps · 121-frame motion synthesis" },
@@ -116,7 +116,7 @@ window.GYRA_ARCH = {
     {
       id: "api",
       code: "04",
-      name: "Gyra API",
+      name: "Vinsin API",
       category: "Developer Platform",
       endpoint: "POST /api/v1/chat",
       summary: "OpenAI-compatible REST chat, async video queues, voice synthesis, and media extraction.",
@@ -124,7 +124,7 @@ window.GYRA_ARCH = {
       subEngines: [
         { name: "OpenAI-Compat v1", role: "Drop-in /api/v1/chat completions" },
         { name: "Voice & Whisper", role: "/api/v1/voice & /api/v1/transcribe" },
-        { name: "Gyra Media API", role: "YouTube transcripts, TikTok & Spotify metadata" },
+        { name: "Vinsin Media API", role: "YouTube transcripts, TikTok & Spotify metadata" },
         { name: "Scoped Keys & Quotas", role: "Category keys, rate limits & credit ledger" }
       ],
       capabilities: ["Bearer Key Auth", "SSE Streaming", "Media Extraction", "Live Playground"],

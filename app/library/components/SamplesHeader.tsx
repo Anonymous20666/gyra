@@ -22,7 +22,7 @@ export default function SamplesHeader() {
               className="text-lg font-semibold tracking-tight text-zinc-950 dark:text-zinc-50 whitespace-nowrap"
               style={{ fontFamily: "var(--font-gyra-display), sans-serif" }}
             >
-              Gyra
+              Vinsin
             </span>
           </Link>
           <span

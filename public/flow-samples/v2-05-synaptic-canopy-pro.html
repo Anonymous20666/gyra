@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Adv 05 · Living Synaptic Neural Flow & Wired SaaS Result Console · Gyra</title>
+  <title>Adv 05 · Living Synaptic Neural Flow & Wired SaaS Result Console · Vinsin</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&family=DM+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
@@ -625,7 +625,7 @@
   <div class="page">
     <header class="topbar">
       <div>
-        <div class="kicker font-mono"><span class="kicker-dot"></span>GENVIA · GYRA UNIFIED INTELLIGENCE ARCHITECTURE</div>
+        <div class="kicker font-mono"><span class="kicker-dot"></span>GENVIA · VINSIN UNIFIED INTELLIGENCE ARCHITECTURE</div>
         <h1 class="font-display">Adv 05 · Living Synaptic Flow <span>→ Wired Result Engine</span></h1>
         <p>Unobstructed 21-orb floating neural canopy with calm, continuous fluid routing — every generator orb wires cleanly downward into the dedicated execution &amp; result studio below.</p>
       </div>
@@ -638,7 +638,7 @@
 
     <!-- 1. 100% UNOBSTRUCTED FLOATING-ORB NEURAL TREE + DOWNWARD GENERATOR TETHER WIRES -->
     <section class="canopy-frame" id="canopyFrame" data-state="idle">
-      <canvas id="canopyCanvas" data-testid="synaptic-canvas" aria-label="Gyra Floating-Orb Neural Flow wired down to Execution Engine"></canvas>
+      <canvas id="canopyCanvas" data-testid="synaptic-canvas" aria-label="Vinsin Floating-Orb Neural Flow wired down to Execution Engine"></canvas>
 
       <div class="orb-tip" id="orbTip" role="status" aria-live="polite">
         <div class="ot-k font-mono" id="otK"></div>
@@ -648,7 +648,7 @@
     </section>
 
     <!-- 2. DEDICATED SAAS LIVE EXECUTION & RESULT BOX (PHYSICALLY WIRED TO THE GENERATOR ORBS ABOVE) -->
-    <section class="wired-console" id="wiredConsole" aria-label="Gyra Live Execution Log and Result Studio">
+    <section class="wired-console" id="wiredConsole" aria-label="Vinsin Live Execution Log and Result Studio">
       <div class="intake-rail"><div class="intake-sweep"></div></div>
 
       <div class="console-top">
@@ -662,7 +662,7 @@
           </div>
         </div>
 
-        <div class="product-switcher" id="productSwitcher" role="tablist" aria-label="Dispatch Gyra Product Flow"></div>
+        <div class="product-switcher" id="productSwitcher" role="tablist" aria-label="Dispatch Vinsin Product Flow"></div>
       </div>
 
       <div class="console-grid">
@@ -671,10 +671,10 @@
           <div class="prompt-strip">
             <div class="ps-meta font-mono">
               <span id="promptMetaLeft">ARCHITECTURE INPUT</span>
-              <span id="promptMetaRight">GENVIA → GYRA CORE</span>
+              <span id="promptMetaRight">GENVIA → VINSIN CORE</span>
             </div>
             <div class="ps-text" id="promptText">
-              Select Gyra Chat, Gyra Image, Gyra Video, or Gyra API to trace a real request smoothly from Genvia → Gyra Core → 3 Execution Stages → Generator Orbs → Wired Result Output.
+              Select Vinsin Chat, Vinsin Image, Vinsin Video, or Vinsin API to trace a real request smoothly from Genvia → Vinsin Core → 3 Execution Stages → Generator Orbs → Wired Result Output.
             </div>
           </div>
 
@@ -769,7 +769,7 @@
         b.role = "tab";
         b.className = "prod-btn font-mono";
         b.dataset.id = p.id;
-        b.innerHTML = `<span class="p-dot"></span><span>${p.code} ${p.name.replace("Gyra ", "")}</span>`;
+        b.innerHTML = `<span class="p-dot"></span><span>${p.code} ${p.name.replace("Vinsin ", "")}</span>`;
         b.addEventListener("click", () => {
           stopTour();
           startSmoothFlow(p.id, null);
@@ -811,10 +811,10 @@
           energy: 0
         };
 
-        // Tier 1: GYRA CORE
+        // Tier 1: VINSIN CORE
         const nCore = {
           id: "core",
-          label: "GYRA CORE",
+          label: "VINSIN CORE",
           sub: "UNIFIED INTELLIGENCE ENGINE",
           tier: 1,
           tierName: "PLATFORM CORE · UNIFIED ROUTER",
@@ -1142,7 +1142,7 @@
           rpBadge.textContent = "SYNTHESIZING";
           resultViewport.innerHTML = `
             <div class="shimmer-block">
-              <div class="font-mono" style="font-size:10.5px;color:#9CC4DC;">Receiving fluid signal from Gyra Intelligence Core → ${product.name}...</div>
+              <div class="font-mono" style="font-size:10.5px;color:#9CC4DC;">Receiving fluid signal from Vinsin Intelligence Core → ${product.name}...</div>
               <div class="shimmer-line" style="width:92%;"></div>
               <div class="shimmer-line" style="width:78%;"></div>
               <div class="shimmer-line" style="width:64%;"></div>
@@ -1176,7 +1176,7 @@
 
         if (product.id === "chat") {
           resultViewport.innerHTML = `
-            <pre class="code-artifact font-mono"><span class="c-cm">// Verified by SuperGyra 2.0 + Sentinel Security QA</span>
+            <pre class="code-artifact font-mono"><span class="c-cm">// Verified by SuperVinsin 2.0 + Sentinel Security QA</span>
 <span class="c-kw">export async function</span> <span class="c-fn">POST</span>(req: Request) {
   <span class="c-kw">const</span> valid = <span class="c-fn">timingSafeEqual</span>(sigBuf, expectedBuf);
   <span class="c-kw">if</span> (!valid || Math.abs(now - ts) &gt; 300_000) <span class="c-kw">return</span> Response.json({ error: <span class="c-str">"Replay guard"</span> }, { status: 401 });
@@ -1320,7 +1320,7 @@
         canopyFrame.dataset.state = `running-${branchId}`;
         wiredConsole.className = "wired-console state-running";
         statusText.textContent = `FLOWING · ${product.name.toUpperCase()}`;
-        intakeLabel.innerHTML = `Signal departing <strong>GENVIA</strong> → entering <strong>GYRA CORE</strong>`;
+        intakeLabel.innerHTML = `Signal departing <strong>GENVIA</strong> → entering <strong>VINSIN CORE</strong>`;
         promptMetaLeft.textContent = `${product.code} · ${product.category.toUpperCase()}`;
         promptMetaRight.textContent = product.endpoint;
         promptText.textContent = product.inputPrompt;
@@ -1329,14 +1329,14 @@
         renderStageRows(product, 0, "running");
         renderTailoredResult(product, "running");
 
-        // STEP 1: Silky ribbon glides from GENVIA -> GYRA CORE (~0.72s)
+        // STEP 1: Silky ribbon glides from GENVIA -> VINSIN CORE (~0.72s)
         const trunkEdge = edges.find((e) => e.kind === "trunk");
         launchRibbon(trunkEdge, 0.72, "#5B9EC2", "#FFFFFF", () => {
           if (flow.runId !== myRun) return;
           const coreNode = nodes.find((n) => n.id === "core");
           ripples.push({ x: coreNode.x, y: coreNode.y, r: coreNode.r, maxR: coreNode.r + 44, alpha: 0.65, color: "#9CC4DC" });
 
-          // STEP 2: GYRA CORE -> 01 UNDERSTAND (~0.78s)
+          // STEP 2: VINSIN CORE -> 01 UNDERSTAND (~0.78s)
           flow.phase = "understand";
           intakeLabel.innerHTML = `<strong>01 Understand</strong> parsing intent &amp; context for <strong>${product.name}</strong>`;
           const e0 = edges.find((e) => e.kind === "core-stage" && e.stageIdx === 0);
@@ -1456,8 +1456,8 @@
         statusText.textContent = "IDLE · STANDBY";
         intakeLabel.innerHTML = "Click any floating orb above — or choose a product to watch the soft continuous flow land here.";
         promptMetaLeft.textContent = "ARCHITECTURE INPUT";
-        promptMetaRight.textContent = "GENVIA → GYRA CORE";
-        promptText.textContent = "Select Gyra Chat, Gyra Image, Gyra Video, or Gyra API to trace a real request smoothly from Genvia → Gyra Core → 3 Execution Stages → Generator Orbs → Wired Result Output.";
+        promptMetaRight.textContent = "GENVIA → VINSIN CORE";
+        promptText.textContent = "Select Vinsin Chat, Vinsin Image, Vinsin Video, or Vinsin API to trace a real request smoothly from Genvia → Vinsin Core → 3 Execution Stages → Generator Orbs → Wired Result Output.";
         syncSwitcher("idle");
         renderStageRows(null, -1, "idle");
         renderTailoredResult(null, "idle");

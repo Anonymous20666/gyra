@@ -5,6 +5,7 @@ import {
   type AgentRun,
   type AgentTimelineItem,
   type ConversationThread,
+  type ExecutionMode,
   type ModelEndpoint,
   type ProjectWorkspaceBucket,
   type PrototypeProject,
@@ -158,7 +159,7 @@ export function createInitialLiveState(): LiveBootstrapState {
     name: "gyra-starter",
     category: "coding",
     summary: "Isolated cloud workspace at /workspace/gyra-starter.",
-    runtime: "Gyra Cloud Runtime",
+    runtime: "Vinsin Cloud Runtime",
     status: "active",
     fileCount: 0,
     updatedAt: "live",
@@ -200,7 +201,7 @@ export function createInitialLiveState(): LiveBootstrapState {
       {
         id: "term-boot-live",
         kind: "info",
-        text: "Connected to Gyra workspace shell (/workspace/gyra-starter). Run any command (ls -la, npm test, node --version).",
+        text: "Connected to Vinsin workspace shell (/workspace/gyra-starter). Run any command (ls -la, npm test, node --version).",
         timestamp: "live",
       },
     ],
@@ -246,7 +247,7 @@ export function mapVpsProjectsToPrototypeProjects(
       name: proj.name || proj.slug,
       category: "coding",
       summary: `Isolated cloud workspace at ${cleanRoot}.`,
-      runtime: "Gyra Cloud Runtime",
+      runtime: "Vinsin Cloud Runtime",
       status: proj.status === "running" || isActive ? "active" : "idle",
       fileCount: isActive ? activeFileCount : existingCount,
       port: proj.port,
@@ -350,7 +351,7 @@ export function parseAgUiSseEvents(rawBuffer: string): {
 export function createPendingLiveAgentRun(params: {
   id: string;
   prompt: string;
-  mode: "build" | "plan";
+  mode: ExecutionMode;
   modelLabel: string;
 }): AgentRun {
   const approvedPlanMatch = /^proceed\s+with\s+(?:the\s+)?approved\s+plan(?::\s*([^\n]+))?/i.exec(
@@ -1267,7 +1268,7 @@ function upsertChronologicalToolItem(
 /**
  * Safely merges an authoritative server task snapshot onto a local run without EVER
  * wiping preserved prior timeline items, steps, or summary from an earlier interrupted
- * attempt when continuing where Gyra stopped.
+ * attempt when continuing where Vinsin stopped.
  */
 export function mergePreservedRunSnapshot(
   localRun: AgentRun,
@@ -1912,6 +1913,31 @@ export function applyAgUiEventToRun(
       };
     }
 
+    if (name === "gyra:usage_update") {
+      return {
+        ...run,
+        usage: {
+          promptTokens: Number(val.promptTokens ?? 0),
+          completionTokens: Number(val.completionTokens ?? 0),
+          totalTokens: Number(val.totalTokens ?? 0),
+          source:
+            val.source === "reported" || val.source === "mixed" ? val.source : "estimated",
+          estimatedCostUsd: Number(val.estimatedCostUsd ?? 0),
+          toolCalls: Number(val.toolCalls ?? 0),
+          stepsUsed: Number(val.stepsUsed ?? 0),
+          budgetExhausted: Boolean(val.budgetExhausted),
+          budgetReason: typeof val.budgetReason === "string" ? val.budgetReason : null,
+        },
+      };
+    }
+
+    if (name === "gyra:checkpoint_created" && typeof val.id === "string") {
+      return {
+        ...run,
+        checkpointId: val.id,
+      };
+    }
+
     if (name === "gyra:stream_metrics") {
       return {
         ...run,
@@ -2220,7 +2246,7 @@ export function applyAgUiEventToRun(
       toolName === "browser_interact"
     ) {
       const url = typeof result.url === "string" ? result.url : "about:blank";
-      const title = typeof result.title === "string" ? result.title : "Gyra Cloud Browser";
+      const title = typeof result.title === "string" ? result.title : "Vinsin Cloud Browser";
       const errors = Number(result.consoleErrors ?? 0);
       stepMetaPatch = errors === 0 ? "200 OK · 0 errors" : `${errors} console error(s)`;
       stepInlineArtifact = {
@@ -2232,7 +2258,7 @@ export function applyAgUiEventToRun(
         consoleErrors: errors,
         viewport: "1280×800",
         highlights: [
-          { label: "Session", value: "Gyra Cloud Browser", tone: "ok" },
+          { label: "Session", value: "Vinsin Cloud Browser", tone: "ok" },
           {
             label: "Console",
             value: errors === 0 ? "0 errors" : `${errors} error(s)`,
@@ -2535,6 +2561,9 @@ export function resolveLiveProviderHeaders(endpoint?: ModelEndpoint): Record<str
   if (endpoint.isCustom && endpoint.baseUrl) {
     headers["x-gyra-base-url"] = endpoint.baseUrl;
   }
+  if (endpoint.reasoningEffort && endpoint.reasoningEffort !== "auto") {
+    headers["x-gyra-reasoning-effort"] = endpoint.reasoningEffort;
+  }
 
   const rawKey = (endpoint.secretKey || endpoint.authHint || "").replace(/^Bearer\s+/i, "").trim();
   if (
@@ -2548,6 +2577,7 @@ export function resolveLiveProviderHeaders(endpoint?: ModelEndpoint): Record<str
     const b = endpoint.baseUrl.toLowerCase();
     let providerKey = "openai";
     if (rawKey.startsWith("gyra_") || b.includes("/api/v1/chat")) providerKey = "gyra";
+    else if (p.includes("anthropic") || b.includes("anthropic.com")) providerKey = "anthropic";
     else if (p.includes("groq") || b.includes("groq")) providerKey = "groq";
     else if (p.includes("deepseek") || b.includes("deepseek")) providerKey = "deepseek";
     else if (p.includes("openrouter") || b.includes("openrouter")) providerKey = "openrouter";

@@ -1,7 +1,7 @@
 export type DirectionId = "atelier" | "forge" | "conductor";
 export type ViewSurface = "dashboard" | "projects" | "workspace";
 export type StageTab = "preview" | "code" | "browser" | "crawler" | "terminal" | "changes" | "files" | "eval";
-export type ExecutionMode = "build" | "plan";
+export type ExecutionMode = "ask" | "plan" | "build" | "debug" | "review";
 
 export interface PrototypeProject {
   id: string;
@@ -9,7 +9,7 @@ export interface PrototypeProject {
   name: string;
   category: "coding" | "research" | "knowledge";
   summary: string;
-  runtime: "Gyra Cloud Runtime" | "Sandpack + Sandbox" | "Cloud Browser" | "Workspace Files";
+  runtime: "Vinsin Cloud Runtime" | "Sandpack + Sandbox" | "Cloud Browser" | "Workspace Files";
   status: "active" | "idle" | "completed";
   fileCount: number;
   port?: number;
@@ -297,6 +297,18 @@ export interface AgentRun {
     fileCount?: number;
   };
   activeBackgroundTasks?: number;
+  checkpointId?: string;
+  usage?: {
+    promptTokens: number;
+    completionTokens: number;
+    totalTokens: number;
+    source: "reported" | "mixed" | "estimated";
+    estimatedCostUsd: number;
+    toolCalls: number;
+    stepsUsed: number;
+    budgetExhausted?: boolean;
+    budgetReason?: string | null;
+  };
   title: string;
   prompt: string;
   mode: ExecutionMode;
@@ -378,6 +390,11 @@ export interface TerminalEntry {
   timestamp: string;
   kind: "cmd" | "info" | "success" | "warn" | "error";
   text: string;
+  jobId?: string;
+  running?: boolean;
+  exitCode?: number;
+  durationMs?: number;
+  cwd?: string;
   diagnostic?: { file: string; line: number };
 }
 
@@ -445,12 +462,20 @@ export interface PrototypeSettingsState {
   autoSaveEditor: boolean;
   liveFollowAgent: boolean;
   defaultModelProfile: "balanced" | "deep_reasoning" | "fast_coding";
+  defaultExecutionMode?: ExecutionMode;
+  environmentMode?: "sandbox" | "vps";
+  editorFontSize?: number;
+  editorTabSize?: number;
+  editorWordWrap?: boolean;
   webSearchEnabled: boolean;
   memoryEnabled: boolean;
   connectorDiscovery: boolean;
   responseClarity?: "plain" | "dev";
   autoScrollChat?: boolean;
   streamPreviewCards?: boolean;
+  budgetMaxTokens?: number;
+  budgetMaxCostUsd?: number;
+  budgetMaxSteps?: number;
 }
 
 export interface ConversationThread {
@@ -463,162 +488,8 @@ export interface ConversationThread {
   runs: AgentRun[];
 }
 
-export const INITIAL_CONNECTORS: ConnectorItem[] = [
-  {
-    id: "conn-github",
-    name: "GitHub",
-    category: "Developer",
-    description: "Push branches, open pull requests, review diffs, and sync repositories",
-    verified: true,
-    interactive: true,
-    connected: true,
-    accentClass: "bg-zinc-900 text-white dark:bg-white dark:text-zinc-950",
-    monogram: "GH",
-    scopes: ["repo:write", "pull_requests:write", "actions:read"],
-  },
-  {
-    id: "conn-vercel",
-    name: "Vercel",
-    category: "Cloud & Deploy",
-    description: "Deploy preview URLs, inspect build logs, and sync environment variables",
-    verified: true,
-    interactive: true,
-    connected: true,
-    accentClass: "bg-black text-white border border-white/20",
-    monogram: "▲",
-    scopes: ["deployments:write", "env:read", "logs:read"],
-  },
-  {
-    id: "conn-terminal-mcp",
-    name: "Terminal MCP",
-    category: "Developer",
-    description: "Connect your local or cloud sandbox shell via Model Context Protocol to unlock live Terminal",
-    verified: true,
-    interactive: true,
-    trending: true,
-    connected: false,
-    accentClass: "bg-zinc-900 text-emerald-400 border border-emerald-500/30",
-    monogram: ">_",
-    scopes: ["shell:exec", "pty:stream", "workspace:cwd"],
-  },
-  {
-    id: "conn-supabase",
-    name: "Supabase",
-    category: "Developer",
-    description: "Inspect Postgres schemas, generate migrations, and query edge functions",
-    verified: true,
-    interactive: true,
-    trending: true,
-    connected: false,
-    accentClass: "bg-emerald-600 text-white",
-    monogram: "SB",
-    scopes: ["db:read", "migrations:write"],
-  },
-  {
-    id: "conn-figma",
-    name: "Figma",
-    category: "Design",
-    description: "Generate production components and design tokens directly from frames",
-    verified: true,
-    interactive: true,
-    connected: true,
-    accentClass: "bg-violet-600 text-white",
-    monogram: "Fg",
-    scopes: ["files:read", "variables:read"],
-  },
-  {
-    id: "conn-linear",
-    name: "Linear",
-    category: "Developer",
-    description: "Link issues to branches, update sprint status, and triage bug reports",
-    verified: true,
-    interactive: true,
-    connected: false,
-    accentClass: "bg-indigo-600 text-white",
-    monogram: "Ln",
-    scopes: ["issues:write", "projects:read"],
-  },
-  {
-    id: "conn-stripe",
-    name: "Stripe",
-    category: "Cloud & Deploy",
-    description: "Verify webhook signatures, inspect failed invoices, and test billing schemas",
-    verified: true,
-    connected: false,
-    accentClass: "bg-[#635BFF] text-white",
-    monogram: "S",
-    scopes: ["webhooks:read", "invoices:read"],
-  },
-  {
-    id: "conn-cloudflare",
-    name: "Cloudflare",
-    category: "Cloud & Deploy",
-    description: "Deploy Workers, inspect KV/R2 storage, and manage edge routes",
-    verified: true,
-    trending: true,
-    connected: false,
-    accentClass: "bg-orange-500 text-white",
-    monogram: "CF",
-    scopes: ["workers:write", "r2:read"],
-  },
-  {
-    id: "conn-gdrive",
-    name: "Google Drive",
-    category: "Productivity",
-    description: "Search, read, and upload project specs, datasets, and assets instantly",
-    verified: true,
-    connected: false,
-    accentClass: "bg-sky-600 text-white",
-    monogram: "GD",
-    scopes: ["drive.readonly", "drive.file"],
-  },
-  {
-    id: "conn-slack",
-    name: "Slack",
-    category: "Communication",
-    description: "Send deploy notifications, read engineering threads, and post release summaries",
-    verified: true,
-    interactive: true,
-    connected: false,
-    accentClass: "bg-fuchsia-700 text-white",
-    monogram: "Sl",
-    scopes: ["chat:write", "channels:history"],
-  },
-  {
-    id: "conn-notion",
-    name: "Notion",
-    category: "Productivity",
-    description: "Search architecture PRDs, update RFCs, and sync workspace documentation",
-    verified: true,
-    interactive: true,
-    connected: false,
-    accentClass: "bg-neutral-800 text-white",
-    monogram: "N",
-    scopes: ["pages:read", "pages:write"],
-  },
-  {
-    id: "conn-atlassian",
-    name: "Atlassian",
-    category: "Developer",
-    description: "Search and update Jira tickets, Confluence specs, and Bitbucket pipelines",
-    verified: true,
-    connected: false,
-    accentClass: "bg-blue-600 text-white",
-    monogram: "At",
-    scopes: ["jira:write", "confluence:read"],
-  },
-  {
-    id: "conn-postman",
-    name: "Postman / OpenAPI",
-    category: "Developer",
-    description: "Import OpenAPI schemas and generate typed REST clients with tests",
-    verified: true,
-    connected: false,
-    accentClass: "bg-amber-600 text-white",
-    monogram: "PM",
-    scopes: ["collections:read"],
-  },
-];
+// Real MCP connectors are loaded live from /api/coding/devpack/mcp (no fake in-memory toggles).
+export const INITIAL_CONNECTORS: ConnectorItem[] = [];
 
 export const DASHBOARD_LAUNCHERS = [
   {
@@ -662,7 +533,7 @@ export const PROTOTYPE_PROJECTS: PrototypeProject[] = [
     name: "Invoice Guard Monitor",
     category: "coding",
     summary: "Subscription billing dashboard with webhook retry controls and real-time invoice alerts.",
-    runtime: "Gyra Cloud Runtime",
+    runtime: "Vinsin Cloud Runtime",
     status: "active",
     fileCount: 5,
     updatedAt: "2m ago",
@@ -686,7 +557,7 @@ export const PROTOTYPE_PROJECTS: PrototypeProject[] = [
     name: "Edge Rate Limiter Service",
     category: "coding",
     summary: "Sliding-window TypeScript middleware with Vitest suite and structured 429 headers.",
-    runtime: "Gyra Cloud Runtime",
+    runtime: "Vinsin Cloud Runtime",
     status: "idle",
     fileCount: 7,
     updatedAt: "Yesterday",
@@ -887,7 +758,7 @@ export const INITIAL_AGENT_RUNS: AgentRun[] = [
       "Patched null-safe email resolution in `src/lib/billing.ts`, verified unit tests pass (6/6), and confirmed `/billing` renders cleanly. Two optional follow-up diff suggestions are ready below.",
     plainEnglishSummary:
       "Fixed the bug where missing customer emails caused invoice receipts to crash. Your billing page now falls back safely, all 6 automated checks pass, and two optional safety upgrades are ready to apply in one click.",
-    modelUsed: "Gyra Pro",
+    modelUsed: "Vinsin Pro",
     usageSummary: "14.2k / 200k ctx · $0.012 est.",
     qaChecks: [
       { id: "qa-tests", label: "Unit Tests", status: "pass", detail: "6/6 passed" },
@@ -1113,7 +984,7 @@ export const INITIAL_TERMINAL_ENTRIES: TerminalEntry[] = [
     id: "t-1",
     timestamp: "14:22:08",
     kind: "info",
-    text: "Gyra Cloud Sandbox ready — isolated Ubuntu 24.04 container mounted at /workspace.",
+    text: "Vinsin Cloud Sandbox ready — isolated Ubuntu 24.04 container mounted at /workspace.",
   },
   {
     id: "t-2",
@@ -1350,7 +1221,7 @@ export function evaluateTerminalCommand(
 export function buildSimulatedRun(
   prompt: string,
   mode: ExecutionMode,
-  modelLabel = "Gyra Pro",
+  modelLabel = "Vinsin Pro",
   isCustomModel = false,
 ): AgentRun {
   const cleanPrompt = prompt.trim();
@@ -1676,7 +1547,7 @@ export function buildSimulatedRun(
                   ? "The Smart Spider crawled the target documentation, removed menus and ads, and saved clean notes directly into your workspace."
                   : "I reviewed your project, ran automated checks inside the workflow above, and attached a live preview right below so you can inspect or apply updates in one click.",
     modelUsed: modelLabel,
-    usageSummary: isCustomModel ? `BYOK · $0 Gyra fee` : "11.8k / 200k ctx · $0.009 est.",
+    usageSummary: isCustomModel ? `BYOK · $0 Vinsin fee` : "11.8k / 200k ctx · $0.009 est.",
     qaChecks: [
       { id: `${id}-qa-1`, label: "Unit Tests", status: "pass", detail: "6/6 passed" },
       { id: `${id}-qa-2`, label: "Type Safety", status: "pass", detail: "0 errors" },
@@ -1878,6 +1749,68 @@ export interface ModelEndpoint {
   supportsTools: boolean;
   supportsVision: boolean;
   latencyMs?: number;
+  reasoningEffort?: string;
+  supportedEfforts?: string[];
+}
+
+export function formatReasoningEffortLabel(level?: string): string {
+  const clean = (level || "auto").trim().toLowerCase();
+  switch (clean) {
+    case "auto":
+    case "":
+      return "Default";
+    case "none":
+      return "None";
+    case "minimal":
+      return "Minimal";
+    case "low":
+      return "Low";
+    case "medium":
+      return "Medium";
+    case "high":
+      return "High";
+    case "xhigh":
+      return "XHigh";
+    case "max":
+      return "Max";
+    default:
+      return clean.charAt(0).toUpperCase() + clean.slice(1);
+  }
+}
+
+export function getProviderEffortLevels(
+  modelId: string,
+  providerOrOwner?: string,
+  explicitEfforts?: string[],
+): string[] {
+  if (Array.isArray(explicitEfforts) && explicitEfforts.length > 0) {
+    const cleaned = Array.from(
+      new Set(explicitEfforts.map((e) => String(e).trim().toLowerCase()).filter(Boolean)),
+    );
+    if (cleaned.length > 0) {
+      return cleaned.includes("auto") ? cleaned : ["auto", ...cleaned];
+    }
+  }
+  const m = (modelId || "").toLowerCase();
+  const p = (providerOrOwner || "").toLowerCase();
+
+  // Anthropic / Claude models: Low, Medium, High, Max
+  if (m.includes("claude") || p.includes("anthropic")) {
+    return ["auto", "low", "medium", "high", "max"];
+  }
+  // Google Gemini models: Minimal, Low, Medium, High, XHigh
+  if (m.includes("gemini") || p.includes("google")) {
+    return ["auto", "minimal", "low", "medium", "high", "xhigh"];
+  }
+  // OpenAI GPT-5/6 & o-series: Low, Medium, High, XHigh
+  if (
+    /(?:^|\/)(?:gpt-5|gpt-6|o1|o3|o4)/i.test(m) ||
+    p.includes("openai")
+  ) {
+    return ["auto", "low", "medium", "high", "xhigh"];
+  }
+  // Universal OpenAI-compatible / Arena / OpenRouter / DeepSeek / xAI / Custom
+  return ["auto", "low", "medium", "high", "max"];
 }
 
 export interface EndpointPreset {
@@ -1893,24 +1826,14 @@ export interface EndpointPreset {
 
 export const ENDPOINT_PRESETS: EndpointPreset[] = [
   {
-    id: "preset-openrouter",
-    provider: "OpenRouter",
-    protocol: "openai_compatible",
-    baseUrl: "https://openrouter.ai/api/v1",
-    exampleModelId: "deepseek/deepseek-r1",
-    contextWindow: "128k",
-    defaultAuthHint: "env:OPENROUTER_API_KEY",
-    note: "300+ models via one OpenAI-compatible URL",
-  },
-  {
     id: "preset-openai",
-    provider: "OpenAI Compatible",
+    provider: "OpenAI",
     protocol: "openai_compatible",
     baseUrl: "https://api.openai.com/v1",
     exampleModelId: "gpt-4.1",
     contextWindow: "1M",
-    defaultAuthHint: "env:OPENAI_API_KEY",
-    note: "Standard /v1/chat/completions endpoint",
+    defaultAuthHint: "sk-...",
+    note: "GPT-4.1, GPT-4o, o3, o4-mini",
   },
   {
     id: "preset-anthropic",
@@ -1919,8 +1842,48 @@ export const ENDPOINT_PRESETS: EndpointPreset[] = [
     baseUrl: "https://api.anthropic.com/v1",
     exampleModelId: "claude-sonnet-4-6",
     contextWindow: "200k",
-    defaultAuthHint: "env:ANTHROPIC_API_KEY",
-    note: "Native Anthropic Messages API",
+    defaultAuthHint: "sk-ant-...",
+    note: "Claude Sonnet 4.6, Opus 4.6, Haiku",
+  },
+  {
+    id: "preset-gemini",
+    provider: "Google Gemini",
+    protocol: "openai_compatible",
+    baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+    exampleModelId: "gemini-2.5-pro",
+    contextWindow: "1M",
+    defaultAuthHint: "AIza...",
+    note: "Gemini 2.5 Pro & Flash via Google AI Studio",
+  },
+  {
+    id: "preset-openrouter",
+    provider: "OpenRouter",
+    protocol: "openai_compatible",
+    baseUrl: "https://openrouter.ai/api/v1",
+    exampleModelId: "anthropic/claude-sonnet-4",
+    contextWindow: "200k",
+    defaultAuthHint: "sk-or-...",
+    note: "300+ models from every lab via one key",
+  },
+  {
+    id: "preset-deepseek",
+    provider: "DeepSeek",
+    protocol: "openai_compatible",
+    baseUrl: "https://api.deepseek.com/v1",
+    exampleModelId: "deepseek-chat",
+    contextWindow: "128k",
+    defaultAuthHint: "sk-...",
+    note: "DeepSeek V3 & R1 Reasoner",
+  },
+  {
+    id: "preset-xai",
+    provider: "xAI (Grok)",
+    protocol: "openai_compatible",
+    baseUrl: "https://api.x.ai/v1",
+    exampleModelId: "grok-3",
+    contextWindow: "131k",
+    defaultAuthHint: "xai-...",
+    note: "Grok 3 & Grok 3 Mini",
   },
   {
     id: "preset-groq",
@@ -1929,36 +1892,86 @@ export const ENDPOINT_PRESETS: EndpointPreset[] = [
     baseUrl: "https://api.groq.com/openai/v1",
     exampleModelId: "llama-3.3-70b-versatile",
     contextWindow: "128k",
-    defaultAuthHint: "env:GROQ_API_KEY",
-    note: "Ultra-low-latency LPU inference",
+    defaultAuthHint: "gsk_...",
+    note: "Ultra-fast Llama, Qwen & Kimi inference",
   },
   {
-    id: "preset-deepseek",
-    provider: "DeepSeek",
+    id: "preset-mistral",
+    provider: "Mistral",
     protocol: "openai_compatible",
-    baseUrl: "https://api.deepseek.com/v1",
-    exampleModelId: "deepseek-reasoner",
+    baseUrl: "https://api.mistral.ai/v1",
+    exampleModelId: "codestral-latest",
+    contextWindow: "256k",
+    defaultAuthHint: "...",
+    note: "Codestral, Mistral Large & Devstral",
+  },
+  {
+    id: "preset-together",
+    provider: "Together AI",
+    protocol: "openai_compatible",
+    baseUrl: "https://api.together.xyz/v1",
+    exampleModelId: "Qwen/Qwen2.5-Coder-32B-Instruct",
     contextWindow: "128k",
-    defaultAuthHint: "env:DEEPSEEK_API_KEY",
-    note: "Reasoning & code synthesis API",
+    defaultAuthHint: "tgp_...",
+    note: "Open-weights coding & reasoning models",
+  },
+  {
+    id: "preset-fireworks",
+    provider: "Fireworks AI",
+    protocol: "openai_compatible",
+    baseUrl: "https://api.fireworks.ai/inference/v1",
+    exampleModelId: "accounts/fireworks/models/deepseek-v3",
+    contextWindow: "128k",
+    defaultAuthHint: "fw_...",
+    note: "Fast serverless open-weights endpoints",
+  },
+  {
+    id: "preset-perplexity",
+    provider: "Perplexity",
+    protocol: "openai_compatible",
+    baseUrl: "https://api.perplexity.ai",
+    exampleModelId: "sonar-pro",
+    contextWindow: "128k",
+    defaultAuthHint: "pplx-...",
+    note: "Live web-grounded Sonar models",
+  },
+  {
+    id: "preset-cerebras",
+    provider: "Cerebras",
+    protocol: "openai_compatible",
+    baseUrl: "https://api.cerebras.ai/v1",
+    exampleModelId: "llama-3.3-70b",
+    contextWindow: "128k",
+    defaultAuthHint: "csk-...",
+    note: "High-speed wafer-scale inference",
+  },
+  {
+    id: "preset-huggingface",
+    provider: "Hugging Face",
+    protocol: "openai_compatible",
+    baseUrl: "https://router.huggingface.co/v1",
+    exampleModelId: "Qwen/Qwen2.5-Coder-32B-Instruct",
+    contextWindow: "128k",
+    defaultAuthHint: "hf_...",
+    note: "Hugging Face Inference Router",
   },
   {
     id: "preset-ollama",
-    provider: "Ollama / Local vLLM",
+    provider: "Ollama / Local",
     protocol: "ollama_local",
     baseUrl: "http://localhost:11434/v1",
     exampleModelId: "qwen2.5-coder:32b",
     contextWindow: "64k",
-    defaultAuthHint: "No key required (local)",
-    note: "Private local GPU / LM Studio / vLLM",
+    defaultAuthHint: "No key needed",
+    note: "Ollama, LM Studio, or local vLLM",
   },
 ];
 
 export const INITIAL_MODEL_ENDPOINTS: ModelEndpoint[] = [
   {
     id: "gyra-max",
-    label: "Gyra Max",
-    provider: "Gyra Cloud",
+    label: "Vinsin Max",
+    provider: "Vinsin Cloud",
     protocol: "openai_compatible",
     baseUrl: "https://api.gyra.ai/v1",
     modelId: "gyra-max-4",
@@ -1966,7 +1979,7 @@ export const INITIAL_MODEL_ENDPOINTS: ModelEndpoint[] = [
     tierNote: "Deep",
     isCustom: false,
     authMode: "gyra_managed",
-    authHint: "Gyra Workspace Managed",
+    authHint: "Included with Vinsin",
     supportsStreaming: true,
     supportsTools: true,
     supportsVision: true,
@@ -1974,8 +1987,8 @@ export const INITIAL_MODEL_ENDPOINTS: ModelEndpoint[] = [
   },
   {
     id: "gyra-pro",
-    label: "Gyra Pro",
-    provider: "Gyra Cloud",
+    label: "Vinsin Pro",
+    provider: "Vinsin Cloud",
     protocol: "openai_compatible",
     baseUrl: "https://api.gyra.ai/v1",
     modelId: "gyra-pro-4",
@@ -1983,7 +1996,7 @@ export const INITIAL_MODEL_ENDPOINTS: ModelEndpoint[] = [
     tierNote: "Balanced",
     isCustom: false,
     authMode: "gyra_managed",
-    authHint: "Gyra Workspace Managed",
+    authHint: "Included with Vinsin",
     supportsStreaming: true,
     supportsTools: true,
     supportsVision: true,
@@ -1991,8 +2004,8 @@ export const INITIAL_MODEL_ENDPOINTS: ModelEndpoint[] = [
   },
   {
     id: "gyra-auto",
-    label: "Gyra Auto",
-    provider: "Gyra Cloud",
+    label: "Vinsin Auto",
+    provider: "Vinsin Cloud",
     protocol: "openai_compatible",
     baseUrl: "https://api.gyra.ai/v1",
     modelId: "gyra-auto-fast",
@@ -2000,28 +2013,11 @@ export const INITIAL_MODEL_ENDPOINTS: ModelEndpoint[] = [
     tierNote: "Fast",
     isCustom: false,
     authMode: "gyra_managed",
-    authHint: "Gyra Workspace Managed",
+    authHint: "Included with Vinsin",
     supportsStreaming: true,
     supportsTools: true,
     supportsVision: true,
     latencyMs: 46,
-  },
-  {
-    id: "byok-openrouter-r1",
-    label: "DeepSeek R1",
-    provider: "OpenRouter",
-    protocol: "openai_compatible",
-    baseUrl: "https://openrouter.ai/api/v1",
-    modelId: "deepseek/deepseek-r1",
-    contextWindow: "128k",
-    tierNote: "BYOK",
-    isCustom: true,
-    authMode: "vault_ref",
-    authHint: "env:OPENROUTER_API_KEY",
-    supportsStreaming: true,
-    supportsTools: true,
-    supportsVision: false,
-    latencyMs: 164,
   },
 ];
 
@@ -2058,7 +2054,7 @@ export function validateCustomEndpoint(input: {
 }
 
 /* ============================================================================
- * Ephemeral Paginated Q&A Suggestion Dock (from former Gyra Coding design)
+ * Ephemeral Paginated Q&A Suggestion Dock (from former Vinsin Coding design)
  * ========================================================================== */
 
 export interface QuestionOption {
@@ -2071,67 +2067,96 @@ export interface QuestionOption {
 export interface ClarifyingQuestion {
   id: string;
   question: string;
+  hint?: string;
   options: QuestionOption[];
+  multiSelect?: boolean;
+  allowCustom?: boolean;
   customPlaceholder?: string;
 }
 
 export interface ActiveQuestionFlow {
   id: string;
   title: string;
+  submitLabel?: string;
   questions: ClarifyingQuestion[];
   currentIndex: number;
-  answers: Record<string, string>;
+  answers: Record<string, string | string[]>;
+  customDrafts?: Record<string, string>;
 }
 
 export const INITIAL_QUESTION_FLOW: ActiveQuestionFlow = {
   id: "qflow-project-scaffold",
-  title: "Quick setup choices before building",
+  title: "Clarify scope",
+  submitLabel: "Continue",
   currentIndex: 0,
   answers: {},
+  customDrafts: {},
   questions: [
     {
       id: "q-app-kind",
-      question: "What kind of application should Gyra scaffold and preview?",
+      question: "What are we building?",
       options: [
         {
           id: "opt-landing",
-          label: "Responsive Web App / Landing Page",
-          description: "Clean modern UI with live interactive preview server",
+          label: "Web App / Landing Page",
+          description: "Responsive UI with live interactive preview",
           recommended: true,
         },
         {
           id: "opt-fullstack",
-          label: "Full-Stack App + API Endpoints",
-          description: "Frontend views wired to real server routes & validation",
+          label: "Full-Stack App + API",
+          description: "Frontend wired to real backend routes & storage",
         },
         {
-          id: "opt-dashboard",
-          label: "Analytics & Metrics Console",
-          description: "Tabular metrics, filters, and interactive charts",
+          id: "opt-bot-service",
+          label: "Bot, Script, or Automation",
+          description: "Telegram, WhatsApp, Discord, or background worker",
         },
       ],
-      customPlaceholder: "Or describe your exact application…",
+      customPlaceholder: "Or describe what you want to build…",
     },
     {
       id: "q-verify-depth",
-      question: "How should Gyra verify the build before finishing?",
+      question: "Verification before finishing",
+      multiSelect: true,
       options: [
         {
           id: "opt-verify-full",
-          label: "Start preview server + verify in Cloud Browser",
-          description: "Boots live server, inspects DOM & checks for 0 console errors",
+          label: "Live preview & browser check",
+          description: "Boot preview server and inspect console & layout",
           recommended: true,
         },
         {
           id: "opt-verify-tests",
-          label: "Run diagnostics & automated test suite",
-          description: "Executes static checks and test assertions",
+          label: "Diagnostics & automated tests",
+          description: "Run static checks and verify test assertions",
         },
       ],
-      customPlaceholder: "Or specify custom verification criteria…",
+      customPlaceholder: "Add custom acceptance criteria…",
     },
   ],
 };
+
+export function formatQuestionAnswerValue(val: string | string[] | undefined): string {
+  if (!val) return "";
+  return Array.isArray(val) ? val.filter(Boolean).join(", ") : val.trim();
+}
+
+export function formatQuestionFlowSummary(flow: ActiveQuestionFlow): string {
+  const lines: string[] = [];
+  for (const q of flow.questions) {
+    const val = formatQuestionAnswerValue(flow.answers[q.id]);
+    const custom = (flow.customDrafts?.[q.id] ?? "").trim();
+    const combined =
+      val && custom && !val.includes(custom)
+        ? `${val} (${custom})`
+        : val || custom;
+    if (combined) {
+      lines.push(`- ${q.question}: ${combined}`);
+    }
+  }
+  return lines.join("\n");
+}
 
 export function advanceQuestionFlow(
   flow: ActiveQuestionFlow,
@@ -2139,11 +2164,11 @@ export function advanceQuestionFlow(
 ): {
   nextFlow: ActiveQuestionFlow | null;
   finished: boolean;
-  answers: Record<string, string>;
+  answers: Record<string, string | string[]>;
 } {
   const current = flow.questions[flow.currentIndex];
   if (!current) return { nextFlow: null, finished: true, answers: flow.answers };
-  const nextAnswers = { ...flow.answers, [current.id]: answerText };
+  const nextAnswers: Record<string, string | string[]> = { ...flow.answers, [current.id]: answerText };
   const isLast = flow.currentIndex >= flow.questions.length - 1;
   if (isLast) {
     return { nextFlow: null, finished: true, answers: nextAnswers };
@@ -2259,7 +2284,7 @@ export const CRAWLER_OSS_REPOS: CrawlerOssRepo[] = [
     language: "TypeScript / Node",
     license: "AGPL-3.0",
     bestFor: "Turnkey /map, /crawl, and zero-config HTML-to-LLM Markdown & JSON schema extraction",
-    roleInGyra: "Inspires Gyra's Clean Markdown & Schema Extraction stage",
+    roleInGyra: "Inspires Vinsin's Clean Markdown & Schema Extraction stage",
     highlights: ["Auto-strips navs, footers & ads", "Fast /map domain discovery", "PDF/DOCX & structured JSON output"],
   },
   {
@@ -2270,7 +2295,7 @@ export const CRAWLER_OSS_REPOS: CrawlerOssRepo[] = [
     language: "Python / Headless Web",
     license: "Apache-2.0",
     bestFor: "Adaptive information-foraging crawls, BM25 noise filtering, and local/BYOK LLM chunking",
-    roleInGyra: "Inspires Gyra's Smart Spider Adaptive Stop & BM25 Pruning",
+    roleInGyra: "Inspires Vinsin's Smart Spider Adaptive Stop & BM25 Pruning",
     highlights: ["Smart saturation stop (no infinite loops)", "BM25 relevance filtering", "Zero per-page API cost"],
   },
   {
@@ -2281,7 +2306,7 @@ export const CRAWLER_OSS_REPOS: CrawlerOssRepo[] = [
     language: "TypeScript & Python",
     license: "Apache-2.0",
     bestFor: "Production-scale crawling with auto-scaling queues, TLS fingerprinting & session rotation",
-    roleInGyra: "Inspires Gyra's Frontier Queue, Rate Politeness & Anti-Block Resilience",
+    roleInGyra: "Inspires Vinsin's Frontier Queue, Rate Politeness & Anti-Block Resilience",
     highlights: ["Unified fast HTTP + headless crawlers", "Persistent pause/resume queues", "Auto CPU/RAM concurrency scaling"],
   },
 ];
@@ -2568,7 +2593,7 @@ export function buildCrawlJobResult(
   const markdownDocument = [
     `# Crawled Knowledge: ${domain}`,
     ``,
-    `> Source: ${normalized} · Strategy: ${strategy} · JS Render: ${jsRender ? "Gyra Headless Engine" : "Fast HTTP"} · Token reduction: ${tokensSavedPct}%`,
+    `> Source: ${normalized} · Strategy: ${strategy} · JS Render: ${jsRender ? "Vinsin Headless Engine" : "Fast HTTP"} · Token reduction: ${tokensSavedPct}%`,
     ``,
     ...pages.flatMap((p) => [
       `## ${p.title}`,
@@ -2744,8 +2769,8 @@ export function createInitialProjectBuckets(): Record<string, ProjectWorkspaceBu
     "docs/launch-spec.md": {
       path: "docs/launch-spec.md",
       language: "md",
-      originalContent: `# Q3 Platform Launch Spec\n\n## Gyra Production Architecture\n1. **Cloud Sandbox** — Dedicated Ubuntu 24.04 container per project\n2. **Project Workspace** — Isolated repository & build artifacts\n3. **Conversation Folders** — Structured per-thread transcripts, plans, and uploads\n`,
-      content: `# Q3 Platform Launch Spec\n\n## Gyra Production Architecture\n1. **Cloud Sandbox** — Dedicated Ubuntu 24.04 container per project\n2. **Project Workspace** — Isolated repository & build artifacts\n3. **Conversation Folders** — Structured per-thread transcripts, plans, and uploads\n`,
+      originalContent: `# Q3 Platform Launch Spec\n\n## Vinsin Production Architecture\n1. **Cloud Sandbox** — Dedicated Ubuntu 24.04 container per project\n2. **Project Workspace** — Isolated repository & build artifacts\n3. **Conversation Folders** — Structured per-thread transcripts, plans, and uploads\n`,
+      content: `# Q3 Platform Launch Spec\n\n## Vinsin Production Architecture\n1. **Cloud Sandbox** — Dedicated Ubuntu 24.04 container per project\n2. **Project Workspace** — Isolated repository & build artifacts\n3. **Conversation Folders** — Structured per-thread transcripts, plans, and uploads\n`,
     },
     "styles/tokens.css": {
       path: "styles/tokens.css",
@@ -3062,7 +3087,7 @@ export function computeSessionTokenUsage(
   runs: AgentRun[],
   draftText: string,
   model?: ModelEndpoint,
-  activeFileCount = 5,
+  _activeFileCount = 5,
 ): SessionTokenUsage {
   const isUnlimited =
     !model ||
@@ -3073,15 +3098,28 @@ export function computeSessionTokenUsage(
   const limitTokens = isUnlimited
     ? Number.POSITIVE_INFINITY
     : parseContextWindowTokens(model?.contextWindow);
-  const baseContext = Math.max(1, activeFileCount) * 820;
-  const runTokens = runs.reduce((acc, run, idx) => {
-    const promptWeight = Math.max(40, Math.ceil(run.prompt.length / 3.5));
-    const stepWeight = run.steps.length * 1_850;
-    return acc + (idx === runs.length - 1 ? 8_400 : 1_250) + promptWeight + stepWeight;
-  }, 0);
-  const rawSession = baseContext + runTokens;
-  const sessionTokens = isUnlimited ? rawSession : Math.min(limitTokens, rawSession);
-  const draftTokens = draftText.trim() ? Math.max(1, Math.ceil(draftText.trim().length / 4)) : 0;
+
+  // Sum real server/provider-recorded usage from completed/active runs (never fabricate file*820 heuristics)
+  let recordedTokens = 0;
+  let recordedCostUsd = 0;
+  let reportedRuns = 0;
+  let estimatedRuns = 0;
+  for (const run of runs) {
+    if (run.usage && run.usage.totalTokens > 0) {
+      recordedTokens += run.usage.totalTokens;
+      recordedCostUsd += run.usage.estimatedCostUsd ?? 0;
+      if (run.usage.source === "reported") reportedRuns += 1;
+      else estimatedRuns += 1;
+    } else if (run.prompt || run.summary) {
+      // Honest text-length fallback only for older runs predating usage tracking
+      const fallbackTok = Math.ceil(((run.prompt?.length ?? 0) + (run.summary?.length ?? 0)) / 3.8);
+      recordedTokens += fallbackTok;
+      estimatedRuns += 1;
+    }
+  }
+
+  const sessionTokens = isUnlimited ? recordedTokens : Math.min(limitTokens, recordedTokens);
+  const draftTokens = draftText.trim() ? Math.max(1, Math.ceil(draftText.trim().length / 3.8)) : 0;
   const totalTokens = sessionTokens + draftTokens;
   const percentUsed = isUnlimited
     ? 0
@@ -3097,15 +3135,25 @@ export function computeSessionTokenUsage(
         ? "caution"
         : "healthy";
 
+  const sourceTag =
+    reportedRuns > 0 && estimatedRuns === 0
+      ? "Reported"
+      : reportedRuns > 0
+        ? "Mixed"
+        : "Est.";
+
   const estCost = isUnlimited
-    ? "Unlimited · Auto-compact"
-    : model?.isCustom
-      ? model.protocol === "ollama_local" ||
-        model.baseUrl.includes("localhost") ||
-        model.baseUrl.includes("127.0.0.1")
-        ? "Local · $0.00"
-        : "BYOK · Direct billing"
-      : `$${((totalTokens / 1_000_000) * 0.85).toFixed(3)} est.`;
+    ? recordedTokens > 0
+      ? `Unlimited · ${sourceTag} ($0.00)`
+      : "Unlimited · Auto-compact"
+    : model?.isCustom &&
+        (model.protocol === "ollama_local" ||
+          model.baseUrl.includes("localhost") ||
+          model.baseUrl.includes("127.0.0.1"))
+      ? `Local · $0.00 (${sourceTag})`
+      : recordedCostUsd > 0
+        ? `$${recordedCostUsd.toFixed(4)} (${sourceTag})`
+        : `BYOK · ${sourceTag}`;
 
   return {
     available: true,
@@ -3836,7 +3884,7 @@ export function createInitialConversations(): ConversationThread[] {
         buildSimulatedRun(
           "Add X-Idempotency-Key header for batch invoice retries and verify billing tests",
           "build",
-          "Gyra Pro",
+          "Vinsin Pro",
         ),
       ].map((r) => ({
         ...r,
@@ -3856,7 +3904,7 @@ export function createInitialConversations(): ConversationThread[] {
         buildSimulatedRun(
           "Run a pre-launch security scan on auth, API keys, and webhook handling",
           "build",
-          "Gyra Max",
+          "Vinsin Max",
         ),
       ].map((r) => ({
         ...r,
@@ -3875,7 +3923,7 @@ export function createInitialConversations(): ConversationThread[] {
         buildSimulatedRun(
           "Visually polish the billing header spacing and mobile layout",
           "build",
-          "Gyra Pro",
+          "Vinsin Pro",
         ),
       ].map((r) => ({
         ...r,
@@ -3894,7 +3942,7 @@ export function createInitialConversations(): ConversationThread[] {
         buildSimulatedRun(
           "Verify Stripe webhook docs and dunning retry flow in the browser",
           "build",
-          "Gyra Pro",
+          "Vinsin Pro",
         ),
       ].map((r) => ({
         ...r,
@@ -3913,7 +3961,7 @@ export function createInitialConversations(): ConversationThread[] {
         buildSimulatedRun(
           "Crawl competitor pricing tables and export clean Markdown comparison",
           "build",
-          "Gyra Pro",
+          "Vinsin Pro",
         ),
       ].map((r) => ({
         ...r,
@@ -3932,7 +3980,7 @@ export function createInitialConversations(): ConversationThread[] {
         buildSimulatedRun(
           "Review rate limiter burst thresholds and run unit tests",
           "build",
-          "Gyra Max",
+          "Vinsin Max",
         ),
       ].map((r) => ({
         ...r,
@@ -3951,7 +3999,7 @@ export function createInitialConversations(): ConversationThread[] {
         buildSimulatedRun(
           "Draft release changelog brief and prepare live preview",
           "build",
-          "Gyra Pro",
+          "Vinsin Pro",
         ),
       ].map((r) => ({
         ...r,
@@ -4151,7 +4199,7 @@ export function buildProjectSandboxInfo(
     projectId: project.id,
     projectName: project.name,
     folderSlug: project.slug,
-    runtimeLabel: "Gyra Cloud Runtime",
+    runtimeLabel: "Vinsin Cloud Runtime",
     osLabel: "Isolated Linux Workspace",
     status: statusOverride ?? defaultStatus,
     cpuSpec: `/workspace/${project.slug}`,

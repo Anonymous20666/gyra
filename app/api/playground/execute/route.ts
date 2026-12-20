@@ -61,7 +61,7 @@ export async function POST(req: Request) {
         {
           error: {
             code: "unauthorized",
-            message: "Sign in to Gyra to run requests with saved account credentials.",
+            message: "Sign in to Vinsin to run requests with saved account credentials.",
           },
         },
         { status: 401 }
@@ -74,7 +74,7 @@ export async function POST(req: Request) {
         {
           error: {
             code: "unauthorized",
-            message: "Your Gyra session has expired. Please sign in again.",
+            message: "Your Vinsin session has expired. Please sign in again.",
           },
         },
         { status: 401 }

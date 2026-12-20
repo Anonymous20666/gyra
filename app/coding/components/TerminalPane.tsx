@@ -46,7 +46,7 @@ export default function TerminalPane() {
   const [value, setValue] = useState("");
   const [history, setHistory] = useState<string[]>([]);
   const [entries, setEntries] = useState<{ id: number; text: string; kind: "cmd" | "out" | "err" }[]>([
-    { id: 0, text: "gyra terminal — every command runs inside the E2B sandbox", kind: "out" },
+    { id: 0, text: "vinsin terminal — every command runs inside the E2B sandbox", kind: "out" },
   ]);
 
   const scroller = useRef<HTMLDivElement | null>(null);

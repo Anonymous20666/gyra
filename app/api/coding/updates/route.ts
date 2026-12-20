@@ -165,8 +165,8 @@ export async function GET() {
     engines: [
       {
         id: "ui-runtime",
-        name: "Gyra Agent UI Runtime",
-        packageName: "Gyra Core UI",
+        name: "Vinsin Agent UI Runtime",
+        packageName: "Vinsin Core UI",
         installed: ckInstalled,
         latest: ckLatest ?? ckInstalled,
         updateAvailable: Boolean(ckLatest && ckLatest !== ckInstalled),
@@ -182,8 +182,8 @@ export async function GET() {
       },
       {
         id: "stream-protocol",
-        name: "Gyra Realtime Stream Engine",
-        packageName: "Gyra Event Protocol",
+        name: "Vinsin Realtime Stream Engine",
+        packageName: "Vinsin Event Protocol",
         installed: aguiInstalled,
         latest: aguiLatest ?? aguiInstalled,
         updateAvailable: Boolean(aguiLatest && aguiLatest !== aguiInstalled),
@@ -192,8 +192,8 @@ export async function GET() {
       },
       {
         id: "cloud-browser",
-        name: "Gyra Live Cloud Browser",
-        packageName: "Gyra Browser Engine",
+        name: "Vinsin Live Cloud Browser",
+        packageName: "Vinsin Browser Engine",
         installed: buStatus.version,
         latest: buLatest ?? buStatus.version,
         updateAvailable: Boolean(buLatest && buLatest !== buStatus.version),

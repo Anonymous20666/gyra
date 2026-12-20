@@ -46,7 +46,7 @@ export function InteractivePricingCalculator({
                 Compute Pricing Engine
               </div>
               <h4 className="text-[13.5px] font-semibold text-zinc-100">
-                Gyra Cloud Seats
+                Vinsin Cloud Seats
               </h4>
             </div>
             <button

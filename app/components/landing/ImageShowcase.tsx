@@ -273,7 +273,7 @@ export function ImageShowcase({ routeBase = "" }: ImageShowcaseProps) {
         <div className="grid grid-cols-1 items-end gap-6 lg:grid-cols-12">
           <div className="lg:col-span-7">
             <p className="font-mono-tech text-[12px] tracking-[0.14em] text-[#164E6D] uppercase dark:text-[#78B0CE]">
-              [ 02 · Gyra Image ]
+              [ 02 · Vinsin Image ]
             </p>
             <h2 className="font-display mt-3.5 text-[clamp(2.35rem,4.2vw,3.75rem)] leading-[0.96] tracking-[-0.02em] uppercase [text-wrap:balance]">
               <span className="font-light text-[#4A5C6E] dark:text-white/75">Visual synthesis and</span>{" "}
@@ -289,7 +289,7 @@ export function ImageShowcase({ routeBase = "" }: ImageShowcaseProps) {
               href={resolveGyraRoute("/dashboard", routeBase)}
               className="font-mono-tech mt-4 inline-flex items-center gap-1.5 text-[12px] tracking-[0.1em] text-[#0B1218] uppercase underline decoration-[#1B587A] underline-offset-4 transition-colors hover:text-[#1B587A] dark:text-white dark:decoration-[#5B9EC2] dark:hover:text-[#5B9EC2]"
             >
-              Create with Gyra Image
+              Create with Vinsin Image
               <ArrowUpRight className="h-3.5 w-3.5" />
             </a>
           </div>
@@ -299,7 +299,7 @@ export function ImageShowcase({ routeBase = "" }: ImageShowcaseProps) {
         <div className="mt-12 border border-[#D4DFE9] bg-white shadow-[0_22px_60px_-34px_rgba(11,18,24,0.18)] dark:border-[#1F1F1F] dark:bg-black dark:shadow-none">
           {/* Mode Bar */}
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#DCE4EC] bg-[#F7FAFC] px-4 py-3 sm:px-5 dark:border-[#1F1F1F] dark:bg-[#050505]">
-            <div role="tablist" aria-label="Gyra Image modes" className="flex flex-wrap gap-1.5">
+            <div role="tablist" aria-label="Vinsin Image modes" className="flex flex-wrap gap-1.5">
               <button
                 id="gyra-image-tab-generate"
                 type="button"
@@ -592,7 +592,7 @@ export function ImageShowcase({ routeBase = "" }: ImageShowcaseProps) {
                     href={resolveGyraRoute("/dashboard", routeBase)}
                     className="font-mono-tech inline-flex min-h-[44px] w-full items-center justify-center gap-2 bg-[#1F5B7C] px-4 text-[12px] font-medium tracking-[0.08em] text-white uppercase transition-colors hover:bg-[#296E93]"
                   >
-                    Generate in Gyra
+                    Generate in Vinsin
                     <ArrowUpRight className="h-3.5 w-3.5" />
                   </a>
                 </div>
@@ -734,7 +734,7 @@ export function ImageShowcase({ routeBase = "" }: ImageShowcaseProps) {
                   <dl className="mt-7 divide-y divide-[#1A1A1A] border-y border-[#1A1A1A] text-[13px]">
                     <div className="flex items-center justify-between py-3">
                       <dt className="text-[#808080]">Engine</dt>
-                      <dd className="font-mono-tech text-white">Gyra Pro Ultra</dd>
+                      <dd className="font-mono-tech text-white">Vinsin Pro Ultra</dd>
                     </div>
                     <div className="flex items-center justify-between py-3">
                       <dt className="text-[#808080]">Preservation</dt>
@@ -749,13 +749,13 @@ export function ImageShowcase({ routeBase = "" }: ImageShowcaseProps) {
 
                 <div className="mt-8 border-t border-[#1A1A1A] pt-5">
                   <p className="font-mono-tech text-[11px] leading-[1.55] text-[#737373] uppercase">
-                    Available inside Gyra Chat for SuperGyra · Dedicated Studio expanding
+                    Available inside Vinsin Chat for SuperVinsin · Dedicated Studio expanding
                   </p>
                   <a
                     href={resolveGyraRoute("/dashboard", routeBase)}
                     className="font-mono-tech mt-4 inline-flex min-h-[44px] w-full items-center justify-center gap-2 bg-white px-4 text-[12px] font-medium tracking-[0.08em] text-black uppercase transition-colors hover:bg-[#E5E5E5]"
                   >
-                    Try Image Editing in Gyra
+                    Try Image Editing in Vinsin
                     <ArrowUpRight className="h-3.5 w-3.5" />
                   </a>
                 </div>

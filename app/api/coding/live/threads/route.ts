@@ -5,6 +5,10 @@ import {
   writePersistedProjectThreads,
 } from "@/app/lib/coding/threadStore";
 import { sanitizeProjectSlug } from "@/app/lib/coding/vpsFs";
+import {
+  assertWorkspaceAccess,
+  buildAccessDeniedResponse,
+} from "@/app/lib/coding/workspaceAccess";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +18,12 @@ export async function GET(req: Request) {
 
   const url = new URL(req.url);
   const slug = sanitizeProjectSlug(url.searchParams.get("project") || "gyra-starter");
+  const access = assertWorkspaceAccess(guard.ctx, {
+    projectSlug: slug,
+    requireMutate: false,
+    autoAttachIfUnowned: false,
+  });
+  if (!access.ok) return buildAccessDeniedResponse(access);
   const { conversations, settings } = readPersistedProjectThreads(slug, guard.ctx.userId);
   return NextResponse.json({
     ok: true,
@@ -38,6 +48,12 @@ export async function POST(req: Request) {
       settings?: Record<string, unknown>;
     };
     const slug = sanitizeProjectSlug(body.project || "gyra-starter");
+    const access = assertWorkspaceAccess(guard.ctx, {
+      projectSlug: slug,
+      requireMutate: true,
+      autoAttachIfUnowned: false,
+    });
+    if (!access.ok) return buildAccessDeniedResponse(access);
     writePersistedProjectThreads(
       slug,
       { conversations: body.conversations, settings: body.settings },

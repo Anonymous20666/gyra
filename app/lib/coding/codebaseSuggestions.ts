@@ -328,13 +328,13 @@ export async function generateAiCodebaseSuggestions(
     .join("\n\n");
 
   const systemPrompt = [
-    "You are Gyra's codebase-aware next-step suggestion engine (modeled after Google AI Studio after-work suggestions).",
+    "You are Vinsin's codebase-aware next-step suggestion engine (modeled after Google AI Studio after-work suggestions).",
     "Analyze the real files, architecture, and latest completed work in the project below, and suggest 3 to 4 concrete, high-value next improvements or features the user would genuinely want to build next.",
     "STRICT RULES:",
     "- Every suggestion MUST be grounded in the actual files, components, UI, or backend code you read.",
     "- Do NOT suggest things already built in the files, and do NOT output generic fluff like 'Improve UI' or 'Enhance performance'.",
     "- `label`: 4 to 7 crisp, direct words (e.g., 'Add dark/light switcher in styles.css', 'Add SQLite persistence to server.js'). No buzzwords.",
-    "- `prompt`: 1-2 specific sentences referencing the exact file(s) and concrete behavior so Gyra can execute it immediately when clicked.",
+    "- `prompt`: 1-2 specific sentences referencing the exact file(s) and concrete behavior so Vinsin can execute it immediately when clicked.",
     "- `kind`: one of 'visual' | 'browser' | 'terminal' | 'security' | 'deploy' | 'plan' | 'qa'.",
     "- `rationale`: 1 short concrete note explaining why this helps this codebase.",
     "Return ONLY valid raw JSON matching: {\"suggestions\":[{\"label\":\"...\",\"prompt\":\"...\",\"kind\":\"visual\",\"rationale\":\"...\"}]}",

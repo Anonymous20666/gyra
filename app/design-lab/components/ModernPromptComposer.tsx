@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   ArrowRight,
@@ -48,6 +48,8 @@ import { QuestionSuggestionDock } from "./QuestionSuggestionDock";
 import { VoiceNoteComposerBar } from "./VoiceNoteComposerBar";
 import {
   computeSessionTokenUsage,
+  formatReasoningEffortLabel,
+  getProviderEffortLevels,
   isTerminalMcpConnected,
   type ActiveQuestionFlow,
   type AgentRun,
@@ -115,12 +117,15 @@ interface ComposerTag {
 }
 
 const SLASH_ACTIONS: ComposerTag[] = [
-  { id: "sl-diff", kind: "slash", label: "/diff", detail: "Generate scoped diff suggestions" },
-  { id: "sl-plan", kind: "slash", label: "/plan", detail: "Draft editable implementation blueprint" },
-  { id: "sl-crawl", kind: "slash", label: "/crawl", detail: "Launch Smart Spider E2E web crawler" },
-  { id: "sl-ask", kind: "slash", label: "/ask", detail: "Ask clarifying Q&A questions before coding" },
-  { id: "sl-qa", kind: "slash", label: "/qa", detail: "Verify route in Cloud Browser & capture logs" },
-  { id: "sl-test", kind: "slash", label: "/test", detail: "Run unit tests & explain diagnostics" },
+  { id: "sl-test", kind: "slash", label: "/test", detail: "Run diagnostics & tests with auto-repair" },
+  { id: "sl-review", kind: "slash", label: "/review", detail: "Read-only senior code review for bugs & regressions" },
+  { id: "sl-audit", kind: "slash", label: "/audit", detail: "Security, secret-hygiene & architecture audit" },
+  { id: "sl-explain", kind: "slash", label: "/explain", detail: "Explain files or architecture in plain English" },
+  { id: "sl-plan", kind: "slash", label: "/plan", detail: "Draft editable step-by-step plan before editing" },
+  { id: "sl-diff", kind: "slash", label: "/diff", detail: "Inspect current Git diff & summarize changes" },
+  { id: "sl-deploy", kind: "slash", label: "/deploy", detail: "Verify build & deploy or export Dockerfile" },
+  { id: "sl-qa", kind: "slash", label: "/qa", detail: "Verify live preview in Cloud Browser & fix defects" },
+  { id: "sl-ask", kind: "slash", label: "/ask", detail: "Clarify requirements with interactive Q&A choices" },
 ];
 
 const QUICK_STARTERS = [
@@ -302,9 +307,13 @@ export function ModernPromptComposer({
   models,
   activeModelId,
   onSelectModel,
+  onUpdateModelEffort,
+  onRemoveModel,
   onOpenModelManager,
   runs = [],
   questionFlow,
+  onUpdateQuestionFlow,
+  onSubmitQuestionFlow,
   onAnswerQuestion,
   onChangeQuestionPage,
   onDismissQuestionFlow,
@@ -322,7 +331,7 @@ export function ModernPromptComposer({
   onRevertSteeringToPrompt,
   hero = false,
   onOpenPalette,
-  ariaLabel = "Prompt Gyra",
+  ariaLabel = "Prompt Vinsin",
   onNotify,
   externalInsert,
 }: {
@@ -345,9 +354,13 @@ export function ModernPromptComposer({
   models: ModelEndpoint[];
   activeModelId: string;
   onSelectModel: (id: string) => void;
+  onUpdateModelEffort?: (id: string, effort: string) => void;
+  onRemoveModel?: (id: string) => void;
   onOpenModelManager: () => void;
   runs?: AgentRun[];
   questionFlow?: ActiveQuestionFlow | null;
+  onUpdateQuestionFlow?: (nextFlow: ActiveQuestionFlow) => void;
+  onSubmitQuestionFlow?: (finalFlow: ActiveQuestionFlow) => void;
   onAnswerQuestion?: (answerText: string) => void;
   onChangeQuestionPage?: (nextIdx: number) => void;
   onDismissQuestionFlow?: () => void;
@@ -409,6 +422,7 @@ export function ModernPromptComposer({
     files: [] as QueuedTextFileAttachment[],
     images: [] as QueuedImageAttachment[],
     videos: [] as QueuedVideoAttachment[],
+    links: [] as QueuedLinkPreview[],
     audioClips: [] as QueuedAudioClip[],
     activeAudioId: null as string | null,
     isRecording: false,
@@ -421,6 +435,7 @@ export function ModernPromptComposer({
   const [addOpen, setAddOpen] = useState(false);
   const [projectPickerOpen, setProjectPickerOpen] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
+  const [confirmRemoveModelId, setConfirmRemoveModelId] = useState<string | null>(null);
   const [tokenOpen, setTokenOpen] = useState(false);
 
   const [isRecording, setIsRecording] = useState(false);
@@ -429,9 +444,12 @@ export function ModernPromptComposer({
   const [voiceLiveLevels, setVoiceLiveLevels] = useState<number[]>([]);
   const [transcribingClipId, setTranscribingClipId] = useState<string | null>(null);
   const [submittingQueue, setSubmittingQueue] = useState(false);
+  const [modeMenuOpen, setModeMenuOpen] = useState(false);
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const modelMenuRef = useRef<HTMLDivElement | null>(null);
+  const modeMenuRef = useRef<HTMLDivElement | null>(null);
   const fileUploadRef = useRef<HTMLInputElement | null>(null);
   const photoUploadRef = useRef<HTMLInputElement | null>(null);
   const videoUploadRef = useRef<HTMLInputElement | null>(null);
@@ -450,25 +468,76 @@ export function ModernPromptComposer({
   const speechRecRef = useRef<{ stop: () => void } | null>(null);
   const liveSpeechTextRef = useRef("");
 
-  useEffect(() => {
+  const syncTextareaHeight = useCallback(() => {
     const el = textareaRef.current;
     if (!el) return;
+    const minH = hero ? 48 : 34;
+    const vhCap =
+      typeof window !== "undefined" && window.innerHeight > 0
+        ? Math.max(168, Math.round(window.innerHeight * 0.3))
+        : 240;
+    const maxH = Math.min(hero ? 260 : 230, vhCap);
     el.style.height = "auto";
-    el.style.height = `${Math.min(hero ? 156 : 120, Math.max(hero ? 44 : 32, el.scrollHeight))}px`;
-  }, [draft, hero]);
+    const measured = el.scrollHeight;
+    const nextH = Math.min(maxH, Math.max(minH, measured));
+    el.style.height = `${nextH}px`;
+    el.style.overflowY = measured > maxH + 2 ? "auto" : "hidden";
+  }, [hero]);
+
+  useLayoutEffect(() => {
+    syncTextareaHeight();
+  }, [draft, syncTextareaHeight]);
 
   useEffect(() => {
-    const onDown = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
-        setAddOpen(false);
-        setProjectPickerOpen(false);
+    if (typeof window === "undefined") return;
+    const onResize = () => syncTextareaHeight();
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [syncTextareaHeight]);
+
+  useEffect(() => {
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+
+      if (!modelMenuRef.current || !modelMenuRef.current.contains(target)) {
         setModelOpen(false);
         setTokenOpen(false);
+        setConfirmRemoveModelId(null);
+      }
+
+      if (!modeMenuRef.current || !modeMenuRef.current.contains(target)) {
+        setModeMenuOpen(false);
+      }
+
+      if (!target.closest?.('[data-composer-add-menu="true"]')) {
+        setAddOpen(false);
+      }
+
+      if (rootRef.current && !rootRef.current.contains(target)) {
+        setProjectPickerOpen(false);
         setPicker(null);
       }
     };
-    window.addEventListener("mousedown", onDown);
-    return () => window.removeEventListener("mousedown", onDown);
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setAddOpen(false);
+        setProjectPickerOpen(false);
+        setModelOpen(false);
+        setModeMenuOpen(false);
+        setTokenOpen(false);
+        setConfirmRemoveModelId(null);
+        setPicker(null);
+      }
+    };
+
+    window.addEventListener("pointerdown", onPointerDown, true);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown, true);
+      window.removeEventListener("keydown", onKeyDown);
+    };
   }, []);
 
   useEffect(() => {
@@ -498,12 +567,28 @@ export function ModernPromptComposer({
       files: queuedFiles,
       images: queuedImages,
       videos: queuedVideos,
+      links: queuedLinks,
       audioClips,
       activeAudioId,
       isRecording,
       resolvedDraftKey,
     };
-  }, [draft, tags, queuedFiles, queuedImages, queuedVideos, audioClips, activeAudioId, isRecording, resolvedDraftKey]);
+  }, [draft, tags, queuedFiles, queuedImages, queuedVideos, queuedLinks, audioClips, activeAudioId, isRecording, resolvedDraftKey]);
+
+  // Automatically resume any video upload that failed during a network drop once back online
+  useEffect(() => {
+    const handleOnline = () => {
+      const snap = latestStateRef.current;
+      for (const vid of snap.videos) {
+        if (!vid.uploadedWorkspacePath && vid.uploadStatus === "error" && vid.blob) {
+          uploadVideoToWorkspace(vid.id, vid.blob, vid.name, activeProject.slug);
+        }
+      }
+    };
+    window.addEventListener("online", handleOnline);
+    return () => window.removeEventListener("online", handleOnline);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeProject.slug]);
 
   const uploadVideoToWorkspace = (
     videoId: string,
@@ -629,6 +714,7 @@ export function ModernPromptComposer({
     setQueuedFiles([]);
     setQueuedImages([]);
     setQueuedVideos([]);
+    setQueuedLinks([]);
     setAudioClips([]);
     setActiveAudioId(null);
 
@@ -646,6 +732,12 @@ export function ModernPromptComposer({
           }
         }
         setQueuedFiles(saved.files ?? []);
+        setQueuedLinks(
+          (saved.links ?? []).map((l) => ({
+            ...l,
+            loading: false,
+          })),
+        );
 
         const restoredImages: QueuedImageAttachment[] = (saved.images ?? []).map((img) => {
           const previewUrl = URL.createObjectURL(img.blob);
@@ -791,8 +883,18 @@ export function ModernPromptComposer({
           liveTranscript: c.liveTranscript,
         })),
         activeAudioId,
+        links: queuedLinks.map((l) => ({
+          id: l.id,
+          url: l.url,
+          title: l.title,
+          domain: l.domain,
+          description: l.description,
+          image: l.image,
+          siteName: l.siteName,
+          customTitle: l.customTitle,
+        })),
       });
-    }, 140);
+    }, queuedImages.length > 0 || queuedVideos.length > 0 || queuedFiles.length > 0 || audioClips.length > 0 || queuedLinks.length > 0 ? 0 : 120);
 
     return () => {
       if (draftPersistTimerRef.current !== null) {
@@ -806,6 +908,7 @@ export function ModernPromptComposer({
     queuedFiles,
     queuedImages,
     queuedVideos,
+    queuedLinks,
     audioClips,
     activeAudioId,
   ]);
@@ -880,6 +983,16 @@ export function ModernPromptComposer({
           })),
         audioClips: clipsToSave,
         activeAudioId: snap.activeAudioId ?? clipsToSave[clipsToSave.length - 1]?.id ?? null,
+        links: snap.links.map((l) => ({
+          id: l.id,
+          url: l.url,
+          title: l.title,
+          domain: l.domain,
+          description: l.description,
+          image: l.image,
+          siteName: l.siteName,
+          customTitle: l.customTitle,
+        })),
       });
     };
 
@@ -2066,6 +2179,7 @@ export function ModernPromptComposer({
         <div
           role="dialog"
           aria-label="Add to prompt"
+          data-composer-add-menu="true"
           className={`absolute bottom-[calc(100%+10px)] left-0 z-[70] w-full max-w-[352px] overflow-hidden rounded-2xl border p-3 space-y-2.5 ${popoverBg}`}
         >
           <div className="flex items-center justify-between">
@@ -2396,13 +2510,27 @@ export function ModernPromptComposer({
         </div>
       )}
 
-      {/* Ephemeral Paginated Q&A Suggestion Dock */}
-      {!hero && questionFlow && onAnswerQuestion && onChangeQuestionPage && onDismissQuestionFlow && (
+      {/* Slim Persistent Paginated Q&A Clarification Dock */}
+      {!hero && questionFlow && onDismissQuestionFlow && (
         <QuestionSuggestionDock
           flow={questionFlow}
           dark={dark}
-          onAnswer={onAnswerQuestion}
-          onChangePage={onChangeQuestionPage}
+          onUpdateFlow={(nextFlow) => {
+            if (onUpdateQuestionFlow) {
+              onUpdateQuestionFlow(nextFlow);
+            } else if (onChangeQuestionPage) {
+              onChangeQuestionPage(nextFlow.currentIndex);
+            }
+          }}
+          onSubmitFlow={(finalFlow) => {
+            if (onSubmitQuestionFlow) {
+              onSubmitQuestionFlow(finalFlow);
+            } else if (onAnswerQuestion) {
+              const cur = finalFlow.questions[finalFlow.currentIndex];
+              const val = cur ? finalFlow.answers[cur.id] : "";
+              onAnswerQuestion(Array.isArray(val) ? val.join(", ") : val || "");
+            }
+          }}
           onDismiss={onDismissQuestionFlow}
         />
       )}
@@ -2648,7 +2776,7 @@ export function ModernPromptComposer({
         );
       })()}
 
-      {/* Gyra Precision Matte Prompt Box */}
+      {/* Vinsin Precision Matte Prompt Box */}
       <div
         data-testid="prompt-composer-card"
         onDragOver={(e) => {
@@ -2668,7 +2796,7 @@ export function ModernPromptComposer({
           }
         }}
         className={`transition-colors duration-150 ${frameClass} ${
-          hero ? "px-3.5 pt-3.5 pb-3 sm:px-4" : "px-3.5 pt-3 pb-2.5"
+          hero ? "px-3 pt-3 pb-2.5 sm:px-4 sm:pt-3.5 sm:pb-3" : "px-2.5 pt-2 pb-2 sm:px-3.5 sm:pt-3 sm:pb-2.5"
         }`}
       >
         {/* Inside-the-Box Multi-Attachment Tray (Images + Files + Tags + Multi-VN / Audio) */}
@@ -3170,6 +3298,12 @@ export function ModernPromptComposer({
           rows={hero ? 2 : 1}
           value={draft}
           onChange={(e) => handleDraftChange(e.target.value)}
+          onFocus={() => {
+            setModelOpen(false);
+            setTokenOpen(false);
+            setAddOpen(false);
+            setConfirmRemoveModelId(null);
+          }}
           onKeyDown={handleKeyDown}
           onPaste={(e) => {
             const pastedFiles = e.clipboardData?.files;
@@ -3197,6 +3331,8 @@ export function ModernPromptComposer({
                 stageSmartLinkPreview(rawU);
               }
             }
+            // Ensure immediate smooth expansion after native paste settles
+            window.requestAnimationFrame(() => syncTextareaHeight());
           }}
           placeholder={
             isDraggingFiles
@@ -3204,8 +3340,9 @@ export function ModernPromptComposer({
               : placeholder
           }
           aria-label={ariaLabel}
-          className={`w-full resize-none bg-transparent outline-none ${
-            hero ? "text-[14.5px] leading-[1.5]" : "text-[13.5px] sm:text-[14px] leading-[1.5]"
+          data-composer-textarea="true"
+          className={`gyra-scroll w-full resize-none bg-transparent outline-none overscroll-contain [-webkit-overflow-scrolling:touch] ${
+            hero ? "text-[13.5px] sm:text-[14.5px] leading-[1.48] sm:leading-[1.52]" : "text-[13px] sm:text-[14px] leading-[1.48] sm:leading-[1.52]"
           } ${
             dark
               ? "text-[#F4F6FA] placeholder:text-[#7D8596]"
@@ -3213,21 +3350,23 @@ export function ModernPromptComposer({
           }`}
         />
 
-        {/* Gyra Signature Mini-Precision Control Rail: Clean wrapping spacing to prevent collisions in narrower hero cards */}
-        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-2.5 gap-y-2">
+        {/* Vinsin Signature Mini-Precision Control Rail: Clean wrapping spacing to prevent collisions in narrower hero cards */}
+        <div className="mt-1.5 sm:mt-2.5 flex flex-wrap items-center justify-between gap-x-1.5 sm:gap-x-2.5 gap-y-1.5">
           {/* Left Group: [ + ] + Model Selector with Straight Linear Token Bar directly beneath */}
-          <div className="flex min-w-0 items-center gap-2">
+          <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
             <button
               type="button"
+              data-composer-add-menu="true"
               onClick={() => {
                 setAddOpen((v) => !v);
                 setModelOpen(false);
                 setTokenOpen(false);
+                setConfirmRemoveModelId(null);
                 setPicker(null);
               }}
               aria-label="Add files, photos, audio, or tools"
               title="Add files, photos, audio, voice, or workspace tools"
-              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border cursor-pointer transition-colors ${
+              className={`flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-full border cursor-pointer transition-colors ${
                 addOpen
                   ? dark
                     ? "border-white/[0.18] bg-white/[0.1] text-white"
@@ -3237,30 +3376,45 @@ export function ModernPromptComposer({
                     : "border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300 hover:text-slate-950"
               }`}
             >
-              <Plus className={`h-4 w-4 transition-transform ${addOpen ? "rotate-45" : ""}`} />
+              <Plus className={`h-3.5 w-3.5 sm:h-4 sm:w-4 transition-transform ${addOpen ? "rotate-45" : ""}`} />
             </button>
 
             {/* Model Selector + Straight Linear Token Bar directly underneath */}
-            <div className="relative min-w-0 flex flex-col items-start">
+            <div ref={modelMenuRef} className="relative min-w-0 flex flex-col items-start">
               <button
                 type="button"
                 onClick={() => {
                   setModelOpen((v) => !v);
+                  setConfirmRemoveModelId(null);
                   setTokenOpen(false);
                   setAddOpen(false);
                   setPicker(null);
                 }}
                 aria-label="Select model or custom AI endpoint"
-                className={`inline-flex h-5.5 max-w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 text-[11.5px] sm:text-[12px] font-medium cursor-pointer transition-colors whitespace-nowrap ${iconBtn}`}
+                className={`inline-flex h-5 sm:h-5.5 max-w-full min-w-0 items-center gap-1 sm:gap-1.5 rounded-full px-1.5 text-[11px] sm:text-[12px] font-medium cursor-pointer transition-colors whitespace-nowrap ${iconBtn}`}
               >
                 <BrandLogo
                   brand={activeModel?.provider ?? "gyra"}
-                  size={13}
+                  size={12}
                   dark={dark}
                 />
-                <span className="max-w-[110px] sm:max-w-[140px] truncate">
-                  {activeModel?.label ?? "Gyra Max"}
+                <span className="max-w-[92px] sm:max-w-[140px] truncate">
+                  {activeModel?.label ?? "Vinsin Max"}
                 </span>
+                {activeModel?.isCustom &&
+                  activeModel.reasoningEffort &&
+                  activeModel.reasoningEffort !== "auto" && (
+                    <span
+                      data-testid="composer-active-effort-badge"
+                      className={`shrink-0 rounded-full px-1.5 py-[0.5px] font-mono text-[9.5px] font-medium ${
+                        dark
+                          ? "bg-white/[0.09] text-zinc-200"
+                          : "bg-black/[0.07] text-zinc-700"
+                      }`}
+                    >
+                      {formatReasoningEffortLabel(activeModel.reasoningEffort)}
+                    </span>
+                  )}
                 <ChevronDown className="h-3 w-3 opacity-60 shrink-0" />
               </button>
 
@@ -3285,12 +3439,12 @@ export function ModernPromptComposer({
                       ? `Unlimited tester tokens (${tokenUsage.formattedUsed} used · auto-compacting context)`
                       : `Context used: ${tokenUsage.formattedUsed} / ${tokenUsage.formattedLimit} (${tokenUsage.percentUsed}%)`
                   }
-                  className={`mt-0.5 items-center gap-1.5 rounded px-1.5 py-0.5 cursor-pointer transition-opacity hover:opacity-100 ${
+                  className={`mt-0.5 items-center gap-1 sm:gap-1.5 rounded px-1.5 py-0.5 cursor-pointer transition-opacity hover:opacity-100 ${
                     tokenUsage.unlimited || tokenUsage.percentUsed >= 60 ? "flex" : "hidden sm:flex"
                   }`}
                 >
                   <span
-                    className={`relative flex h-[2.5px] w-[58px] sm:w-[78px] items-center rounded-full ${
+                    className={`relative flex h-[2.5px] w-[42px] sm:w-[78px] items-center rounded-full ${
                       dark ? "bg-white/[0.11]" : "bg-black/[0.1]"
                     }`}
                   >
@@ -3303,14 +3457,14 @@ export function ModernPromptComposer({
                     />
                     <span
                       aria-hidden="true"
-                      className="h-[4.5px] w-[4.5px] -ml-[2px] rounded-full transition-all duration-300"
+                      className="h-[4px] w-[4px] -ml-[2px] rounded-full transition-all duration-300"
                       style={{
                         backgroundColor: tokenBarColor,
                       }}
                     />
                   </span>
                   <span
-                    className={`font-mono text-[9.5px] font-medium tabular-nums tracking-tight whitespace-nowrap ${tokenTextClass}`}
+                    className={`font-mono text-[9px] sm:text-[9.5px] font-medium tabular-nums tracking-tight whitespace-nowrap ${tokenTextClass}`}
                   >
                     {tokenUsage.formattedUsed}
                     <span className={`${tokenUsage.unlimited ? "inline" : hero ? "hidden xl:inline" : "hidden sm:inline"} opacity-65`}>
@@ -3377,7 +3531,7 @@ export function ModernPromptComposer({
                       dark ? "border-white/[0.08]" : "border-slate-200"
                     }`}
                   >
-                    <span className={muted}>{activeModel?.label ?? "Gyra Max"}</span>
+                    <span className={muted}>{activeModel?.label ?? "Vinsin Max"}</span>
                     <span className="font-semibold">{tokenUsage.estCostLabel}</span>
                   </div>
                 </div>
@@ -3392,45 +3546,164 @@ export function ModernPromptComposer({
                   className={`absolute bottom-[calc(100%+10px)] left-0 z-[70] w-64 overflow-hidden rounded-2xl border p-1.5 ${popoverBg}`}
                 >
                   <div className={`px-2.5 py-1 text-[10.5px] font-medium ${muted}`}>
-                    Models &amp; Custom Endpoints
+                    AI Models
                   </div>
-                  <div className="max-h-56 overflow-y-auto space-y-0.5">
+                  <div className="max-h-60 overflow-y-auto space-y-0.5">
                     {models.map((m) => {
                       const active = m.id === activeModel?.id;
+                      const confirming = confirmRemoveModelId === m.id;
                       return (
-                        <button
-                          key={m.id}
-                          type="button"
-                          onClick={() => {
-                            onSelectModel(m.id);
-                            setModelOpen(false);
-                          }}
-                          className={`flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left text-[12px] cursor-pointer transition-colors ${
-                            active
-                              ? dark
-                                ? "bg-white/[0.1] font-medium text-white"
-                                : "bg-slate-100 font-medium text-slate-950"
-                              : dark
-                                ? "text-[#CBD1DE] hover:bg-white/[0.05]"
-                                : "text-slate-700 hover:bg-slate-50"
-                          }`}
-                        >
-                          <div className="flex min-w-0 items-center gap-2">
-                            <BrandLogo brand={m.provider} size={14} dark={dark} />
-                            <div className="min-w-0">
-                              <div className="truncate leading-tight">{m.label}</div>
-                              <div className={`truncate font-mono text-[10px] ${muted}`}>
-                                {m.provider} · {m.contextWindow}
+                        <div key={m.id} className="space-y-1">
+                          <div
+                            className={`flex w-full items-center gap-1 rounded-xl transition-colors ${
+                              active
+                                ? dark
+                                  ? "bg-white/[0.1] font-medium text-white"
+                                  : "bg-slate-100 font-medium text-slate-950"
+                                : dark
+                                  ? "text-[#CBD1DE] hover:bg-white/[0.05]"
+                                  : "text-slate-700 hover:bg-slate-50"
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              data-testid="model-picker-item"
+                              data-model-id={m.id}
+                              onClick={() => {
+                                if (m.isCustom && active && onRemoveModel) {
+                                  setConfirmRemoveModelId((prev) => (prev === m.id ? null : m.id));
+                                  return;
+                                }
+                                onSelectModel(m.id);
+                                setConfirmRemoveModelId(null);
+                                setModelOpen(false);
+                              }}
+                              className="flex min-w-0 flex-1 items-center justify-between gap-2 px-2.5 py-1.5 text-left text-[12px] cursor-pointer"
+                            >
+                              <div className="flex min-w-0 items-center gap-2">
+                                <BrandLogo brand={m.provider} size={14} dark={dark} />
+                                <div className="min-w-0">
+                                  <div className="truncate leading-tight">{m.label}</div>
+                                  <div className={`truncate font-mono text-[10px] ${muted}`}>
+                                    {m.provider} · {m.contextWindow}
+                                  </div>
+                                </div>
+                              </div>
+                              <span className={`shrink-0 font-mono text-[10px] ${m.isCustom ? "text-emerald-400" : muted}`}>
+                                {m.isCustom && m.reasoningEffort && m.reasoningEffort !== "auto"
+                                  ? formatReasoningEffortLabel(m.reasoningEffort)
+                                  : m.tierNote}
+                              </span>
+                            </button>
+
+                            {m.isCustom && onRemoveModel && (
+                              <button
+                                type="button"
+                                data-testid="model-picker-remove-trigger"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setConfirmRemoveModelId((prev) => (prev === m.id ? null : m.id));
+                                }}
+                                aria-label={`Remove ${m.label}`}
+                                title={`Remove ${m.label}`}
+                                className={`mr-1 flex h-6 w-6 shrink-0 items-center justify-center rounded-full cursor-pointer transition-colors ${
+                                  confirming
+                                    ? "bg-rose-500/20 text-rose-300"
+                                    : `${muted} hover:bg-rose-500/15 hover:text-rose-300`
+                                }`}
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </button>
+                            )}
+                          </div>
+
+                          {confirming && m.isCustom && onRemoveModel && (
+                            <div
+                              data-testid="model-picker-remove-confirm"
+                              className={`flex items-center justify-between gap-2 rounded-xl border px-2.5 py-1.5 text-[11px] ${
+                                dark
+                                  ? "border-rose-500/25 bg-rose-500/[0.08] text-rose-200"
+                                  : "border-rose-200 bg-rose-50 text-rose-800"
+                              }`}
+                            >
+                              <span className="truncate">Remove this API model?</span>
+                              <div className="flex shrink-0 items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmRemoveModelId(null)}
+                                  className={`rounded-full px-2 py-0.5 text-[10.5px] font-medium cursor-pointer ${
+                                    dark ? "text-zinc-300 hover:bg-white/[0.08]" : "text-zinc-600 hover:bg-black/[0.05]"
+                                  }`}
+                                >
+                                  Cancel
+                                </button>
+                                <button
+                                  type="button"
+                                  data-testid="model-picker-remove-confirm-btn"
+                                  onClick={() => {
+                                    onRemoveModel(m.id);
+                                    setConfirmRemoveModelId(null);
+                                  }}
+                                  className="rounded-full bg-rose-500 px-2.5 py-0.5 text-[10.5px] font-semibold text-white hover:bg-rose-600 cursor-pointer"
+                                >
+                                  Remove
+                                </button>
                               </div>
                             </div>
-                          </div>
-                          <span className={`shrink-0 font-mono text-[10px] ${m.isCustom ? "text-emerald-400" : muted}`}>
-                            {m.tierNote}
-                          </span>
-                        </button>
+                          )}
+                        </div>
                       );
                     })}
                   </div>
+
+                  {/* Live Reasoning Effort Quick-Switcher when a custom API model is selected */}
+                  {activeModel?.isCustom && onUpdateModelEffort && (() => {
+                    const levels = getProviderEffortLevels(
+                      activeModel.modelId,
+                      activeModel.provider,
+                      activeModel.supportedEfforts,
+                    );
+                    const cur = activeModel.reasoningEffort || "auto";
+                    return (
+                      <div
+                        data-testid="model-picker-effort-bar"
+                        className={`mt-1.5 border-t px-1.5 pt-2 pb-1 space-y-1.5 ${
+                          dark ? "border-white/[0.08]" : "border-slate-200"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between px-1 text-[10px] font-medium">
+                          <span className={muted}>Reasoning effort</span>
+                          <span className="font-mono">{formatReasoningEffortLabel(cur)}</span>
+                        </div>
+                        <div className="flex flex-wrap gap-1">
+                          {levels.map((lvl) => {
+                            const selectedLvl = cur === lvl;
+                            return (
+                              <button
+                                key={lvl}
+                                type="button"
+                                data-testid="model-picker-effort-pill"
+                                data-effort={lvl}
+                                aria-pressed={selectedLvl}
+                                onClick={() => onUpdateModelEffort(activeModel.id, lvl)}
+                                className={`rounded-full px-2 py-0.5 text-[10.5px] font-medium cursor-pointer transition-colors ${
+                                  selectedLvl
+                                    ? dark
+                                      ? "bg-zinc-100 text-zinc-950"
+                                      : "bg-zinc-900 text-white"
+                                    : dark
+                                      ? "bg-white/[0.05] text-zinc-400 hover:bg-white/[0.1] hover:text-zinc-100"
+                                      : "bg-black/[0.05] text-zinc-600 hover:bg-black/[0.09] hover:text-zinc-950"
+                                }`}
+                              >
+                                {formatReasoningEffortLabel(lvl)}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   <div className={`mt-1.5 border-t pt-1.5 ${dark ? "border-white/[0.08]" : "border-slate-200"}`}>
                     <button
@@ -3447,7 +3720,7 @@ export function ModernPromptComposer({
                     >
                       <span className="inline-flex items-center gap-1.5">
                         <Plus className="h-3.5 w-3.5" />
-                        <span>Bring your own API / endpoint</span>
+                        <span>Model Providers</span>
                       </span>
                       <ChevronRight className="h-3.5 w-3.5 opacity-70" />
                     </button>
@@ -3470,43 +3743,102 @@ export function ModernPromptComposer({
             )}
           </div>
 
-          {/* Right Group: Mini Refined Agent | Plan Toggle + Mic + Send (generous gap-2 separation) */}
-          <div className="flex shrink-0 items-center gap-2">
-            {/* Mini Precision Agent / Plan Toggle */}
-            <div
-              role="group"
-              aria-label="Execution mode"
-              className={`inline-flex h-7 items-center rounded-lg p-0.5 text-[11px] font-medium ${
-                dark
-                  ? "border border-white/[0.07] bg-[#0B0C0F]"
-                  : "border border-slate-200/80 bg-slate-100"
-              }`}
-            >
-              {(
-                [
-                  ["build", "Agent"],
-                  ["plan", "Plan"],
-                ] as const
-              ).map(([m, label]) => {
-                const active = execMode === m;
+          {/* Right Group: 5-Mode Execution Selector (Agent / Plan / Ask / Debug / Review) + Mic + Send */}
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <div ref={modeMenuRef} className="relative">
+              {(() => {
+                const MODES: ReadonlyArray<{
+                  id: ExecutionMode;
+                  label: string;
+                  hint: string;
+                  readOnly?: boolean;
+                }> = [
+                  { id: "build", label: "Agent", hint: "Plan, edit files, run commands, test & verify" },
+                  { id: "plan", label: "Plan", hint: "Inspect project and propose plan before editing", readOnly: true },
+                  { id: "ask", label: "Ask", hint: "Answer questions & explain code without edits", readOnly: true },
+                  { id: "debug", label: "Debug", hint: "Investigate root causes, fix bugs & re-verify" },
+                  { id: "review", label: "Review", hint: "Audit quality, security, types & regressions", readOnly: true },
+                ];
+                const current = MODES.find((m) => m.id === execMode) ?? MODES[0];
                 return (
-                  <button
-                    key={m}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => onChangeExecMode(m)}
-                    className={`h-6 rounded-md px-2 cursor-pointer transition-colors whitespace-nowrap ${
-                      active
-                        ? dark
-                          ? "bg-[#23252B] text-[#F1F2F4]"
-                          : "bg-white text-zinc-900"
-                        : `${muted} hover:text-current`
-                    }`}
-                  >
-                    {label}
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      data-testid="execution-mode-trigger"
+                      aria-haspopup="menu"
+                      aria-expanded={modeMenuOpen}
+                      aria-label={`Execution mode: ${current.label}`}
+                      onClick={() => setModeMenuOpen((v) => !v)}
+                      className={`inline-flex h-6.5 sm:h-7 items-center gap-1 rounded-full border px-2.5 text-[11px] font-medium cursor-pointer transition-colors whitespace-nowrap ${
+                        dark
+                          ? "border-white/[0.10] bg-[#16171C] text-[#E6E8EE] hover:border-white/[0.18] hover:bg-[#1D1F26]"
+                          : "border-slate-300/90 bg-white text-zinc-800 hover:bg-slate-50"
+                      }`}
+                    >
+                      <span>{current.label}</span>
+                      <ChevronDown className="h-3 w-3 opacity-65" />
+                    </button>
+
+                    {modeMenuOpen && (
+                      <div
+                        role="menu"
+                        data-testid="execution-mode-menu"
+                        className={`absolute right-0 bottom-[calc(100%+7px)] z-[85] w-64 overflow-hidden rounded-xl border p-1 shadow-2xl ${
+                          dark
+                            ? "border-white/[0.10] bg-[#111216] text-zinc-200"
+                            : "border-zinc-200 bg-white text-zinc-800"
+                        }`}
+                      >
+                        {MODES.map((m) => {
+                          const selected = m.id === execMode;
+                          return (
+                            <button
+                              key={m.id}
+                              type="button"
+                              role="menuitemradio"
+                              aria-checked={selected}
+                              onClick={() => {
+                                onChangeExecMode(m.id);
+                                setModeMenuOpen(false);
+                              }}
+                              className={`flex w-full items-start justify-between gap-2 rounded-lg px-2.5 py-2 text-left cursor-pointer transition-colors ${
+                                selected
+                                  ? dark
+                                    ? "bg-white/[0.08] text-white"
+                                    : "bg-zinc-100 text-zinc-950"
+                                  : dark
+                                    ? "hover:bg-white/[0.05]"
+                                    : "hover:bg-zinc-50"
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5 text-[12px] font-medium leading-tight">
+                                  <span>{m.label}</span>
+                                  {m.readOnly && (
+                                    <span
+                                      className={`rounded px-1 py-0.5 font-mono text-[9px] uppercase ${
+                                        dark
+                                          ? "bg-white/[0.06] text-zinc-400"
+                                          : "bg-zinc-200/80 text-zinc-600"
+                                      }`}
+                                    >
+                                      Read-only
+                                    </span>
+                                  )}
+                                </div>
+                                <p className={`mt-0.5 text-[10.5px] leading-snug ${muted}`}>
+                                  {m.hint}
+                                </p>
+                              </div>
+                              {selected && <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 opacity-90" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </>
                 );
-              })}
+              })()}
             </div>
 
             {/* Mic Button (appends voice notes to multi-VN queue) */}
@@ -3527,7 +3859,7 @@ export function ModernPromptComposer({
                     ? "Record another voice note"
                     : "Record voice note"
               }
-              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg cursor-pointer transition-colors ${
+              className={`flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-full cursor-pointer transition-colors ${
                 isRecording
                   ? "bg-rose-500/18 text-rose-400"
                   : audioClips.length > 0
@@ -3538,29 +3870,29 @@ export function ModernPromptComposer({
               }`}
             >
               {isRecording ? (
-                <MicOff className="h-4 w-4" />
+                <MicOff className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
               ) : (
-                <Mic className="h-4 w-4" />
+                <Mic className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
               )}
             </button>
 
-            {/* Gyra Signature Matte Send / Queue + Stop Controls */}
+            {/* Vinsin Signature Matte Send / Queue + Stop Controls */}
             {isRunning && onStop ? (
-              <div className="flex shrink-0 items-center gap-1.5">
+              <div className="flex shrink-0 items-center gap-1">
                 {canSend && (
                   <button
                     type="button"
                     data-testid="composer-queue-submit-btn"
                     onClick={() => void handleSend()}
                     disabled={submittingQueue || Boolean(transcribingClipId)}
-                    aria-label="Queue prompt while Gyra works"
+                    aria-label="Queue prompt while Vinsin works"
                     title="Queue prompt (Enter)"
-                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg cursor-pointer transition-colors active:scale-95 ${sendBtn}`}
+                    className={`flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-full cursor-pointer transition-colors active:scale-95 ${sendBtn}`}
                   >
                     {hasUploadingVideo ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
+                      <Loader2 className="h-3.5 w-3.5 sm:h-4 sm:w-4 animate-spin" />
                     ) : (
-                      <ArrowUp className="h-4 w-4" strokeWidth={2.2} />
+                      <ArrowUp className="h-3.5 w-3.5 sm:h-4 sm:w-4" strokeWidth={2.2} />
                     )}
                   </button>
                 )}
@@ -3569,13 +3901,13 @@ export function ModernPromptComposer({
                   onClick={onStop}
                   aria-label="Stop agent run"
                   title="Stop agent run"
-                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border cursor-pointer transition-colors active:scale-95 ${
+                  className={`flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-full border cursor-pointer transition-colors active:scale-95 ${
                     dark
                       ? "border-white/[0.12] bg-[#1F2127] text-zinc-200 hover:bg-[#2A2D35] hover:text-white"
                       : "border-zinc-300 bg-[#EAE7E0] text-zinc-800 hover:bg-[#DFDCD4]"
                   }`}
                 >
-                  <Square className="h-3.5 w-3.5 fill-current" />
+                  <Square className="h-3 w-3 sm:h-3.5 sm:w-3.5 fill-current" />
                 </button>
               </div>
             ) : (
@@ -3585,12 +3917,12 @@ export function ModernPromptComposer({
                 disabled={!canSend || submittingQueue || Boolean(transcribingClipId)}
                 aria-label={hasUploadingVideo ? "Uploading video…" : "Send prompt"}
                 title={hasUploadingVideo ? "Uploading video…" : "Send prompt"}
-                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg cursor-pointer transition-colors active:scale-95 ${sendBtn}`}
+                className={`flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-full cursor-pointer transition-colors active:scale-95 ${sendBtn}`}
               >
                 {hasUploadingVideo ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <Loader2 className="h-3.5 w-3.5 sm:h-4 sm:w-4 animate-spin" />
                 ) : (
-                  <ArrowUp className="h-4 w-4" strokeWidth={2.2} />
+                  <ArrowUp className="h-3.5 w-3.5 sm:h-4 sm:w-4" strokeWidth={2.2} />
                 )}
               </button>
             )}

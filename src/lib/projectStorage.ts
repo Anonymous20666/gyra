@@ -28,7 +28,7 @@ export async function downloadProjectAsZip(
 }
 
 /**
- * Trusted persistent cloud sync backed by Gyra's existing Supabase `projects`
+ * Trusted persistent cloud sync backed by Vinsin's existing Supabase `projects`
  * & `project-files` storage bucket when a user is signed in.
  */
 export async function syncProjectToSupabaseCloud(
@@ -41,7 +41,7 @@ export async function syncProjectToSupabaseCloud(
     if (!user) {
       return {
         synced: false,
-        reason: "Saved to local VPS workspace (sign in to sync to your Gyra cloud account).",
+        reason: "Saved to local VPS workspace (sign in to sync to your Vinsin cloud account).",
       };
     }
 
@@ -78,7 +78,7 @@ export async function syncProjectToSupabaseCloud(
 
     return {
       synced: true,
-      reason: "Synced to Gyra Cloud Storage",
+      reason: "Synced to Vinsin Cloud Storage",
       publicUrl: urlData?.publicUrl,
     };
   } catch (err) {

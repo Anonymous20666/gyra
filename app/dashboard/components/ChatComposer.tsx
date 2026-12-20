@@ -201,10 +201,10 @@ export default function ChatComposer({
               rows={1}
               placeholder={
                 mode === "agent"
-                  ? "Describe what you want Gyra agents to research, design, and build..."
-                  : "Message Gyra..."
+                  ? "Describe what you want Vinsin agents to research, design, and build..."
+                  : "Message Vinsin..."
               }
-              aria-label="Message Gyra"
+              aria-label="Message Vinsin"
               className="block max-h-[200px] min-h-[28px] w-full resize-none bg-transparent text-[15px] leading-relaxed text-zinc-950 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none"
             />
           </div>
@@ -317,7 +317,7 @@ export default function ChatComposer({
         </div>
 
         <p className="hidden sm:block mt-2 text-center text-[11px] text-zinc-400 dark:text-zinc-500">
-          Gyra can make mistakes. Verify important details.{" "}
+          Vinsin can make mistakes. Verify important details.{" "}
           <Link href="/terms" className="underline underline-offset-2 hover:text-zinc-600 dark:hover:text-zinc-300">
             Terms
           </Link>

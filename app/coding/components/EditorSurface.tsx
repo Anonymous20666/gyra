@@ -182,7 +182,7 @@ export default function EditorSurface() {
             <input
               value={instruction}
               onChange={(event) => setInstruction(event.target.value)}
-              placeholder="tell gyra what to do with the selection…"
+              placeholder="tell vinsin what to do with the selection…"
               className="w-full rounded border border-white/10 bg-white/[0.03] px-2 py-1.5 font-mono text-[11px] text-white/85 outline-none placeholder:text-white/20"
             />
             <button

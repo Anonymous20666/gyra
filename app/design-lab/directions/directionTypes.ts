@@ -52,9 +52,11 @@ export interface DirectionSharedProps {
   activeFilePath: string;
   onSelectFile: (path: string) => void;
   onUpdateFile: (path: string, content: string) => void;
+  onSaveFile?: (path: string, content: string) => void;
   onCreateFile: (path: string) => void;
   onCreateFolder?: (path: string) => void;
   onRenamePath?: (oldPath: string, newPath: string) => void;
+  onDuplicatePath?: (path: string) => void;
   onDeletePath?: (path: string) => void;
   onSaveCrawledFile: (path: string, content: string) => void;
   onRevertFile: (path: string) => void;
@@ -90,8 +92,10 @@ export interface DirectionSharedProps {
   browserUrl: string;
   onNavigateBrowser: (url: string) => void;
   terminalEntries: TerminalEntry[];
-  onRunTerminalCommand: (cmd: string) => void;
-  onClearTerminal: () => void;
+  onRunTerminalCommand: (cmd: string, opts?: { sessionId?: string; cwd?: string }) => void;
+  onStopTerminalJob?: (jobId: string) => void;
+  onClearTerminal: (sessionId?: string) => void;
+  onRestartSandbox?: () => void;
   connectors: ConnectorItem[];
   onToggleConnector?: (id: string) => void;
   onOpenConnectors: (initialView?: "overview" | "browse") => void;
@@ -100,8 +104,12 @@ export interface DirectionSharedProps {
   models: ModelEndpoint[];
   activeModelId: string;
   onSelectModel: (id: string) => void;
+  onUpdateModelEffort?: (id: string, effort: string) => void;
+  onRemoveModel?: (id: string) => void;
   onOpenModelManager: () => void;
   questionFlow: ActiveQuestionFlow | null;
+  onUpdateQuestionFlow: (nextFlow: ActiveQuestionFlow) => void;
+  onSubmitQuestionFlow: (finalFlow: ActiveQuestionFlow) => void;
   onAnswerQuestion: (answerText: string) => void;
   onChangeQuestionPage: (nextIdx: number) => void;
   onDismissQuestionFlow: () => void;

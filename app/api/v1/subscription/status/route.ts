@@ -25,7 +25,7 @@ export async function GET(req: Request) {
       plan: sub.plan,
       status: sub.status,
       expiresAt: sub.expiresAt,
-      isSuperGyra: sub.plan === "supergyra" && sub.status === "active",
+      isSuperVinsin: sub.plan === "supergyra" && sub.status === "active",
       creditsUsd: sub.creditsUsd,
     });
   } catch (err: any) {

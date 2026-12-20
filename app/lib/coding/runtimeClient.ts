@@ -23,7 +23,11 @@ import {
   wakeWorkspaceSandbox,
   type PublicPreviewStatus,
 } from "./processManager";
-import type { DurableAgentTaskRecord, DurableTerminalJobRecord } from "./runtimeDb";
+import {
+  cancelDurableTerminalJob,
+  type DurableAgentTaskRecord,
+  type DurableTerminalJobRecord,
+} from "./runtimeDb";
 
 const DEFAULT_RUNTIME_URL = "http://127.0.0.1:3018";
 
@@ -304,6 +308,8 @@ export async function runtimeSubmitAndStreamTerminal(
   input: {
     clientRequestId?: string;
     projectSlug: string;
+    conversationId?: string;
+    cwd?: string;
     userId?: string;
     command: string;
     timeoutMs?: number;
@@ -323,6 +329,8 @@ export async function runtimeSubmitAndStreamTerminal(
           body: JSON.stringify({
             clientRequestId: input.clientRequestId,
             project: input.projectSlug,
+            conversationId: input.conversationId,
+            cwd: input.cwd,
             userId: input.userId,
             command: input.command,
             timeoutMs: input.timeoutMs,
@@ -346,6 +354,29 @@ export async function runtimeSubmitAndStreamTerminal(
   return new Response(createTerminalSseStream({ jobId: job.id, afterSeq, deduplicated }), {
     headers: buildSseResponseHeaders(),
   });
+}
+
+export async function runtimeCancelTerminalJob(
+  jobId: string,
+): Promise<{ ok: boolean; job: DurableTerminalJobRecord | null }> {
+  const base = getRuntimeBaseUrl();
+  if (base) {
+    try {
+      const res = await fetch(`${base}/terminal/${encodeURIComponent(jobId)}/cancel`, {
+        method: "POST",
+        headers: runtimeHeaders(),
+        signal: AbortSignal.timeout(5_000),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { ok?: boolean; job?: DurableTerminalJobRecord | null };
+        return { ok: Boolean(data.ok), job: data.job ?? null };
+      }
+    } catch {
+      // fallback
+    }
+  }
+  const cancelled = cancelDurableTerminalJob(jobId);
+  return { ok: Boolean(cancelled), job: cancelled };
 }
 
 export async function runtimeStreamTerminalJob(jobId: string, afterSeq = 0): Promise<Response> {
@@ -374,7 +405,11 @@ export async function runtimeStreamTerminalJob(jobId: string, afterSeq = 0): Pro
 export async function runtimeListProjectTerminalJobs(
   projectSlug: string,
   limit = 15,
+  opts?: { conversationId?: string; userId?: string },
 ): Promise<DurableTerminalJobRecord[]> {
+  if (opts?.conversationId || opts?.userId) {
+    return listProjectTerminalJobs(projectSlug, limit, opts);
+  }
   const base = getRuntimeBaseUrl();
   if (base) {
     try {

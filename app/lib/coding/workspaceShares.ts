@@ -102,7 +102,7 @@ export function buildWorkspaceMailtoUrl(params: {
   shareUrl: string;
   fileCount: number;
 }): string {
-  const subject = `${params.senderName ? `${params.senderName} shared` : "Shared"} Gyra workspace: ${params.projectName}`;
+  const subject = `${params.senderName ? `${params.senderName} shared` : "Shared"} Vinsin workspace: ${params.projectName}`;
   const modeLabel =
     params.accessMode === "fork"
       ? "Clone / Fork Handoff (creates your own isolated copy)"
@@ -111,7 +111,7 @@ export function buildWorkspaceMailtoUrl(params: {
   const lines = [
     `Hi,`,
     ``,
-    `${params.senderName || "A teammate"} shared the Gyra coding workspace "${params.projectName}" (${params.projectSlug}, ${params.fileCount} ${params.fileCount === 1 ? "file" : "files"}) with you.`,
+    `${params.senderName || "A teammate"} shared the Vinsin coding workspace "${params.projectName}" (${params.projectSlug}, ${params.fileCount} ${params.fileCount === 1 ? "file" : "files"}) with you.`,
     `Access mode: ${modeLabel}`,
     ...(params.note.trim() ? [``, `Handoff note:`, params.note.trim()] : []),
     ``,
@@ -146,7 +146,7 @@ export function buildWorkspaceHandoffEmailHtml(params: {
     params.accessMode === "fork" ? "Clone / Handoff Copy" : "Live Workspace Access";
   const modeDesc =
     params.accessMode === "fork"
-      ? "Open this handoff link and clone all files into your own isolated Gyra sandbox."
+      ? "Open this handoff link and clone all files into your own isolated Vinsin sandbox."
       : "Open this link to jump straight into the live workspace, inspect files, and run sandbox commands.";
   const expiryLabel = escapeHtml(
     new Date(params.expiresAt).toLocaleDateString("en-US", {
@@ -182,7 +182,7 @@ export function buildWorkspaceHandoffEmailHtml(params: {
             <td style="padding:24px 32px;border-bottom:1px solid #242731;">
               <table role="presentation" width="100%">
                 <tr>
-                  <td style="font-size:18px;font-weight:700;color:#ffffff;letter-spacing:-0.3px;">Gyra</td>
+                  <td style="font-size:18px;font-weight:700;color:#ffffff;letter-spacing:-0.3px;">Vinsin</td>
                   <td align="right" style="font-size:11px;font-weight:600;letter-spacing:1.2px;text-transform:uppercase;color:#38bdf8;">Developer Handoff</td>
                 </tr>
               </table>
@@ -239,7 +239,7 @@ export function buildWorkspaceHandoffEmailHtml(params: {
                 <tr>
                   <td align="center" bgcolor="#2563eb" style="border-radius:10px;">
                     <a href="${safeUrl}" style="display:inline-block;padding:13px 26px;font-size:14px;font-weight:600;color:#ffffff;text-decoration:none;">
-                      Open Workspace in Gyra &rarr;
+                      Open Workspace in Vinsin &rarr;
                     </a>
                   </td>
                 </tr>
@@ -252,7 +252,7 @@ export function buildWorkspaceHandoffEmailHtml(params: {
           </tr>
           <tr>
             <td style="padding:20px 32px;background:#0d0f14;border-top:1px solid #1e212b;font-size:11.5px;color:#71717a;">
-              Sent from Gyra Autonomous Coding Workspace. If you weren't expecting this handoff, you can safely ignore this email.
+              Sent from Vinsin Autonomous Coding Workspace. If you weren't expecting this handoff, you can safely ignore this email.
             </td>
           </tr>
         </table>

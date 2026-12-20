@@ -1,0 +1,44 @@
+name: Gyra Autonomous Agent (CI Example)
+
+on:
+  workflow_dispatch:
+    inputs:
+      prompt:
+        description: "Engineering task or slash command (e.g. /test or /review)"
+        required: true
+        default: "/test"
+      mode:
+        description: "Execution mode"
+        required: false
+        default: "review"
+      max_usd:
+        description: "Hard USD execution budget"
+        required: false
+        default: "1.00"
+
+jobs:
+  gyra-agent:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci
+      - name: Run Gyra Headless Agent
+        env:
+          GYRA_AI_API_KEY: ${{ secrets.GYRA_AI_API_KEY }}
+          GYRA_WORKSPACES_ROOT: ${{ github.workspace }}
+        run: |
+          node --experimental-strip-types --import ./scripts/ts-loader.mjs bin/gyra.ts \
+            --project "${{ github.event.repository.name }}" \
+            --prompt "${{ inputs.prompt }}" \
+            --mode "${{ inputs.mode }}" \
+            --autonomy autonomous \
+            --max-usd "${{ inputs.max_usd }}" \
+            --json > gyra-report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gyra-agent-report
+          path: gyra-report.json

@@ -12,7 +12,7 @@ type ContactCard = {
 const CONTACTS: ContactCard[] = [
   {
     title: "Product Support",
-    description: "Questions about Gyra, your account, or anything in the app.",
+    description: "Questions about Vinsin, your account, or anything in the app.",
     action: "support@gyra.ng",
     href: "mailto:support@gyra.ng",
     icon: "💬",
@@ -42,14 +42,14 @@ const CONTACTS: ContactCard[] = [
 
 const COMMUNITY = [
   {
-    name: "Gyra News",
+    name: "Vinsin News",
     description: "Product updates and announcements",
     href: "https://t.me/GenviaNews",
     icon: "📢",
   },
   {
-    name: "Gyra Bot",
-    description: "Chat with Gyra on Telegram",
+    name: "Vinsin Bot",
+    description: "Chat with Vinsin on Telegram",
     href: "https://t.me/Gyra_AiBot",
     icon: "🤖",
   },
@@ -63,7 +63,7 @@ const QUICK_LINKS = [
   },
   {
     name: "API Documentation",
-    description: "Technical docs for the Gyra API.",
+    description: "Technical docs for the Vinsin API.",
     href: "/api",
   },
   {
@@ -107,7 +107,7 @@ export default function ContactPage() {
       <nav className="relative z-20 flex items-center justify-between px-6 md:px-12 py-6 border-b border-white/5 backdrop-blur-sm">
         <Link href="/" className="flex items-center gap-3">
           <Logo size={28} animated={false} />
-          <span className="font-bold tracking-widest text-sm">GYRA</span>
+          <span className="font-bold tracking-widest text-sm">VINSIN</span>
           <span className="text-zinc-600 text-xs tracking-widest">CONTACT</span>
         </Link>
         <div className="flex items-center gap-6 text-sm text-zinc-400">
@@ -121,7 +121,7 @@ export default function ContactPage() {
             Status
           </Link>
           <Link href="/" className="hover:text-white transition-colors">
-            ← Back to Gyra
+            ← Back to Vinsin
           </Link>
         </div>
       </nav>
@@ -135,7 +135,7 @@ export default function ContactPage() {
           Get in touch
         </h1>
         <p className="text-lg text-zinc-400 leading-relaxed max-w-2xl">
-          Whether you have a question about Gyra, need enterprise support, want
+          Whether you have a question about Vinsin, need enterprise support, want
           to explore a partnership, or need to report something — we&apos;re
           here to help.
         </p>
@@ -175,7 +175,7 @@ export default function ContactPage() {
         </h2>
         <p className="text-zinc-400 leading-relaxed max-w-2xl mb-10">
           Follow us on Telegram for the latest updates, or chat directly with
-          Gyra through our bot.
+          Vinsin through our bot.
         </p>
 
         <div className="flex flex-col gap-4">
@@ -233,7 +233,7 @@ export default function ContactPage() {
       {/* Footer */}
       <footer className="relative z-10 max-w-4xl mx-auto px-6 md:px-12 py-12 border-t border-white/5">
         <div className="flex items-center justify-between text-xs text-zinc-600">
-          <p>© 2026 Gyra · Genvia AI Company</p>
+          <p>© 2026 Vinsin · Vinsin</p>
           <Link href="/" className="hover:text-white transition-colors">
             gyra.ng
           </Link>

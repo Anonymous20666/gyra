@@ -21,11 +21,11 @@ const SAMPLE_META: {
   {
     id: "unified-dashboard",
     code: "01",
-    label: "21-Orb + GYRA 3D Keyboard + E2B Hardware Box",
+    label: "21-Orb + VINSIN 3D Keyboard + E2B Hardware Box",
     mobileLabel: "01 Live Flow",
     maxW: "Pure Obsidian E2B",
     summary:
-      "Pure #000000 E2B aesthetic: Prompt Bar → Telemetry Rail → 21-orb live neural wires + calm side 3D GYRA keyboard → locked top-tabbed E2B hardware stage (01 Chat Gen UI · 02 Image Relight · 03 Video 720p · 04 Audio 48kHz).",
+      "Pure #000000 E2B aesthetic: Prompt Bar → Telemetry Rail → 21-orb live neural wires + calm side 3D VINSIN keyboard → locked top-tabbed E2B hardware stage (01 Chat Gen UI · 02 Image Relight · 03 Video 720p · 04 Audio 48kHz).",
   },
   {
     id: "desk",
@@ -34,7 +34,7 @@ const SAMPLE_META: {
     mobileLabel: "02 Desk Pair",
     maxW: "1020px max",
     summary:
-      "Compact hardware workstation: rotatable 3D GYRA keyboard + prompt bar on the left, synced directly into the Snapshot Show Box beside it.",
+      "Compact hardware workstation: rotatable 3D VINSIN keyboard + prompt bar on the left, synced directly into the Snapshot Show Box beside it.",
   },
   {
     id: "split-hero",
@@ -43,7 +43,7 @@ const SAMPLE_META: {
     mobileLabel: "03 Split Hero",
     maxW: "1140px max",
     summary:
-      "E2B-grade above-the-fold authority: Think once. Create anything. + small rotatable 3D GYRA keyboard on the left, paired directly beside the live Gen UI Snapshot Box.",
+      "E2B-grade above-the-fold authority: Think once. Create anything. + small rotatable 3D VINSIN keyboard on the left, paired directly beside the live Gen UI Snapshot Box.",
   },
 ];
 
@@ -66,7 +66,7 @@ const QUICK_QUESTIONS: { label: string; scene: SnapshotSceneId; prompt: string }
   {
     label: "6x Parallel",
     scene: "fleet",
-    prompt: "Run Gen UI research, 2700K relight, 720p render & @GyraAi sync in parallel",
+    prompt: "Run Gen UI research, 2700K relight, 720p render & Telegram sync in parallel",
   },
 ];
 
@@ -202,7 +202,7 @@ export function KeyboardSamplesClient() {
 
       <main>
         {/* ===================================================================
-            SAMPLE 01: UNIFIED 21-ORB CANOPY + UPPER-LEFT 3D GYRA KEYBOARD + AUTHENTIC DASHBOARD CHAT
+            SAMPLE 01: UNIFIED 21-ORB CANOPY + UPPER-LEFT 3D VINSIN KEYBOARD + AUTHENTIC DASHBOARD CHAT
            =================================================================== */}
         {layout === "unified-dashboard" && <UnifiedKeyboardDashboardFlow compactHero />}
 
@@ -224,7 +224,7 @@ export function KeyboardSamplesClient() {
                   <span className="font-bold text-white">Create anything.</span>
                 </h1>
                 <p className="mx-auto mt-4 max-w-[44ch] text-[14.5px] leading-[1.6] text-[#A4B3C0] sm:text-[16px]">
-                  Ask naturally. Watch Gyra render live Generative UI, relight studio frames, and
+                  Ask naturally. Watch Vinsin render live Generative UI, relight studio frames, and
                   direct 720p video in real time.
                 </p>
               </div>
@@ -236,7 +236,7 @@ export function KeyboardSamplesClient() {
                 <div className="flex flex-col gap-3 lg:col-span-5">
                   <div className="border border-white/12 bg-[#04070C]/90 p-2.5">
                     <div className="mb-1 flex items-center justify-between font-mono-tech text-[9.5px] tracking-[0.12em] text-[#7D95AA] uppercase">
-                      <span>GYRA INPUT DECK</span>
+                      <span>VINSIN INPUT DECK</span>
                       <span className="text-[#5B9EC2]">360° TILT · CLICKABLE</span>
                     </div>
                     <Interactive3DKeyboard
@@ -343,7 +343,7 @@ export function KeyboardSamplesClient() {
                       href="/dashboard"
                       className="gyra-dither-btn font-mono-tech inline-flex min-h-[42px] items-center justify-center bg-[#1F5B7C] px-4 text-[11px] font-medium tracking-[0.12em] text-white uppercase transition-colors hover:bg-[#2A7299]"
                     >
-                      Open Gyra
+                      Open Vinsin
                     </Link>
                     <Link
                       href="/api"

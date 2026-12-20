@@ -28,14 +28,14 @@ export function DocsReferenceModal({
       className="fixed inset-0 z-50 flex justify-end"
       role="dialog"
       aria-modal="true"
-      aria-label="Gyra API Reference"
+      aria-label="Vinsin API Reference"
     >
       <div className="fixed inset-0 bg-black/65" onClick={onClose} />
       <aside className="relative z-10 w-full max-w-xl bg-[#000000] border-l border-[#1F1F23] h-full flex flex-col">
         <div className="px-5 py-4 border-b border-[#1F1F23] flex items-center justify-between gap-3">
           <div>
             <h2 className="font-display text-[15px] font-semibold text-[#F4F4F5]">
-              Gyra API Reference
+              Vinsin API Reference
             </h2>
             <p className="text-[12px] font-mono text-[#71717A] mt-0.5">
               Base URL: {GYRA_API_BASE_URL}

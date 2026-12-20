@@ -1,4 +1,16 @@
 import type { QueuedTextFileAttachment } from "./composerAttachments";
+import type { ActiveQuestionFlow } from "./prototypeEngine";
+
+export interface PersistedLinkPreviewRecord {
+  id: string;
+  url: string;
+  title: string;
+  domain: string;
+  description?: string;
+  image?: string;
+  siteName?: string;
+  customTitle?: boolean;
+}
 
 export interface PersistedComposerTag {
   id: string;
@@ -52,12 +64,60 @@ export interface PersistedComposerDraft {
   videos: PersistedVideoRecord[];
   audioClips: PersistedAudioClipRecord[];
   activeAudioId: string | null;
+  links?: PersistedLinkPreviewRecord[];
 }
 
 const DB_NAME = "gyra_composer_drafts_v1";
 const STORE_NAME = "drafts";
 const DB_VERSION = 1;
 const TEXT_PREFIX = "gyra_composer_text_v1:";
+const QFLOW_PREFIX = "gyra_qflow_v1:";
+
+export function saveQuestionFlowSync(key: string, flow: ActiveQuestionFlow | null): void {
+  if (typeof window === "undefined") return;
+  try {
+    const cleanKey = `${QFLOW_PREFIX}${key || "default"}`;
+    if (!flow || !Array.isArray(flow.questions) || flow.questions.length === 0) {
+      window.localStorage.removeItem(cleanKey);
+      return;
+    }
+    window.localStorage.setItem(cleanKey, JSON.stringify(flow));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function loadQuestionFlowSync(key: string): ActiveQuestionFlow | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(`${QFLOW_PREFIX}${key || "default"}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<ActiveQuestionFlow> | null;
+    if (!parsed || !Array.isArray(parsed.questions) || parsed.questions.length === 0) {
+      return null;
+    }
+    return {
+      id: typeof parsed.id === "string" ? parsed.id : `qflow-${Date.now()}`,
+      title: typeof parsed.title === "string" ? parsed.title : "Clarification",
+      submitLabel: typeof parsed.submitLabel === "string" ? parsed.submitLabel : undefined,
+      questions: parsed.questions,
+      currentIndex:
+        typeof parsed.currentIndex === "number"
+          ? Math.max(0, Math.min(parsed.questions.length - 1, parsed.currentIndex))
+          : 0,
+      answers:
+        parsed.answers && typeof parsed.answers === "object"
+          ? (parsed.answers as Record<string, string | string[]>)
+          : {},
+      customDrafts:
+        parsed.customDrafts && typeof parsed.customDrafts === "object"
+          ? (parsed.customDrafts as Record<string, string>)
+          : {},
+    };
+  } catch {
+    return null;
+  }
+}
 
 function textStorageKey(key: string): string {
   return `${TEXT_PREFIX}${key || "default"}`;
@@ -160,7 +220,8 @@ export async function saveComposerDraftIdb(record: PersistedComposerDraft): Prom
         record.files.length === 0 &&
         record.images.length === 0 &&
         record.videos.length === 0 &&
-        record.audioClips.length === 0;
+        record.audioClips.length === 0 &&
+        (record.links?.length ?? 0) === 0;
       if (isEmpty) {
         store.delete(record.key);
       } else {

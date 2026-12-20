@@ -42,9 +42,9 @@ const SLASH_ACTIONS: ContextTag[] = [
 ];
 
 const MODEL_OPTIONS: Array<{ id: ModelTier; label: string; tierTag: string }> = [
-  { id: "gyra-max", label: "Gyra Max", tierTag: "High" },
-  { id: "gyra-pro", label: "Gyra Pro", tierTag: "Balanced" },
-  { id: "auto", label: "Gyra Auto", tierTag: "Adaptive" },
+  { id: "gyra-max", label: "Vinsin Max", tierTag: "High" },
+  { id: "gyra-pro", label: "Vinsin Pro", tierTag: "Balanced" },
+  { id: "auto", label: "Vinsin Auto", tierTag: "Adaptive" },
   { id: "arena-dual", label: "Arena Dual", tierTag: "2x" },
 ];
 
@@ -741,7 +741,7 @@ export function RemoteComposer({
               <div className="flex items-center gap-1 shrink-0">
                 <ActionHint
                   title="Voice Dictation"
-                  description="Speak your idea out loud and Gyra transcribes it directly into the prompt box."
+                  description="Speak your idea out loud and Vinsin transcribes it directly into the prompt box."
                   side="top"
                   align="right"
                 >

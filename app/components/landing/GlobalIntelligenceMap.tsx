@@ -922,7 +922,7 @@ export function GlobalIntelligenceMap({
       >
         <canvas
           ref={canvasRef}
-          aria-label="Live global Gyra intelligence network map behind hero header"
+          aria-label="Live global Vinsin intelligence network map behind hero header"
           className="block h-full w-full opacity-[0.88]"
         />
         {/* Soft center & bottom fade so headline stays razor-legible and transitions cleanly to pitch black */}
@@ -977,7 +977,7 @@ export function GlobalIntelligenceMap({
           <GyraLogoMark size={26} />
           <div className="leading-none">
             <p className="font-display text-[15px] font-bold tracking-[0.06em] text-white uppercase">
-              Gyra{" "}
+              Vinsin{" "}
               <span className="font-mono-tech text-[10px] font-normal tracking-[0.14em]" style={{ color: pal.accentText }}>
                 · Global Intelligence Mesh
               </span>
@@ -1019,7 +1019,7 @@ export function GlobalIntelligenceMap({
       >
         <canvas
           ref={canvasRef}
-          aria-label="Interactive Gyra Global Intelligence Network across 22 global edge hubs and 195+ countries"
+          aria-label="Interactive Vinsin Global Intelligence Network across 22 global edge hubs and 195+ countries"
           className="block h-full w-full cursor-crosshair"
         />
 

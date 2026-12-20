@@ -32,7 +32,7 @@ export function PricingEngineA() {
   return (
     <section className="rounded-xl border border-white/10 bg-[#131317] p-4">
       <header className="flex items-center justify-between pb-3">
-        <h2>Gyra Cloud Seats</h2>
+        <h2>Vinsin Cloud Seats</h2>
         <BillingToggle annual={annual} onToggle={() => setAnnual(!annual)} />
       </header>
       <TierTabs value={tier} onChange={setTier} />
@@ -151,7 +151,7 @@ export async function runArenaDualForPrompt(
         id: voteBlockId,
         type: "arena_vote",
         status: "streaming",
-        modelAName: "Gyra-4.5-Max",
+        modelAName: "Vinsin-4.5-Max",
         modelBName: "Claude-Opus-4.1",
         eloDeltaA: "+18",
         eloDeltaB: "-18",
@@ -230,7 +230,7 @@ export async function runArenaDualForPrompt(
     sideA: {
       id: "A",
       blindLabel: "Option A",
-      revealedName: "Gyra-4.5-Max",
+      revealedName: "Vinsin-4.5-Max",
       elo: 1384,
       eloDelta: "+18",
       folderPrefix: "option-a",
@@ -271,7 +271,7 @@ export async function runArenaDualForPrompt(
 
   store.appendTerminalLine({
     id: `dual-t1-${turnKey}`,
-    text: "$ gyra dual --folders option-a,option-b --ports 3011,3012",
+    text: "$ vinsin dual --folders option-a,option-b --ports 3011,3012",
     kind: "cmd",
     timestamp: clock(),
   });

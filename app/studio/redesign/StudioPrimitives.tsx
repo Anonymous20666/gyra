@@ -176,7 +176,7 @@ export function StudioPaywallModal({
           id="studio-paywall-title"
           className="font-display text-2xl font-semibold tracking-tight text-white"
         >
-          {isCredits ? "Insufficient Studio credits" : "SuperGyra membership required"}
+          {isCredits ? "Insufficient Studio credits" : "SuperVinsin membership required"}
         </h2>
 
         <p className="mt-2.5 text-sm leading-relaxed text-zinc-400">
@@ -186,7 +186,7 @@ export function StudioPaywallModal({
               )} (≈ ₦${STUDIO_ENGINE_SPECS.costNgn.toLocaleString()}). Your current balance is $${balanceUsd.toFixed(
                 2
               )}.`
-            : "Studio video generation and photo animation are included with an active SuperGyra membership plus pay-per-render credits."}
+            : "Studio video generation and photo animation are included with an active SuperVinsin membership plus pay-per-render credits."}
         </p>
 
         <div className="mt-6 flex flex-col gap-2.5 sm:flex-row">
@@ -194,7 +194,7 @@ export function StudioPaywallModal({
             href={isCredits ? "/credits" : "/upgrade"}
             className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 bg-white px-5 text-sm font-medium text-black transition-colors hover:bg-zinc-200 whitespace-nowrap"
           >
-            <span>{isCredits ? "Add Credits" : "Upgrade to SuperGyra"}</span>
+            <span>{isCredits ? "Add Credits" : "Upgrade to SuperVinsin"}</span>
             <ArrowRight className="h-4 w-4" />
           </Link>
           <button
@@ -212,7 +212,7 @@ export function StudioPaywallModal({
 
 /**
  * Honest, purposeful Ask & Build workspace surfaces inside Studio.
- * Connects directly to Gyra's real live Chat (/dashboard) and Forge Coding (/coding)
+ * Connects directly to Vinsin's real live Chat (/dashboard) and Forge Coding (/coding)
  * apps instead of showing a dead "coming soon" sentence.
  */
 export function StudioSectionBridge({
@@ -260,7 +260,7 @@ export function StudioSectionBridge({
               </h2>
               <p className="text-xs text-zinc-400">
                 {isAsk
-                  ? "Connected to Gyra Chat · Gyra 1.0 & SuperGyra 2.0"
+                  ? "Connected to Vinsin Chat · Vinsin 1.0 & SuperVinsin 2.0"
                   : "Connected to Forge Coding Workspace · Isolated Linux Sandbox"}
               </p>
             </div>
@@ -276,8 +276,8 @@ export function StudioSectionBridge({
 
         <p className="mt-5 text-sm leading-relaxed text-zinc-300">
           {isAsk
-            ? "Dedicated in-Studio Ask mode is currently expanding. You can start your conversation right now in Gyra Chat — including live web grounding, PDF analysis, voice, and Gyra Pro Ultra image generation and editing."
-            : "Dedicated in-Studio Build mode is currently expanding. Full autonomous engineering with an interactive file tree, code editor, and live terminal is available immediately inside Gyra Forge Coding Workspace."}
+            ? "Dedicated in-Studio Ask mode is currently expanding. You can start your conversation right now in Vinsin Chat — including live web grounding, PDF analysis, voice, and Vinsin Pro Ultra image generation and editing."
+            : "Dedicated in-Studio Build mode is currently expanding. Full autonomous engineering with an interactive file tree, code editor, and live terminal is available immediately inside Vinsin Forge Coding Workspace."}
         </p>
 
         <form onSubmit={handleLaunch} className="mt-6 space-y-4">
@@ -287,14 +287,14 @@ export function StudioSectionBridge({
                 htmlFor="studio-bridge-prompt"
                 className="mb-2 block text-xs font-medium text-zinc-400"
               >
-                Draft a prompt to open directly in Gyra Chat
+                Draft a prompt to open directly in Vinsin Chat
               </label>
               <textarea
                 id="studio-bridge-prompt"
                 rows={3}
                 value={quickPrompt}
                 onChange={(e) => setQuickPrompt(e.target.value)}
-                placeholder="Write a shot list for a 15-second architectural film, or describe an image to generate with Gyra Pro Ultra..."
+                placeholder="Write a shot list for a 15-second architectural film, or describe an image to generate with Vinsin Pro Ultra..."
                 className="w-full resize-none border border-[#222732] bg-[#06070A] px-4 py-3 text-sm text-white placeholder:text-zinc-500 focus:border-[#5B9EC2] focus:outline-none"
               />
             </div>
@@ -305,7 +305,7 @@ export function StudioSectionBridge({
               type="submit"
               className="inline-flex min-h-[44px] items-center gap-2 bg-[#1F5B7C] px-5 text-sm font-medium text-white transition-colors hover:bg-[#286F96] cursor-pointer whitespace-nowrap"
             >
-              <span>{isAsk ? "Open in Gyra Chat" : "Open Forge Coding Workspace"}</span>
+              <span>{isAsk ? "Open in Vinsin Chat" : "Open Forge Coding Workspace"}</span>
               <ArrowUpRight className="h-4 w-4" />
             </button>
             <button

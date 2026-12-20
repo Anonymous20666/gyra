@@ -9,12 +9,12 @@ type Service = {
 
 const SERVICES: Service[] = [
   {
-    name: "Gyra AI",
+    name: "Vinsin AI",
     description: "Chat, vision, and conversation services",
     status: "operational",
   },
   {
-    name: "Gyra API",
+    name: "Vinsin API",
     description: "Public developer API at api.gyra.ng",
     status: "operational",
   },
@@ -89,7 +89,7 @@ export default function StatusPage() {
       <nav className="relative z-20 flex items-center justify-between px-6 md:px-12 py-6 border-b border-white/5">
         <Link href="/" className="flex items-center gap-3">
           <Logo size={28} animated={false} />
-          <span className="font-bold tracking-widest text-sm">GYRA</span>
+          <span className="font-bold tracking-widest text-sm">VINSIN</span>
           <span className="text-zinc-600 text-xs tracking-widest">STATUS</span>
         </Link>
         <div className="flex items-center gap-6 text-sm text-zinc-400">
@@ -97,7 +97,7 @@ export default function StatusPage() {
             Changelog
           </Link>
           <Link href="/" className="hover:text-white transition-colors">
-            ← Back to Gyra
+            ← Back to Vinsin
           </Link>
         </div>
       </nav>
@@ -110,7 +110,7 @@ export default function StatusPage() {
           All systems operational.
         </h1>
         <p className="text-zinc-400 mb-2">
-          Live status of Gyra&apos;s infrastructure and services.
+          Live status of Vinsin&apos;s infrastructure and services.
         </p>
 
         <div className="mt-10 bg-green-500/5 border border-green-500/20 rounded-2xl p-6">

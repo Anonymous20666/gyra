@@ -11,7 +11,7 @@ import {
 import {
   getUserFromToken,
   getSubscription,
-  isSuperGyra,
+  isSuperVinsin,
   type Subscription,
 } from "@/app/lib/subscription";
 import { FREE_LIMIT } from "@/app/lib/paymentConfig";
@@ -281,7 +281,7 @@ export async function POST(req: Request) {
       } catch {}
     }
 
-    if (!isSuperGyra(subscription)) {
+    if (!isSuperVinsin(subscription)) {
       const userToken = (req.headers.get("x-gyra-user-token") || "").trim();
       if (userToken) {
         try {
@@ -293,7 +293,7 @@ export async function POST(req: Request) {
       }
     }
 
-    const isSuper = isSuperGyra(subscription);
+    const isSuper = isSuperVinsin(subscription);
     const requestedModel = body.model || "gyra-1.0";
     const useSuperModel = requestedModel === "gyra-super2.0";
 
@@ -301,7 +301,7 @@ export async function POST(req: Request) {
     if (useSuperModel && !isSuper) {
       return errorResponse(
         "upgrade_required",
-        "SuperGyra 2.0 is exclusive to subscribers. Please upgrade your account.",
+        "SuperVinsin 2.0 is exclusive to subscribers. Please upgrade your account.",
         403,
         { "X-Upgrade-URL": "https://gyra.ng/upgrade" }
       );
@@ -340,8 +340,8 @@ export async function POST(req: Request) {
     const systemPrompt: ChatMessage = {
       role: "system",
       content: useSuperModel 
-        ? "You are Gyra Super 2.0, the premium, elite-tier AI created by Victory Lord of Genvia AI Company. You have deep reasoning capabilities, unlimited context, and priority execution. Be incredibly helpful, concise, and precise."
-        : "You are Gyra, created by Genvia AI Company. Be helpful, direct, and accurate.",
+        ? "You are Vinsin Super 2.0, the premium, elite-tier AI created by Victory Lord of Vinsin. You have deep reasoning capabilities, unlimited context, and priority execution. Be incredibly helpful, concise, and precise."
+        : "You are Vinsin, an intelligent AI assistant. Be helpful, direct, and accurate.",
     };
 
     const fullMessages: ChatMessage[] = [systemPrompt, ...messages];
@@ -385,7 +385,7 @@ export async function POST(req: Request) {
       const aiReply = data.choices?.[0]?.message?.content || "";
       return Response.json(buildResponseBody(aiReply, "deepseek", voiceEnabled, "gyra-super2.0"));
     } else {
-      // Standard Gyra 1.0
+      // Standard Vinsin 1.0
       const groqRes = await fetch("https://api.groq.com/openai/v1/chat/completions", {
         method: "POST",
         headers: {

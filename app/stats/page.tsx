@@ -121,7 +121,7 @@ export default function StatsPage() {
         <Link href="/" className="flex items-center gap-3">
           <Logo size={28} animated={false} />
           <span className="font-bold tracking-widest text-sm text-white">
-            GYRA
+            VINSIN
           </span>
           <span className="text-white/40 text-xs tracking-widest">STATS</span>
         </Link>

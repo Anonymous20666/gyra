@@ -119,7 +119,7 @@ export default function FontSizePage({ onBack }: { onBack: () => void }) {
       </div>
 
       <p className="text-xs text-[var(--muted)] mt-6 leading-relaxed">
-        When "Follow system" is on, Gyra uses your device's font size setting.
+        When "Follow system" is on, Vinsin uses your device's font size setting.
         Turn it off to control the size yourself.
       </p>
     </SettingsPage>

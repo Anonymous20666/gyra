@@ -3,7 +3,7 @@ export default function TermsPage() {
     <main className="min-h-screen bg-black text-white px-6 py-16">
       <div className="max-w-3xl mx-auto">
         <a href="/" className="text-sm text-zinc-500 hover:text-white transition-colors">
-          ← Back to Gyra
+          ← Back to Vinsin
         </a>
 
         <h1 className="text-4xl font-bold mt-6 mb-2">Terms of Service</h1>
@@ -13,15 +13,15 @@ export default function TermsPage() {
           <section>
             <h2 className="text-xl font-semibold text-white mb-3">1. Acceptance of Terms</h2>
             <p>
-              By accessing or using Gyra, you agree to these Terms of Service.
-              If you do not agree, do not use Gyra.
+              By accessing or using Vinsin, you agree to these Terms of Service.
+              If you do not agree, do not use Vinsin.
             </p>
           </section>
 
           <section>
             <h2 className="text-xl font-semibold text-white mb-3">2. Description of Service</h2>
             <p>
-              Gyra is an AI assistant platform provided by Genvia AI Company,
+              Vinsin is an AI assistant platform provided by Vinsin,
               owned by Victory Lord Himself. The service is provided "as is" and may
               change without notice.
             </p>
@@ -29,7 +29,7 @@ export default function TermsPage() {
 
           <section>
             <h2 className="text-xl font-semibold text-white mb-3">3. Acceptable Use</h2>
-            <p className="mb-3">You agree NOT to use Gyra to:</p>
+            <p className="mb-3">You agree NOT to use Vinsin to:</p>
             <ul className="list-disc list-inside flex flex-col gap-2 ml-4">
               <li>Break any laws or regulations.</li>
               <li>Generate harmful, illegal, or abusive content.</li>
@@ -53,8 +53,8 @@ export default function TermsPage() {
           <section>
             <h2 className="text-xl font-semibold text-white mb-3">5. AI Disclaimer</h2>
             <p>
-              Gyra is an AI system. It can make mistakes, hallucinate facts, or
-              provide incorrect information. Do not rely on Gyra for legal,
+              Vinsin is an AI system. It can make mistakes, hallucinate facts, or
+              provide incorrect information. Do not rely on Vinsin for legal,
               medical, financial, or safety-critical decisions.
             </p>
           </section>
@@ -62,15 +62,15 @@ export default function TermsPage() {
           <section>
             <h2 className="text-xl font-semibold text-white mb-3">6. Intellectual Property</h2>
             <p>
-              The Gyra name, logo, and platform are owned by Genvia AI Company.
-              You retain ownership of the content you send to Gyra.
+              The Vinsin name, logo, and platform are owned by Vinsin.
+              You retain ownership of the content you send to Vinsin.
             </p>
           </section>
 
           <section>
             <h2 className="text-xl font-semibold text-white mb-3">7. Service Availability</h2>
             <p>
-              We do not guarantee uptime or availability. Gyra may be
+              We do not guarantee uptime or availability. Vinsin may be
               temporarily unavailable for maintenance or unexpected issues.
             </p>
           </section>
@@ -78,7 +78,7 @@ export default function TermsPage() {
           <section>
             <h2 className="text-xl font-semibold text-white mb-3">8. Limitation of Liability</h2>
             <p>
-              Gyra is not liable for any damages resulting from use of the
+              Vinsin is not liable for any damages resulting from use of the
               service, including but not limited to data loss, incorrect AI
               output, or service interruption.
             </p>
@@ -95,7 +95,7 @@ export default function TermsPage() {
           <section>
             <h2 className="text-xl font-semibold text-white mb-3">10. Changes to Terms</h2>
             <p>
-              We may update these Terms at any time. Continued use of Gyra
+              We may update these Terms at any time. Continued use of Vinsin
               after changes means you accept the new terms.
             </p>
           </section>

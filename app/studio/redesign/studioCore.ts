@@ -57,7 +57,7 @@ export interface StyleOption {
 
 export const STUDIO_ENGINE_SPECS = {
   backendModelId: "fal-ai/ltx-video-13b-distilled",
-  displayModelName: "Gyra Motion · LTX-Video 13B",
+  displayModelName: "Vinsin Motion · LTX-Video 13B",
   shortModelName: "LTX-Video 13B",
   resolution: "720p",
   frameRate: 24,
@@ -206,7 +206,7 @@ export const DEMO_REEL_SAMPLES: readonly StudioJob[] = [
 ];
 
 /**
- * High-resolution local visual assets mapped to Gyra Studio's real templates
+ * High-resolution local visual assets mapped to Vinsin Studio's real templates
  * from /api/v1/video/templates. Replaces brittle external Unsplash URLs with
  * crisp, consistent local photography and motion video loops.
  */

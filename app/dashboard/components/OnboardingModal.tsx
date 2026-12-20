@@ -10,8 +10,8 @@ const STORAGE_KEY = "gyra:onboarding-seen";
 
 const STEPS = [
   {
-    title: "Welcome to Gyra",
-    body: "Gyra is your intelligent assistant. Ask anything — from quick answers to deep research. Tap anything below to try it.",
+    title: "Welcome to Vinsin",
+    body: "Vinsin is your intelligent assistant. Ask anything — from quick answers to deep research. Tap anything below to try it.",
     cta: "Next",
   },
   {
@@ -21,7 +21,7 @@ const STEPS = [
   },
   {
     title: "Start with a prompt",
-    body: "New to AI chat? Pick one of these to get a feel for what Gyra can do. You can always type your own too.",
+    body: "New to AI chat? Pick one of these to get a feel for what Vinsin can do. You can always type your own too.",
     cta: "Start chatting",
   },
 ];

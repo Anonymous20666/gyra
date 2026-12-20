@@ -7,7 +7,16 @@ import {
   type FailureCategory,
 } from "@/app/lib/coding/evalRecorder";
 import { listRunningWorkspacePreviews } from "@/app/lib/coding/processManager";
-import { getConversationWorkspace, listVpsProjectsOnDisk, sanitizeProjectSlug } from "@/app/lib/coding/vpsFs";
+import {
+  getConversationWorkspace,
+  listUserProjectsOnDisk,
+  listVpsProjectsOnDisk,
+  sanitizeProjectSlug,
+} from "@/app/lib/coding/vpsFs";
+import {
+  assertWorkspaceAccess,
+  buildAccessDeniedResponse,
+} from "@/app/lib/coding/workspaceAccess";
 
 export const dynamic = "force-dynamic";
 
@@ -18,16 +27,33 @@ export async function GET(req: NextRequest) {
   try {
     const slug = sanitizeProjectSlug(req.nextUrl.searchParams.get("project") || "gyra-starter");
     const convId = req.nextUrl.searchParams.get("conversationId") || "";
+    const access = assertWorkspaceAccess(guard.ctx, {
+      projectSlug: slug,
+      conversationId: convId && convId !== "all" ? convId : undefined,
+      requireMutate: false,
+      autoAttachIfUnowned: false,
+    });
+    if (!access.ok) return buildAccessDeniedResponse(access);
     const limit = Math.min(Math.max(Number(req.nextUrl.searchParams.get("limit") || "40"), 1), 120);
 
-    const [manifest, runs] = await Promise.all([
+    const allowedProjects = guard.ctx.scopedProject
+      ? listVpsProjectsOnDisk().filter((p) => p.slug === sanitizeProjectSlug(guard.ctx.scopedProject!))
+      : guard.ctx.userId
+        ? listUserProjectsOnDisk(guard.ctx.userId)
+        : listVpsProjectsOnDisk();
+    const allowedSlugSet = new Set(allowedProjects.map((p) => p.slug));
+
+    const [manifest, allRuns] = await Promise.all([
       discoverPlatformCapabilities(slug, req, "build"),
       Promise.resolve(readStoredEvaluationRuns()),
     ]);
 
-    const filteredRuns = convId
-      ? runs.filter((r) => r.conversationId === convId || convId === "all")
-      : runs;
+    const runs = allRuns.filter(
+      (r) => !r.primaryProjectSlug || allowedSlugSet.has(r.primaryProjectSlug),
+    );
+    const filteredRuns = convId && convId !== "all"
+      ? runs.filter((r) => r.conversationId === convId)
+      : runs.filter((r) => !slug || r.primaryProjectSlug === slug);
 
     const aggregatedCoverage = computeAggregatedCapabilityMatrix(runs, manifest);
     const failureBreakdown: Record<FailureCategory, number> = {
@@ -75,8 +101,8 @@ export async function GET(req: NextRequest) {
         convId && convId !== "all"
           ? getConversationWorkspace(convId, slug, { createIfMissing: false })
           : null,
-      totalProjectsOnDisk: listVpsProjectsOnDisk().length,
-      runningPreviews: listRunningWorkspacePreviews(),
+      totalProjectsOnDisk: allowedProjects.length,
+      runningPreviews: listRunningWorkspacePreviews().filter((p) => allowedSlugSet.has(p.slug)),
       services: manifest.services,
       model: manifest.model,
       genUiCatalogCount: manifest.genUiCatalog.length,

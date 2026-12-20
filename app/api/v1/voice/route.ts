@@ -6,7 +6,7 @@ import {
 } from "../../security";
 import {
   getSubscription,
-  isSuperGyra,
+  isSuperVinsin,
 } from "@/app/lib/subscription";
 import { resolveAiUserAuth } from "@/app/lib/apiUserAuth";
 import { deductCredits } from "@/app/lib/credits";
@@ -31,10 +31,10 @@ export async function POST(req: Request) {
     const userId = auth.userId;
 
     const sub = await getSubscription(userId);
-    if (!isSuperGyra(sub)) {
+    if (!isSuperVinsin(sub)) {
       return errorResponse(
         "supergyra_required",
-        "Voice synthesis is a SuperGyra feature.",
+        "Voice synthesis is a SuperVinsin feature.",
         402,
         { "X-Upgrade-URL": "https://gyra.ng/upgrade" }
       );

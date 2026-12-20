@@ -20,7 +20,7 @@ interface ModalityData {
 const MODALITIES: Record<ModalityTarget, ModalityData> = {
   chat: {
     id: "chat",
-    label: "Gyra Chat",
+    label: "Vinsin Chat",
     sub: "6-Agent Core",
     route: "POST /api/v1/chat",
     metric: "14ms TTFT · 118 tok/s",
@@ -32,11 +32,11 @@ const MODALITIES: Record<ModalityTarget, ModalityData> = {
     ],
     code: `const ok = timingSafeEqual(sigBuf, expBuf);
 if (!ok || skew > 300_000) return Response.json({ err: 401 }, { status: 401 });
-return Response.json({ verified: true, engine: "SuperGyra 2.0" });`,
+return Response.json({ verified: true, engine: "SuperVinsin 2.0" });`,
   },
   image: {
     id: "image",
-    label: "Gyra Image",
+    label: "Vinsin Image",
     sub: "Pro Ultra I2I",
     route: "POST /api/fal/proxy",
     metric: "SSIM 0.994 · 2.1s",
@@ -50,7 +50,7 @@ return Response.json({ verified: true, engine: "SuperGyra 2.0" });`,
   },
   video: {
     id: "video",
-    label: "Gyra Video",
+    label: "Vinsin Video",
     sub: "LTX-Video 13B",
     route: "POST /api/v1/video/generate",
     metric: "720p · 24 fps · 121f",
@@ -64,7 +64,7 @@ return Response.json({ verified: true, engine: "SuperGyra 2.0" });`,
   },
   api: {
     id: "api",
-    label: "Gyra API",
+    label: "Vinsin API",
     sub: "OpenAI-Compat v1",
     route: "https://gyra.ng/api/v1/*",
     metric: "11ms Edge · 99.9% SLA",
@@ -72,7 +72,7 @@ return Response.json({ verified: true, engine: "SuperGyra 2.0" });`,
     trace: [
       "01 Understand · Verified category-scoped Bearer token & wallet balance",
       "02 Orchestrate · Routed via anycast edge hub (LOS-01 / LHR-01)",
-      "03 Execute · Opened live SSE token stream + @GyraAi delivery",
+      "03 Execute · Opened live SSE token stream + Telegram delivery",
     ],
     code: `{
   "id": "chatcmpl-gyra-9a2f",
@@ -152,10 +152,10 @@ export function UnboxedFlowSamples({
       { x: 640, y: 175, label: "03 EXECUTE" },
     ];
     const runners: { id: ModalityTarget; x: number; y: number; label: string }[] = [
-      { id: "chat", x: 155, y: 286, label: "GYRA CHAT" },
-      { id: "image", x: 350, y: 286, label: "GYRA IMAGE" },
-      { id: "video", x: 550, y: 286, label: "GYRA VIDEO" },
-      { id: "api", x: 745, y: 286, label: "GYRA API" },
+      { id: "chat", x: 155, y: 286, label: "VINSIN CHAT" },
+      { id: "image", x: 350, y: 286, label: "VINSIN IMAGE" },
+      { id: "video", x: 550, y: 286, label: "VINSIN VIDEO" },
+      { id: "api", x: 745, y: 286, label: "VINSIN API" },
     ];
 
     let rafId = 0;
@@ -181,7 +181,7 @@ export function UnboxedFlowSamples({
       ctx.fillStyle = aura;
       ctx.fillRect(0, 0, W, H);
 
-      // Tether from top Genvia -> Gyra Core
+      // Tether from top Genvia -> Vinsin Core
       ctx.strokeStyle = "rgba(91, 158, 194, 0.45)";
       ctx.lineWidth = 1.4;
       ctx.beginPath();
@@ -264,7 +264,7 @@ export function UnboxedFlowSamples({
         ctx.fillText(s.label, s.x, s.y + 29);
       }
 
-      // Central Gyra Core Orb
+      // Central Vinsin Core Orb
       ctx.fillStyle = "#040A12";
       ctx.strokeStyle = "#78B0CE";
       ctx.lineWidth = 2;
@@ -276,12 +276,12 @@ export function UnboxedFlowSamples({
       ctx.fillStyle = "#FFFFFF";
       ctx.font = '700 11px "JetBrains Mono", monospace';
       ctx.textAlign = "center";
-      ctx.fillText("GYRA", cx, coreY + 4);
+      ctx.fillText("VINSIN", cx, coreY + 4);
 
       // Top Genvia Crest
       ctx.fillStyle = "#7E94A8";
       ctx.font = '500 9.5px "JetBrains Mono", monospace';
-      ctx.fillText("GENVIA", cx, genviaY);
+      ctx.fillText("VINSIN", cx, genviaY);
 
       if (!reducedMotion) rafId = window.requestAnimationFrame(draw);
     };
@@ -377,7 +377,7 @@ export function UnboxedFlowSamples({
   // Shared wall-free Modality Selector Pills + Pause control
   const ModalityRail = (
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3.5">
-      <div role="tablist" aria-label="Select Gyra modality" className="flex flex-wrap gap-1.5 sm:gap-2">
+      <div role="tablist" aria-label="Select Vinsin modality" className="flex flex-wrap gap-1.5 sm:gap-2">
         {(["chat", "image", "video", "api"] as const).map((m) => {
           const act = m === activeModality;
           return (
@@ -475,7 +475,7 @@ export function UnboxedFlowSamples({
         <div className="gyra-mask-void relative w-full overflow-hidden">
           <canvas
             ref={synapticCanvasRef}
-            aria-label="Unboxed Gyra Synaptic Neural Flow floating directly on pitch black"
+            aria-label="Unboxed Vinsin Synaptic Neural Flow floating directly on pitch black"
             className="mx-auto block w-full max-w-[900px]"
           />
         </div>
@@ -595,7 +595,7 @@ export function UnboxedFlowSamples({
               <polygon points="80,217 320,312 320,330 80,235" fill="#133A50" stroke="#5B9EC2" strokeOpacity="0.6" />
               <polygon points="560,217 320,312 320,330 560,235" fill="#0B2331" stroke="#5B9EC2" strokeOpacity="0.4" />
               <text x="320" y="214" textAnchor="middle" fill="#FFFFFF" fontFamily="Barlow Semi Condensed, sans-serif" fontWeight="700" fontSize="18" letterSpacing="3">
-                GYRA CORE
+                VINSIN CORE
               </text>
               <text x="320" y="232" textAnchor="middle" fill="#DCEEFB" fontFamily="JetBrains Mono, monospace" fontSize="9.5" letterSpacing="1.8">
                 UNDERSTAND · ORCHESTRATE · EXECUTE
@@ -604,7 +604,7 @@ export function UnboxedFlowSamples({
               {/* Top Genvia Plane */}
               <polygon points="320,34 560,129 320,224 80,129" fill="rgba(5,9,14,0.84)" stroke="rgba(255,255,255,0.22)" strokeWidth="1.1" />
               <text x="320" y="133" textAnchor="middle" fill="#FFFFFF" fontFamily="JetBrains Mono, monospace" fontSize="11" letterSpacing="2.4">
-                GENVIA AI · GOVERNANCE
+                VINSIN AI · GOVERNANCE
               </text>
             </svg>
           </div>

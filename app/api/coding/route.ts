@@ -224,7 +224,7 @@ export async function POST(req: Request) {
             diff: "git diff --stat && git diff | head -n 400",
             log: "git log --oneline -20",
             stage: "git add -A && git status --short",
-            commit: `git add -A && git -c user.name="Gyra Agent" -c user.email="agent@gyra.ng" commit -m ${JSON.stringify(
+            commit: `git add -A && git -c user.name="Vinsin Agent" -c user.email="agent@gyra.ng" commit -m ${JSON.stringify(
               message || "chore: agent update"
             )}`,
             branch: `git branch ${JSON.stringify(name || "")} 2>&1 || git branch --show-current`,
@@ -279,7 +279,7 @@ export async function POST(req: Request) {
         : "Do not run shell commands in this mode.",
     ].join("\n");
 
-    const systemPrompt = `You are Forge, the coding agent inside Gyra Workspace, built by Victory Lord at Genvia AI.
+    const systemPrompt = `You are Forge, the coding agent inside Vinsin Workspace, built by Victory Lord at Vinsin.
 
 You are a real agent with a real Linux sandbox and a real filesystem. Your workspace root is ${SANDBOX_ROOT}. Paths you pass to tools are resolved relative to that root — "src/app.tsx" means ${SANDBOX_ROOT}/src/app.tsx.
 

@@ -91,9 +91,67 @@ function classifyReferenceLine(lineText: string, symbol: string): ReferenceLocat
   return "reference";
 }
 
-function createWorkspaceTsLanguageService(root: string, files: Record<string, { content: string }>) {
+interface CachedTsLanguageService {
+  root: string;
+  service: ts.LanguageService;
+  registry: ts.DocumentRegistry;
+  absFileNames: string[];
+  absToRel: Map<string, string>;
+  versions: Map<string, string>;
+  contents: Map<string, string>;
+  lastUsedAt: number;
+}
+
+const workspaceLsCache = new Map<string, CachedTsLanguageService>();
+const MAX_CACHED_LS = 8;
+
+export function invalidateWorkspaceLspCache(rawSlug: string): void {
+  const slug = sanitizeProjectSlug(rawSlug);
+  const existing = workspaceLsCache.get(slug);
+  if (existing) {
+    try {
+      existing.service.dispose();
+    } catch {
+      // ignore disposal error
+    }
+    workspaceLsCache.delete(slug);
+  }
+}
+
+function getOrUpdateWorkspaceTsLanguageService(
+  slug: string,
+  root: string,
+  files: Record<string, { content: string }>,
+) {
   const tsJsPaths = Object.keys(files).filter((p) => /\.(tsx?|jsx?|mjs|cjs)$/.test(p));
   if (tsJsPaths.length === 0) return null;
+
+  const existing = workspaceLsCache.get(slug);
+  if (existing && existing.root === root) {
+    existing.absFileNames.length = 0;
+    existing.absToRel.clear();
+    const activeAbs = new Set<string>();
+    for (const rel of tsJsPaths) {
+      const abs = path.resolve(root, rel);
+      activeAbs.add(abs);
+      existing.absToRel.set(abs, rel);
+      existing.absFileNames.push(abs);
+      const nextContent = files[rel].content;
+      if (existing.contents.get(abs) !== nextContent) {
+        existing.contents.set(abs, nextContent);
+        const prevVer = Number(existing.versions.get(abs) ?? "0") || 0;
+        existing.versions.set(abs, String(prevVer + 1));
+      }
+    }
+    for (const oldAbs of Array.from(existing.contents.keys())) {
+      if (!activeAbs.has(oldAbs)) {
+        existing.contents.delete(oldAbs);
+        existing.versions.delete(oldAbs);
+      }
+    }
+    existing.lastUsedAt = Date.now();
+    return existing;
+  }
 
   let compilerOptions: ts.CompilerOptions = {
     allowJs: true,
@@ -120,19 +178,25 @@ function createWorkspaceTsLanguageService(root: string, files: Record<string, { 
 
   const absToRel = new Map<string, string>();
   const absFileNames: string[] = [];
+  const versions = new Map<string, string>();
+  const contents = new Map<string, string>();
   for (const rel of tsJsPaths) {
     const abs = path.resolve(root, rel);
     absToRel.set(abs, rel);
     absFileNames.push(abs);
+    versions.set(abs, "1");
+    contents.set(abs, files[rel].content);
   }
 
+  const registry = ts.createDocumentRegistry();
   const host: ts.LanguageServiceHost = {
     getScriptFileNames: () => absFileNames,
-    getScriptVersion: () => "1",
+    getScriptVersion: (fileName) => versions.get(path.resolve(fileName)) ?? "1",
     getScriptSnapshot: (fileName) => {
-      const rel = absToRel.get(path.resolve(fileName));
-      if (rel && files[rel]) {
-        return ts.ScriptSnapshot.fromString(files[rel].content);
+      const resolved = path.resolve(fileName);
+      const cachedText = contents.get(resolved);
+      if (cachedText !== undefined) {
+        return ts.ScriptSnapshot.fromString(cachedText);
       }
       if (fs.existsSync(fileName)) {
         try {
@@ -153,10 +217,31 @@ function createWorkspaceTsLanguageService(root: string, files: Record<string, { 
     getDirectories: ts.sys.getDirectories,
   };
 
-  return {
-    service: ts.createLanguageService(host, ts.createDocumentRegistry()),
+  // LRU evict oldest language service if cache exceeds cap
+  if (workspaceLsCache.size >= MAX_CACHED_LS) {
+    let oldestKey: string | null = null;
+    let oldestTs = Infinity;
+    for (const [k, v] of workspaceLsCache.entries()) {
+      if (v.lastUsedAt < oldestTs) {
+        oldestTs = v.lastUsedAt;
+        oldestKey = k;
+      }
+    }
+    if (oldestKey) invalidateWorkspaceLspCache(oldestKey);
+  }
+
+  const entry: CachedTsLanguageService = {
+    root,
+    service: ts.createLanguageService(host, registry),
+    registry,
+    absFileNames,
     absToRel,
+    versions,
+    contents,
+    lastUsedAt: Date.now(),
   };
+  workspaceLsCache.set(slug, entry);
+  return entry;
 }
 
 export async function findSymbolReferences(
@@ -182,7 +267,7 @@ export async function findSymbolReferences(
   // 1. Try real TypeScript Language Service AST references when file is TS/JS
   if (resolvedFile && /\.(tsx?|jsx?|mjs|cjs)$/.test(resolvedFile) && files[resolvedFile]) {
     try {
-      const lsCtx = createWorkspaceTsLanguageService(root, files);
+      const lsCtx = getOrUpdateWorkspaceTsLanguageService(slug, root, files);
       if (lsCtx) {
         const targetAbs = path.resolve(root, resolvedFile);
         let offset = lineColToOffset(files[resolvedFile].content, line, column);
@@ -376,7 +461,7 @@ export async function getSymbolHoverInfo(
   // 1. Real TypeScript Language Service QuickInfo + Definition lookup
   if (/\.(tsx?|jsx?|mjs|cjs)$/.test(rel)) {
     try {
-      const lsCtx = createWorkspaceTsLanguageService(root, files);
+      const lsCtx = getOrUpdateWorkspaceTsLanguageService(slug, root, files);
       if (lsCtx) {
         const targetAbs = path.resolve(root, rel);
         const offset = lineColToOffset(targetFile.content, line, column);

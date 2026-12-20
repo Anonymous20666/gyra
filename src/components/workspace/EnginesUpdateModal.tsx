@@ -116,7 +116,7 @@ export function EnginesUpdateModal({
             <Cpu className="h-4 w-4 text-sky-400" />
             <div>
               <h3 className="text-[13.5px] font-semibold text-zinc-100">
-                Gyra Workspace Settings
+                Vinsin Workspace Settings
               </h3>
               <p className="font-mono text-[10px] text-zinc-500">
                 Runtime health · Model API key · Rollback-protected updates

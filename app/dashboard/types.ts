@@ -14,18 +14,18 @@ export type ModelOption = {
 export const GYRA_MODELS: ModelOption[] = [
   {
     id: "gyra-1.0",
-    name: "Gyra 1.0",
-    shortName: "Gyra 1.0",
+    name: "Vinsin 1.0",
+    shortName: "Vinsin 1.0",
     summary: "Fast everyday intelligence for writing, analysis, and code.",
     capabilityNote: "Standard tier · Streaming SSE",
     requiresSuper: false,
   },
   {
     id: "gyra-super2.0",
-    name: "SuperGyra 2.0",
-    shortName: "SuperGyra 2.0",
+    name: "SuperVinsin 2.0",
+    shortName: "SuperVinsin 2.0",
     summary: "Deep multi-step reasoning, image creation, and unlimited chats.",
-    capabilityNote: "SuperGyra plan · Deep reasoning",
+    capabilityNote: "SuperVinsin plan · Deep reasoning",
     requiresSuper: true,
   },
 ];

@@ -91,7 +91,7 @@ export default function DeleteAccountPage() {
 
     const cleaned = email.trim();
     if (!cleaned || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleaned)) {
-      setErrorMsg("Enter a valid email address linked to your Gyra account.");
+      setErrorMsg("Enter a valid email address linked to your Vinsin account.");
       emailRef.current?.focus();
       return;
     }
@@ -129,7 +129,7 @@ export default function DeleteAccountPage() {
 
   return (
     <div className="min-h-screen bg-[#09090B] text-zinc-100 antialiased selection:bg-white/15">
-      {/* Gyra Standard Trust & Privacy Header */}
+      {/* Vinsin Standard Trust & Privacy Header */}
       <header className="border-b border-white/[0.06] bg-[#09090B]">
         <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-5">
           <Link
@@ -137,7 +137,7 @@ export default function DeleteAccountPage() {
             className="inline-flex items-center gap-2.5 text-zinc-200 hover:text-white transition-colors"
           >
             <GyraMark size={24} glow={false} animated={false} />
-            <span className="text-[14px] font-semibold tracking-tight">Gyra</span>
+            <span className="text-[14px] font-semibold tracking-tight">Vinsin</span>
             <span className="text-zinc-700">/</span>
             <span className="font-mono text-[12px] text-zinc-400">Trust &amp; Privacy</span>
           </Link>
@@ -154,7 +154,7 @@ export default function DeleteAccountPage() {
               className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#121215] px-2.5 py-1.5 text-[12px] text-zinc-200 hover:border-white/15 hover:bg-[#18181D] transition-colors"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              Back to Gyra
+              Back to Vinsin
             </Link>
           </div>
         </div>
@@ -171,7 +171,7 @@ export default function DeleteAccountPage() {
                 Permanent Account Erasure
               </div>
               <h1 className="text-[26px] sm:text-[28px] font-semibold tracking-tight text-zinc-50">
-                Delete your Gyra account
+                Delete your Vinsin account
               </h1>
               <p className="text-[13.5px] leading-relaxed text-zinc-400">
                 Follow the guided 3-step verification on the right. Your account and data remain
@@ -235,7 +235,7 @@ export default function DeleteAccountPage() {
                     href="mailto:hello@gyra.ng"
                     className="text-zinc-200 underline decoration-white/20 underline-offset-4 hover:text-white"
                   >
-                    Contact Gyra Support
+                    Contact Vinsin Support
                   </a>{" "}
                   for billing or data export assistance.
                 </li>
@@ -266,7 +266,7 @@ export default function DeleteAccountPage() {
                         Step 1 — Review data scheduled for erasure
                       </h2>
                       <p className="mt-1 text-[13px] text-zinc-400">
-                        Confirm what will be permanently deleted from Gyra servers once approved.
+                        Confirm what will be permanently deleted from Vinsin servers once approved.
                       </p>
                     </div>
 
@@ -433,7 +433,7 @@ export default function DeleteAccountPage() {
                         className="w-full rounded-lg border border-white/12 bg-[#0B0B0D] px-3.5 py-2.5 text-[14px] text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-white/35 focus-visible:ring-2 focus-visible:ring-white/20"
                       />
                       <p id="delete-email-hint" className="text-[11.5px] text-zinc-500">
-                        Must match the email address registered on your Gyra account.
+                        Must match the email address registered on your Vinsin account.
                       </p>
                     </div>
 
@@ -557,7 +557,7 @@ export default function DeleteAccountPage() {
                         href="/"
                         className="rounded-lg border border-white/10 bg-zinc-100 px-4 py-2 text-[12.5px] font-semibold text-zinc-950 hover:bg-white"
                       >
-                        Return to Gyra
+                        Return to Vinsin
                       </Link>
                     </div>
                   </div>
@@ -568,7 +568,7 @@ export default function DeleteAccountPage() {
         </div>
 
         <footer className="mt-12 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] pt-6 text-[11.5px] text-zinc-500">
-          <span>© 2026 Gyra · Genvia AI Company</span>
+          <span>© 2026 Vinsin · Vinsin</span>
           <div className="flex items-center gap-4">
             <a href="mailto:hello@gyra.ng" className="hover:text-zinc-300 transition-colors">
               hello@gyra.ng

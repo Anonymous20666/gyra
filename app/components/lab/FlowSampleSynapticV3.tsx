@@ -21,23 +21,23 @@ const NODES: Record<
 > = {
   chat: {
     id: "chat",
-    label: "Gyra Chat",
+    label: "Vinsin Chat",
     sub: "6-Agent Core",
     latency: "14ms TTFT",
     route: "POST /api/v1/chat",
     steps: [
       "01 Understand · Classified HMAC security + rate-limit constraints",
-      "02 Orchestrate · Escalated to SuperGyra 2.0 + Sentinel QA",
+      "02 Orchestrate · Escalated to SuperVinsin 2.0 + Sentinel QA",
       "03 Execute · Streamed verified handler with 300s replay guard",
     ],
     outputTitle: "Sentinel QA · Verified Handler",
     outputBody: `const ok = timingSafeEqual(sigBuf, expBuf);
 if (!ok) return Response.json({ error: 401 }, { status: 401 });
-return Response.json({ verified: true, agent: "SuperGyra 2.0" });`,
+return Response.json({ verified: true, agent: "SuperVinsin 2.0" });`,
   },
   image: {
     id: "image",
-    label: "Gyra Image",
+    label: "Vinsin Image",
     sub: "Pro Ultra I2I",
     latency: "2.1s render",
     route: "POST /api/fal/proxy",
@@ -51,7 +51,7 @@ return Response.json({ verified: true, agent: "SuperGyra 2.0" });`,
   },
   video: {
     id: "video",
-    label: "Gyra Video",
+    label: "Vinsin Video",
     sub: "LTX-Video 13B",
     latency: "24 fps · 720p",
     route: "POST /api/v1/video/generate",
@@ -65,7 +65,7 @@ return Response.json({ verified: true, agent: "SuperGyra 2.0" });`,
   },
   api: {
     id: "api",
-    label: "Gyra API",
+    label: "Vinsin API",
     sub: "OpenAI-Compat v1",
     latency: "11ms anycast",
     route: "https://gyra.ng/api/v1/*",
@@ -142,7 +142,7 @@ export function FlowSampleSynapticV3({ palette }: { palette: LabPalette }) {
       const genviaY = 28;
       const curId = activeRef.current;
 
-      // Top Genvia -> Gyra Core tether
+      // Top Genvia -> Vinsin Core tether
       ctx.strokeStyle = `rgba(${palette.brightRgb}, 0.5)`;
       ctx.lineWidth = 1.6;
       ctx.beginPath();
@@ -157,7 +157,7 @@ export function FlowSampleSynapticV3({ palette }: { palette: LabPalette }) {
       ctx.arc(coreX, dropY, 2.5, 0, Math.PI * 2);
       ctx.fill();
 
-      // Draw curved conduits from Gyra Core -> 4 Modality Runners
+      // Draw curved conduits from Vinsin Core -> 4 Modality Runners
       for (const n of targets) {
         const isAct = n.id === curId;
         const cx = (coreX + n.x) * 0.5;
@@ -204,7 +204,7 @@ export function FlowSampleSynapticV3({ palette }: { palette: LabPalette }) {
         ctx.fillText(n.label, n.x, n.y + 3.5);
       }
 
-      // Central Gyra Core Orb
+      // Central Vinsin Core Orb
       const cg = ctx.createRadialGradient(coreX, coreY, 4, coreX, coreY, 54);
       cg.addColorStop(0, `rgba(${palette.brightRgb}, 0.45)`);
       cg.addColorStop(1, "rgba(0,0,0,0)");
@@ -224,12 +224,12 @@ export function FlowSampleSynapticV3({ palette }: { palette: LabPalette }) {
       ctx.fillStyle = "#FFFFFF";
       ctx.font = '700 11px "JetBrains Mono", monospace';
       ctx.textAlign = "center";
-      ctx.fillText("GYRA", coreX, coreY + 4);
+      ctx.fillText("VINSIN", coreX, coreY + 4);
 
       // Top Genvia pill
       ctx.fillStyle = "#8DA2B5";
       ctx.font = '500 9.5px "JetBrains Mono", monospace';
-      ctx.fillText("GENVIA AI", coreX, genviaY);
+      ctx.fillText("VINSIN AI", coreX, genviaY);
 
       if (!reducedMotion) {
         rafId = window.requestAnimationFrame(draw);
@@ -279,7 +279,7 @@ export function FlowSampleSynapticV3({ palette }: { palette: LabPalette }) {
         <div className="lg:col-span-6">
           <canvas
             ref={canvasRef}
-            aria-label="Upgraded wall-free Gyra Synaptic Neural Flow canvas"
+            aria-label="Upgraded wall-free Vinsin Synaptic Neural Flow canvas"
             className="mx-auto block w-full max-w-[680px]"
           />
           <div className="mt-4 flex flex-wrap justify-center gap-2">

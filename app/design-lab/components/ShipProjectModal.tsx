@@ -61,7 +61,14 @@ export function ShipProjectModal({
     return window.sessionStorage.getItem("gyra_gh_pat") || "";
   });
   const [ghAccount, setGhAccount] = useState<string | null>(null);
-  const [gitInfo, setGitInfo] = useState<{ branch: string | null; dirtyCount: number } | null>(null);
+  const [oauthConfigured, setOauthConfigured] = useState(false);
+  const [ghRepos, setGhRepos] = useState<Array<{ fullName: string; defaultBranch: string; private: boolean }>>([]);
+  const [ghBranches, setGhBranches] = useState<string[]>([]);
+  const [ghHistory, setGhHistory] = useState<Array<{ shortSha: string; author: string; relativeDate: string; subject: string }>>([]);
+  const [ghPrs, setGhPrs] = useState<Array<{ number: number; title: string; url: string; head: string; base: string; author: string }>>([]);
+  const [ghIssues, setGhIssues] = useState<Array<{ number: number; title: string; url: string; author: string; comments: number }>>([]);
+  const [pullBusy, setPullBusy] = useState(false);
+  const [gitInfo, setGitInfo] = useState<{ branch: string | null; dirtyCount: number; repoFullName?: string | null } | null>(null);
   const [repoName, setRepoName] = useState("");
   const [branch, setBranch] = useState(`feat/${project.slug}`);
   const [commitMsg, setCommitMsg] = useState(`feat(${project.slug}): workspace updates`);
@@ -98,32 +105,52 @@ export function ShipProjectModal({
       const tok = (tokenOverride ?? ghToken).trim();
       try {
         const res = await fetch(
-          `/api/coding/devpack/github?project=${encodeURIComponent(project.slug)}`,
+          `/api/coding/devpack/github?project=${encodeURIComponent(project.slug)}&details=1`,
           {
-            headers: workspaceClientHeaders(tok ? { "x-github-token": tok } : undefined),
+            headers: workspaceClientHeaders(tok ? { "x-gyra-github-token": tok, "x-github-token": tok } : undefined),
           },
         );
         const data = (await res.json()) as {
           connected?: boolean;
+          oauthConfigured?: boolean;
           account?: { login?: string };
-          repos?: Array<{ fullName: string }>;
-          gitStatus?: { branch: string | null; changes: unknown[] };
+          repos?: Array<{ fullName: string; defaultBranch: string; private: boolean }>;
+          branches?: string[];
+          history?: Array<{ shortSha: string; author: string; relativeDate: string; subject: string }>;
+          pullRequests?: Array<{ number: number; title: string; url: string; head: string; base: string; author: string }>;
+          issues?: Array<{ number: number; title: string; url: string; author: string; comments: number }>;
+          gitStatus?: { branch: string | null; repoFullName?: string | null; changedFiles?: unknown[]; changes?: unknown[] };
           error?: string;
         };
+        setOauthConfigured(Boolean(data.oauthConfigured));
+        setGhBranches(Array.isArray(data.branches) ? data.branches : []);
+        setGhHistory(Array.isArray(data.history) ? data.history : []);
+        setGhPrs(Array.isArray(data.pullRequests) ? data.pullRequests : []);
+        setGhIssues(Array.isArray(data.issues) ? data.issues : []);
         if (data.gitStatus) {
+          const changedList = data.gitStatus.changedFiles ?? data.gitStatus.changes ?? [];
           setGitInfo({
             branch: data.gitStatus.branch,
-            dirtyCount: Array.isArray(data.gitStatus.changes) ? data.gitStatus.changes.length : 0,
+            dirtyCount: Array.isArray(changedList) ? changedList.length : 0,
+            repoFullName: data.gitStatus.repoFullName ?? null,
           });
+          if (data.gitStatus.repoFullName && !repoName) {
+            setRepoName(data.gitStatus.repoFullName);
+          }
+          if (data.gitStatus.branch) {
+            setBranch(data.gitStatus.branch);
+          }
         }
         if (data.connected && data.account?.login) {
           setGhAccount(data.account.login);
+          setGhRepos(Array.isArray(data.repos) ? data.repos : []);
           if (!repoName && data.repos?.[0]?.fullName) {
             setRepoName(data.repos[0].fullName);
           }
           setGitError(null);
         } else {
           setGhAccount(null);
+          setGhRepos([]);
           if (data.error) setGitError(data.error);
         }
       } catch {
@@ -162,6 +189,115 @@ export function ShipProjectModal({
     }
   };
 
+  const handleSaveTokenToVault = async () => {
+    const clean = ghToken.trim();
+    if (!clean) return;
+    setGitError(null);
+    try {
+      const res = await fetch("/api/coding/devpack/github", {
+        method: "POST",
+        headers: workspaceClientHeaders(),
+        body: JSON.stringify({ action: "save_token", token: clean }),
+      });
+      const data = (await res.json()) as { ok?: boolean; account?: { login?: string }; error?: string };
+      if (!res.ok || !data.ok) {
+        setGitError(data.error || "Failed to verify GitHub token.");
+        return;
+      }
+      onNotify(`Connected GitHub as @${data.account?.login || "account"} (encrypted in vault).`);
+      void loadGitHubStatus(clean);
+    } catch (err) {
+      setGitError(err instanceof Error ? err.message : "Failed to save GitHub token.");
+    }
+  };
+
+  const handleDisconnectGitHub = async () => {
+    handleSaveToken("");
+    await fetch("/api/coding/devpack/github", {
+      method: "POST",
+      headers: workspaceClientHeaders(),
+      body: JSON.stringify({ action: "disconnect" }),
+    }).catch(() => null);
+    setGhAccount(null);
+    setGhRepos([]);
+    onNotify("Disconnected GitHub account.");
+  };
+
+  const handlePullLatest = async () => {
+    setPullBusy(true);
+    setGitError(null);
+    try {
+      const headers = workspaceClientHeaders(
+        ghToken.trim() ? { "x-gyra-github-token": ghToken.trim(), "x-github-token": ghToken.trim() } : undefined,
+      );
+      const res = await fetch("/api/coding/devpack/github", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ action: "pull", project: project.slug, branch: branch.trim() || undefined }),
+      });
+      const data = (await res.json()) as { ok?: boolean; conflicts?: string[]; error?: string };
+      if (!res.ok || !data.ok) {
+        setGitError(data.error || "Git pull failed.");
+        return;
+      }
+      onNotify(`Pulled latest commits on ${branch.trim() || "active branch"}.`);
+      void loadGitHubStatus();
+    } catch (err) {
+      setGitError(err instanceof Error ? err.message : "Git pull failed.");
+    } finally {
+      setPullBusy(false);
+    }
+  };
+
+  const [prBusy, setPrBusy] = useState(false);
+
+  const handleOpenPrOnly = async () => {
+    setGitError(null);
+    if (!repoName.trim() || !repoName.includes("/")) {
+      setGitError("Enter a valid GitHub repository in owner/repo format.");
+      return;
+    }
+    setPrBusy(true);
+    try {
+      const headers = workspaceClientHeaders(
+        ghToken.trim() ? { "x-gyra-github-token": ghToken.trim(), "x-github-token": ghToken.trim() } : undefined,
+      );
+      const prRes = await fetch("/api/coding/devpack/github", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          action: "create_pr",
+          project: project.slug,
+          repo: repoName.trim(),
+          branch: branch.trim(),
+          title: commitMsg.trim().split("\n")[0] || `Updates from Vinsin (${project.slug})`,
+          prBody: `Automated workspace changes from Vinsin workspace \`/workspace/${project.slug}\`.`,
+        }),
+      });
+      const prData = (await prRes.json()) as {
+        ok?: boolean;
+        pr?: { url?: string; number?: number };
+        url?: string;
+        number?: number;
+        error?: string;
+      };
+      if (!prRes.ok || !prData.ok) {
+        setGitError(prData.error || "Could not open Pull Request. Push your branch first.");
+        return;
+      }
+      const prUrl = prData.pr?.url ?? prData.url;
+      const prNumber = prData.pr?.number ?? prData.number;
+      setPushResult((prev) => ({ ...(prev ?? {}), prUrl, prNumber }));
+      setPushState("pushed");
+      onNotify(prNumber ? `Opened Pull Request #${prNumber}` : "Opened Pull Request on GitHub");
+      void loadGitHubStatus();
+    } catch (err) {
+      setGitError(err instanceof Error ? err.message : "Failed to create Pull Request.");
+    } finally {
+      setPrBusy(false);
+    }
+  };
+
   const handlePushPr = async () => {
     setGitError(null);
     if (!repoName.trim() || !repoName.includes("/")) {
@@ -171,7 +307,7 @@ export function ShipProjectModal({
     setPushState("pushing");
     try {
       const headers = workspaceClientHeaders(
-        ghToken.trim() ? { "x-github-token": ghToken.trim() } : undefined,
+        ghToken.trim() ? { "x-gyra-github-token": ghToken.trim(), "x-github-token": ghToken.trim() } : undefined,
       );
       const pushRes = await fetch("/api/coding/devpack/github", {
         method: "POST",
@@ -208,19 +344,20 @@ export function ShipProjectModal({
             project: project.slug,
             repo: repoName.trim(),
             branch: branch.trim(),
-            title: commitMsg.trim().split("\n")[0] || `Updates from Gyra (${project.slug})`,
-            prBody: `Automated workspace changes from Gyra workspace \`/workspace/${project.slug}\`.`,
+            title: commitMsg.trim().split("\n")[0] || `Updates from Vinsin (${project.slug})`,
+            prBody: `Automated workspace changes from Vinsin workspace \`/workspace/${project.slug}\`.`,
           }),
         });
         const prData = (await prRes.json()) as {
           ok?: boolean;
+          pr?: { url?: string; number?: number };
           url?: string;
           htmlUrl?: string;
           number?: number;
         };
         if (prRes.ok && prData.ok) {
-          prUrl = prData.url ?? prData.htmlUrl;
-          prNumber = prData.number;
+          prUrl = prData.pr?.url ?? prData.url ?? prData.htmlUrl;
+          prNumber = prData.pr?.number ?? prData.number;
         }
       }
 
@@ -387,13 +524,13 @@ export function ShipProjectModal({
           </button>
         </div>
 
-        {/* Segmented Workflow Tabs */}
-        <div className={`grid grid-cols-3 gap-1 border-b p-2 ${subtleBorder}`}>
+        {/* Clean Pill Workflow Tabs (zero slashes!) */}
+        <div className={`flex items-center gap-1.5 border-b px-4 py-2.5 ${subtleBorder}`}>
           {(
             [
-              ["git", "Git Push & PR", GitPullRequest],
-              ["deploy", "Live Preview URL", Rocket],
-              ["upload", "Import & ZIP", CloudUpload],
+              ["git", "GitHub", GitPullRequest],
+              ["deploy", "Live Preview", Rocket],
+              ["upload", "Import & Export", CloudUpload],
             ] as const
           ).map(([id, label, Icon]) => {
             const active = tab === id;
@@ -402,7 +539,7 @@ export function ShipProjectModal({
                 key={id}
                 type="button"
                 onClick={() => setTab(id)}
-                className={`inline-flex items-center justify-center gap-1.5 rounded-xl py-2 text-[12px] font-medium cursor-pointer transition-colors ${
+                className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-full py-1.5 text-[12px] font-medium cursor-pointer transition-colors ${
                   active
                     ? dark
                       ? "bg-white text-zinc-950"
@@ -444,15 +581,34 @@ export function ShipProjectModal({
                       </div>
                     </div>
                   </div>
-                  {ghToken && (
-                    <button
-                      type="button"
-                      onClick={() => void loadGitHubStatus()}
-                      className="text-xs font-medium text-sky-400 hover:underline cursor-pointer"
-                    >
-                      Verify
-                    </button>
-                  )}
+                  <div className="flex items-center gap-2">
+                    {oauthConfigured && !ghAccount && (
+                      <a
+                        href={`/api/coding/github/oauth/start?project=${encodeURIComponent(project.slug)}`}
+                        className="rounded-lg bg-zinc-100 px-2.5 py-1 text-[11px] font-semibold text-zinc-900 hover:bg-white transition-colors"
+                      >
+                        OAuth Sign-in
+                      </a>
+                    )}
+                    {ghAccount && (
+                      <button
+                        type="button"
+                        onClick={() => void handleDisconnectGitHub()}
+                        className={`text-[11px] font-medium hover:underline cursor-pointer ${muted}`}
+                      >
+                        Disconnect
+                      </button>
+                    )}
+                    {ghToken && (
+                      <button
+                        type="button"
+                        onClick={() => void handleSaveTokenToVault()}
+                        className="text-xs font-medium text-sky-400 hover:underline cursor-pointer"
+                      >
+                        Verify &amp; Vault
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 <div className="flex items-center gap-2">
@@ -462,7 +618,7 @@ export function ShipProjectModal({
                     value={ghToken}
                     onChange={(e) => handleSaveToken(e.target.value)}
                     onBlur={() => void loadGitHubStatus()}
-                    placeholder="ghp_... or github_pat_... (session memory)"
+                    placeholder="ghp_... or github_pat_... (stored encrypted in server vault)"
                     className={`flex-1 rounded-xl border px-3 py-1.5 font-mono text-xs outline-none ${inputBg}`}
                   />
                 </div>
@@ -471,27 +627,131 @@ export function ShipProjectModal({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <label className="space-y-1 text-xs">
                   <span className={`font-medium ${muted}`}>Repository (owner/repo)</span>
-                  <input
-                    type="text"
-                    value={repoName}
-                    onChange={(e) => setRepoName(e.target.value)}
-                    placeholder="owner/repository"
-                    className={`w-full rounded-xl border px-3 py-2 font-mono text-xs outline-none ${inputBg}`}
-                  />
+                  {ghRepos.length > 0 ? (
+                    <select
+                      value={repoName}
+                      onChange={(e) => setRepoName(e.target.value)}
+                      className={`w-full rounded-xl border px-3 py-2 font-mono text-xs outline-none ${inputBg}`}
+                    >
+                      {!ghRepos.some((r) => r.fullName === repoName) && repoName && (
+                        <option value={repoName}>{repoName}</option>
+                      )}
+                      {ghRepos.map((r) => (
+                        <option key={r.fullName} value={r.fullName}>
+                          {r.fullName} {r.private ? "(private)" : ""}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      type="text"
+                      value={repoName}
+                      onChange={(e) => setRepoName(e.target.value)}
+                      placeholder="owner/repository"
+                      className={`w-full rounded-xl border px-3 py-2 font-mono text-xs outline-none ${inputBg}`}
+                    />
+                  )}
                 </label>
                 <label className="space-y-1 text-xs">
-                  <span className={`font-medium ${muted}`}>Target Branch</span>
+                  <div className="flex items-center justify-between">
+                    <span className={`font-medium ${muted}`}>Target Branch</span>
+                    <button
+                      type="button"
+                      disabled={pullBusy}
+                      onClick={() => void handlePullLatest()}
+                      className="text-[11px] font-medium text-sky-400 hover:underline disabled:opacity-50 cursor-pointer"
+                    >
+                      {pullBusy ? "Pulling…" : "Pull latest"}
+                    </button>
+                  </div>
                   <div className={`flex items-center gap-1.5 rounded-xl border px-3 py-2 ${inputBg}`}>
                     <GitBranch className={`h-3.5 w-3.5 shrink-0 ${muted}`} />
                     <input
                       type="text"
+                      list="gyra-git-branches"
                       value={branch}
                       onChange={(e) => setBranch(e.target.value)}
                       className="w-full bg-transparent font-mono text-xs outline-none"
                     />
+                    <datalist id="gyra-git-branches">
+                      {ghBranches.map((b) => (
+                        <option key={b} value={b} />
+                      ))}
+                    </datalist>
                   </div>
                 </label>
               </div>
+
+              {(ghHistory.length > 0 || ghPrs.length > 0 || ghIssues.length > 0) && (
+                <div className={`rounded-2xl border p-3.5 space-y-2.5 ${cardBg}`}>
+                  {ghHistory.length > 0 && (
+                    <div className="space-y-1">
+                      <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                        Recent Commits ({ghHistory.length})
+                      </div>
+                      <div className="max-h-24 overflow-y-auto space-y-1 text-[11px]">
+                        {ghHistory.slice(0, 5).map((c) => (
+                          <div key={c.shortSha} className="flex items-center justify-between gap-2">
+                            <span className="truncate">
+                              <code className="text-sky-400 mr-1.5">{c.shortSha}</code>
+                              {c.subject}
+                            </span>
+                            <span className={`shrink-0 ${muted}`}>{c.relativeDate}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {ghPrs.length > 0 && (
+                    <div className="space-y-1 pt-1 border-t border-white/[0.06]">
+                      <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                        Open Pull Requests ({ghPrs.length})
+                      </div>
+                      <div className="space-y-1 text-[11px]">
+                        {ghPrs.slice(0, 4).map((pr) => (
+                          <a
+                            key={pr.number}
+                            href={pr.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="flex items-center justify-between gap-2 hover:text-sky-400 transition-colors"
+                          >
+                            <span className="truncate">
+                              #{pr.number} {pr.title}
+                            </span>
+                            <span className={`shrink-0 font-mono text-[10px] ${muted}`}>
+                              {pr.head} → {pr.base}
+                            </span>
+                          </a>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {ghIssues.length > 0 && (
+                    <div className="space-y-1 pt-1 border-t border-white/[0.06]">
+                      <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                        Open Issues ({ghIssues.length})
+                      </div>
+                      <div className="space-y-1 text-[11px]">
+                        {ghIssues.slice(0, 4).map((iss) => (
+                          <a
+                            key={iss.number}
+                            href={iss.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="flex items-center justify-between gap-2 hover:text-sky-400 transition-colors"
+                          >
+                            <span className="truncate">
+                              #{iss.number} {iss.title}
+                            </span>
+                            <span className={`shrink-0 ${muted}`}>@{iss.author}</span>
+                          </a>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
 
               <label className="block space-y-1 text-xs">
                 <span className={`font-medium ${muted}`}>Commit &amp; Pull Request Title</span>
@@ -563,24 +823,46 @@ export function ShipProjectModal({
                   )}
                 </div>
               ) : (
-                <button
-                  type="button"
-                  onClick={() => void handlePushPr()}
-                  disabled={pushState === "pushing" || (!ghAccount && !ghToken.trim())}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#2563EB] py-2.5 text-xs font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-45 cursor-pointer"
-                >
-                  {pushState === "pushing" ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      <span>Committing &amp; pushing to GitHub…</span>
-                    </>
-                  ) : (
-                    <>
-                      <GitPullRequest className="h-4 w-4" />
-                      <span>Commit, Push &amp; Open Pull Request</span>
-                    </>
-                  )}
-                </button>
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={pullBusy}
+                    onClick={() => void handlePullLatest()}
+                    className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-full border px-4 py-2 text-xs font-medium cursor-pointer transition-colors disabled:opacity-45 ${
+                      dark
+                        ? "border-white/[0.14] bg-white/[0.04] text-zinc-100 hover:bg-white/[0.09]"
+                        : "border-zinc-300 bg-white text-zinc-900 hover:bg-zinc-50"
+                    }`}
+                  >
+                    {pullBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+                    <span>{pullBusy ? "Pulling…" : "Pull"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenPrAfterPush(false);
+                      void handlePushPr();
+                    }}
+                    disabled={pushState === "pushing" || (!ghAccount && !ghToken.trim())}
+                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-full bg-[#2563EB] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-45 cursor-pointer transition-colors"
+                  >
+                    {pushState === "pushing" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
+                    <span>{pushState === "pushing" ? "Pushing…" : "Push"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleOpenPrOnly()}
+                    disabled={prBusy || (!ghAccount && !ghToken.trim())}
+                    className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-full border px-4 py-2 text-xs font-medium cursor-pointer transition-colors disabled:opacity-45 ${
+                      dark
+                        ? "border-emerald-500/35 bg-emerald-500/12 text-emerald-300 hover:bg-emerald-500/20"
+                        : "border-emerald-600/35 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+                    }`}
+                  >
+                    {prBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <GitPullRequest className="h-3.5 w-3.5" />}
+                    <span>{prBusy ? "Opening…" : "Create PR"}</span>
+                  </button>
+                </div>
               )}
             </>
           )}
@@ -589,7 +871,7 @@ export function ShipProjectModal({
           {tab === "deploy" && (
             <>
               <div className={`rounded-2xl border p-4 space-y-2 text-xs ${cardBg}`}>
-                <div className="font-semibold">Gyra Hosted Workspace Preview</div>
+                <div className="font-semibold">Vinsin Hosted Workspace Preview</div>
                 <p className={`leading-relaxed ${muted}`}>
                   Starts your project&apos;s real HTTP/dev server on an isolated workspace port and exposes an authenticated HTTPS preview endpoint.
                 </p>

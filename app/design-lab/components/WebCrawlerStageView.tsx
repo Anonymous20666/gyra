@@ -37,7 +37,7 @@ interface SmartLeg {
 }
 
 /**
- * Lightweight, high-craft 8-legged Smart Spider Canvas inspired by Gyra's PrecisionBrainCrawler.
+ * Lightweight, high-craft 8-legged Smart Spider Canvas inspired by Vinsin's PrecisionBrainCrawler.
  * Walks across the live discovered URL graph and probes each extracted page node.
  */
 function SmartSpiderCanvas({
@@ -508,7 +508,7 @@ export function WebCrawlerStageView({
       {
         num: "02",
         title: jsRender ? "Headless JS Render" : "Fast HTTP Fetch",
-        detail: jsRender ? "Gyra Headless DOM hydrated · trackers stripped" : "Direct static HTML stream",
+        detail: jsRender ? "Vinsin Headless DOM hydrated · trackers stripped" : "Direct static HTML stream",
         done: !isCrawling || activePageIndex >= 1,
       },
       {
@@ -875,7 +875,7 @@ export function WebCrawlerStageView({
             {outputTab === "oss" && (
               <div className="space-y-3">
                 <p className={`text-xs leading-relaxed ${muted}`}>
-                  Production-grade open-source crawler repositories you can inspect and self-host behind Gyra&apos;s Smart Spider backend:
+                  Production-grade open-source crawler repositories you can inspect and self-host behind Vinsin&apos;s Smart Spider backend:
                 </p>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                   {CRAWLER_OSS_REPOS.map((repo) => (

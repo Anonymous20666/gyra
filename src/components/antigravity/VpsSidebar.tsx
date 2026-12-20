@@ -165,14 +165,14 @@ export function VpsSidebar({
           : "relative z-10 w-[min(86vw,300px)] border-r border-white/10 shadow-2xl"
       }`}
     >
-      {/* Top Brand Header (`Gyra` + Collapse toggle) */}
+      {/* Top Brand Header (`Vinsin` + Collapse toggle) */}
       <div className="flex h-12 shrink-0 items-center justify-between px-3.5">
         <div className="flex items-center gap-2">
           <div className="grid h-6 w-6 place-items-center rounded-md border border-white/12 bg-[#17171B] font-mono text-[11px] font-bold text-zinc-100">
             G
           </div>
           <span className="text-[14px] font-semibold tracking-tight text-zinc-100">
-            Gyra
+            Vinsin
           </span>
         </div>
 
@@ -642,7 +642,7 @@ export function VpsSidebar({
 
         <ActionHint
           title="Storage, Export & Publish"
-          description="Download your project as ZIP, sync to Gyra Cloud Storage, publish live, or manage VPS ports & .env secrets."
+          description="Download your project as ZIP, sync to Vinsin Cloud Storage, publish live, or manage VPS ports & .env secrets."
           side="top"
           align="left"
           className="w-full"

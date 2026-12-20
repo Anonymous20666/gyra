@@ -757,22 +757,38 @@ export function ObsidianWorkspaceHub({
           </section>
         )}
 
-        {/* Skills Used Section */}
+        {/* Real Tools Used in This Session */}
         {visibleSections.skills && (
           <section className="space-y-1.5">
-            <div className={`px-2.5 text-[12px] font-medium ${muted}`}>Skills Used</div>
+            <div className={`px-2.5 text-[12px] font-medium ${muted}`}>Tools Invoked</div>
             <div className="space-y-0.5">
-              {["typescript-refactor-guard", "smart-spider-crawl", "playwright-browser-verify"].map(
-                (skill) => (
+              {(() => {
+                const used = Array.from(
+                  new Set(
+                    runs.flatMap((r) =>
+                      (r.timelineItems ?? [])
+                        .filter((it) => it.kind === "tool")
+                        .map((it) => (it.kind === "tool" ? it.toolName : "")),
+                    ),
+                  ),
+                ).filter(Boolean);
+                if (used.length === 0) {
+                  return (
+                    <div className={`px-2.5 py-1.5 text-[12px] ${muted}`}>
+                      No tools invoked yet in this conversation.
+                    </div>
+                  );
+                }
+                return used.slice(0, 12).map((toolName) => (
                   <div
-                    key={skill}
+                    key={toolName}
                     className="flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[12.5px]"
                   >
                     <Sparkles className={`h-3.5 w-3.5 shrink-0 ${muted}`} />
-                    <span className="font-mono text-[12px]">{skill}</span>
+                    <span className="font-mono text-[12px]">{toolName}</span>
                   </div>
-                ),
-              )}
+                ));
+              })()}
             </div>
           </section>
         )}
@@ -1048,7 +1064,7 @@ export function ObsidianCommandPalette({
                 Recent Files
               </div>
 
-              {/* Artifacts quick-jump entries at top of Recent Files (matching Screenshot #5) */}
+              {/* Real workspace quick-jump entries at top of Recent Files */}
               {!query.trim() && (
                 <>
                   <button
@@ -1060,18 +1076,18 @@ export function ObsidianCommandPalette({
                     className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] cursor-pointer transition-colors ${rowHover}`}
                   >
                     <BookOpen className={`h-3.5 w-3.5 shrink-0 ${muted}`} strokeWidth={1.7} />
-                    <span>Walkthrough</span>
+                    <span>Diff Review</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => {
-                      onOpenTab("preview");
+                      onOpenTab("eval");
                       onClose();
                     }}
                     className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] cursor-pointer transition-colors ${rowHover}`}
                   >
                     <FileText className={`h-3.5 w-3.5 shrink-0 ${muted}`} strokeWidth={1.7} />
-                    <span>Billing Idempotency Plan</span>
+                    <span>Audit &amp; Usage Log</span>
                   </button>
                 </>
               )}
@@ -1171,30 +1187,61 @@ export function ObsidianCommandPalette({
           {scope === "projects" && (
             <>
               <div className={`px-2.5 py-1 text-[11px] font-medium ${muted}`}>
-                Isolated Project Folders
+                Current Conversation Workspace
               </div>
-              {projects
-                .filter((p) => p.name.toLowerCase().includes(query.trim().toLowerCase()))
-                .map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => {
-                      onSelectProject(p.id);
-                      onClose();
-                    }}
-                    className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] cursor-pointer transition-colors ${rowHover}`}
-                  >
-                    <span className="flex items-center gap-2.5 min-w-0">
-                      <FolderLock className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                      <span className="font-medium truncate">{p.name}</span>
-                      <span className={`font-mono text-[11px] truncate ${muted}`}>
-                        {p.slug}
-                      </span>
-                    </span>
-                    {p.id === activeProject.id && <Check className="h-3.5 w-3.5 text-emerald-400" />}
-                  </button>
-                ))}
+              <button
+                key={activeProject.id}
+                type="button"
+                onClick={() => {
+                  onSelectProject(activeProject.id);
+                  onClose();
+                }}
+                className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] cursor-pointer transition-colors ${rowHover}`}
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <FolderLock className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                  <span className="font-medium truncate">{activeProject.name}</span>
+                  <span className={`font-mono text-[11px] truncate ${muted}`}>
+                    {activeProject.slug}
+                  </span>
+                </span>
+                <Check className="h-3.5 w-3.5 text-emerald-400" />
+              </button>
+              {query.trim().length > 0 && (
+                <>
+                  {projects
+                    .filter(
+                      (p) =>
+                        p.id !== activeProject.id &&
+                        (p.name.toLowerCase().includes(query.trim().toLowerCase()) ||
+                          p.slug.toLowerCase().includes(query.trim().toLowerCase())),
+                    )
+                    .map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => {
+                          onSelectProject(p.id);
+                          onClose();
+                        }}
+                        className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] cursor-pointer transition-colors ${rowHover}`}
+                      >
+                        <span className="flex items-center gap-2.5 min-w-0">
+                          <FolderLock className={`h-3.5 w-3.5 shrink-0 ${muted}`} />
+                          <span className="font-medium truncate">{p.name}</span>
+                          <span className={`font-mono text-[11px] truncate ${muted}`}>
+                            {p.slug}
+                          </span>
+                        </span>
+                      </button>
+                    ))}
+                </>
+              )}
+              {query.trim().length === 0 && projects.length > 1 && (
+                <div className={`px-2.5 pt-2 pb-1 text-[11px] ${muted}`}>
+                  Type to search other saved workspaces. Each conversation stays isolated to its own sandbox.
+                </div>
+              )}
             </>
           )}
 
@@ -1209,7 +1256,11 @@ export function ObsidianCommandPalette({
                   <button
                     key={r.id}
                     type="button"
-                    onClick={onClose}
+                    onClick={() => {
+                      onClose();
+                      const el = document.querySelector(`[data-gyra-run-id="${r.id}"]`);
+                      if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+                    }}
                     className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-[12.5px] cursor-pointer transition-colors ${rowHover}`}
                   >
                     <span className="truncate">{r.prompt}</span>

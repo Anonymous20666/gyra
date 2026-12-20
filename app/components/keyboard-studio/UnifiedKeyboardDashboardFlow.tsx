@@ -16,13 +16,13 @@ import {
 } from "./GyraE2BStageBox";
 
 const INSTITUTIONAL_SIGNAL_ITEMS = [
-  "GENVIA GLOBAL EDGE · 195+ REGIONS",
-  "SUPERGYRA 2.0 · 6-AGENT VERIFIED REASONING",
+  "VINSIN GLOBAL EDGE · 195+ REGIONS",
+  "SUPERVINSIN 2.0 · 6-AGENT VERIFIED REASONING",
   "PRO ULTRA I2I · GEOMETRY-LOCKED RELIGHTING",
   "LTX-VIDEO 13B · 720P 24FPS KEYFRAME ANCHOR",
   "NOVA VOICE · 48KHZ NEURAL AUDIO & WHISPER V3",
   "OPENAI-COMPATIBLE V1 REST & SSE STREAMING",
-  "WEB · ANDROID · TELEGRAM @GYRAAI",
+  "WEB · ANDROID · TELEGRAM · REST API",
 ] as const;
 
 interface InteractiveTelemetryItem {
@@ -64,8 +64,8 @@ const INTERACTIVE_TELEMETRY_STATS: readonly InteractiveTelemetryItem[] = [
     value: "14ms TTFT",
     sublabel: "Streaming SSE edge",
     breakdown: [
-      { label: "Gyra 1.0 Fast", value: "14 ms TTFT", pct: 96 },
-      { label: "SuperGyra 2.0", value: "26 ms TTFT", pct: 89 },
+      { label: "Vinsin 1.0 Fast", value: "14 ms TTFT", pct: 96 },
+      { label: "SuperVinsin 2.0", value: "26 ms TTFT", pct: 89 },
       { label: "Pro Ultra I2I", value: "1.8 s Render", pct: 86 },
       { label: "LTX-Video 13B", value: "24 fps Queue", pct: 82 },
     ],
@@ -143,7 +143,7 @@ export function UnifiedKeyboardDashboardFlow({
     setPhase("routing");
     setEnterPulseNonce((n) => n + 1);
 
-    // Moderate, unhurried 7-keystroke gesture on the left-side 3D GYRA keyboard overlapping the glide-in
+    // Moderate, unhurried 7-keystroke gesture on the left-side 3D VINSIN keyboard overlapping the glide-in
     let idx = 0;
     const maxChars = Math.min(7, typingLine.length);
     const tapStep = () => {
@@ -272,7 +272,7 @@ export function UnifiedKeyboardDashboardFlow({
               href={resolveGyraRoute("/dashboard", routeBase)}
               className="gyra-dither-btn font-mono-tech inline-flex min-h-[44px] items-center justify-center whitespace-nowrap bg-[#1F5B7C] px-5 text-[11px] font-medium tracking-[0.12em] text-white uppercase transition-colors hover:bg-[#276D94] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white sm:min-w-[164px]"
             >
-              {isAuthenticated ? "Dashboard" : "Open Gyra"}
+              {isAuthenticated ? "Dashboard" : "Open Vinsin"}
             </a>
             <a
               href={resolveGyraRoute("/api", routeBase)}
@@ -298,8 +298,8 @@ export function UnifiedKeyboardDashboardFlow({
             type="text"
             value={topPromptInput}
             onChange={(e) => handleTopInputChange(e.target.value)}
-            placeholder="Ask Gyra, relight, video, or audio..."
-            aria-label="Send a live prompt through the 3D GYRA Keyboard into Gyra Core"
+            placeholder="Ask Vinsin, relight, video, or audio..."
+            aria-label="Send a live prompt through the 3D VINSIN Keyboard into Vinsin Core"
             className="min-w-0 flex-1 bg-transparent font-mono-tech text-[11.5px] text-[#0B1218] placeholder:text-[#788A9A] focus:outline-none sm:text-[13px] dark:text-white dark:placeholder:text-[#5B636C]"
           />
           <button
@@ -330,7 +330,7 @@ export function UnifiedKeyboardDashboardFlow({
         <div className="border border-[#D5DFE8] bg-white shadow-[0_14px_38px_-24px_rgba(11,18,24,0.16)] dark:border-white/10 dark:bg-[#03060A]/92 dark:shadow-none">
           <div
             role="tablist"
-            aria-label="Gyra live infrastructure telemetry"
+            aria-label="Vinsin live infrastructure telemetry"
             className="grid grid-cols-2 divide-y divide-[#E2E9F0] sm:grid-cols-4 sm:divide-x sm:divide-y-0 dark:divide-white/10"
           >
             {INTERACTIVE_TELEMETRY_STATS.map((item, idx) => {
@@ -399,7 +399,7 @@ export function UnifiedKeyboardDashboardFlow({
         </div>
       </div>
 
-      {/* 4. PURE-BLACK 21-ORB CANOPY (SMOOTH CONTINUOUS FLOW + SIDE 3D GYRA KEYBOARD) + EXACT E2B STAGE BOX */}
+      {/* 4. PURE-BLACK 21-ORB CANOPY (SMOOTH CONTINUOUS FLOW + SIDE 3D VINSIN KEYBOARD) + EXACT E2B STAGE BOX */}
       <div className="mx-auto mt-3 max-w-[1260px] px-4 pb-12 sm:mt-4 sm:px-6 lg:px-8 lg:pb-16">
         <div className="border border-[#C5D3DF] bg-[#04070B] p-2.5 shadow-[0_28px_72px_-32px_rgba(11,18,24,0.34)] sm:p-4 dark:border-transparent dark:bg-transparent dark:p-0 dark:shadow-none">
           <SynapticKeyboardCanopy
@@ -427,7 +427,7 @@ export function UnifiedKeyboardDashboardFlow({
 
         {/* 5. WHISPER-QUIET MONOCHROME INSTITUTIONAL SIGNAL RIBBON (Soft Edge-Faded, Ultra-Slow 68s Glide, Pauses on Hover) */}
         <div
-          aria-label="Genvia and Gyra platform infrastructure capabilities"
+          aria-label="Vinsin platform infrastructure capabilities"
           className="gyra-mask-edge-x mx-auto mt-10 max-w-[1160px] overflow-hidden border-y border-[#DCE4EC] py-3 sm:mt-14 dark:border-white/[0.07]"
         >
           <div className="gyra-ticker-slow flex w-max items-center">

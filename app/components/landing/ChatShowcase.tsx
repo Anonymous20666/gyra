@@ -151,7 +151,7 @@ export function ChatShowcase({ routeBase = "" }: ChatShowcaseProps) {
         <div className="grid grid-cols-1 items-end gap-6 lg:grid-cols-12">
           <div className="lg:col-span-7">
             <p className="font-mono-tech text-[12px] tracking-[0.14em] text-[#164E6D] uppercase dark:text-[#78B0CE]">
-              [ 01 · Gyra Chat ]
+              [ 01 · Vinsin Chat ]
             </p>
             <h2 className="font-display mt-3.5 text-[clamp(2.35rem,4.2vw,3.75rem)] leading-[0.96] tracking-[-0.02em] uppercase [text-wrap:balance]">
               <span className="font-light text-[#4A5C6E] dark:text-white/75">Conversational reasoning</span>{" "}
@@ -160,14 +160,14 @@ export function ChatShowcase({ routeBase = "" }: ChatShowcaseProps) {
           </div>
           <div className="lg:col-span-5 lg:pl-6">
             <p className="text-[15px] leading-[1.65] text-[#4A5B6B] dark:text-[#9A9A9A]">
-              Fast everyday answers on Gyra 1.0 and deep multi-step reasoning on SuperGyra 2.0.
+              Fast everyday answers on Vinsin 1.0 and deep multi-step reasoning on SuperVinsin 2.0.
               Drop any build prompt to watch the six-agent pipeline verify and stream output live.
             </p>
             <a
               href={resolveGyraRoute("/dashboard", routeBase)}
               className="font-mono-tech mt-4 inline-flex items-center gap-1.5 text-[12px] tracking-[0.1em] text-[#0B1218] uppercase underline decoration-[#1B587A] underline-offset-4 transition-colors hover:text-[#1B587A] dark:text-white dark:decoration-[#5B9EC2] dark:hover:text-[#5B9EC2]"
             >
-              Open Gyra Chat
+              Open Vinsin Chat
               <ArrowUpRight className="h-3.5 w-3.5" />
             </a>
           </div>
@@ -177,7 +177,7 @@ export function ChatShowcase({ routeBase = "" }: ChatShowcaseProps) {
         <div className="mt-12 border border-[#D4DFE9] bg-white shadow-[0_22px_60px_-34px_rgba(11,18,24,0.18)] dark:border-[#1F1F1F] dark:bg-black dark:shadow-none">
           {/* Toolbar */}
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#DCE4EC] bg-[#F7FAFC] px-4 py-3 sm:px-5 dark:border-[#1F1F1F] dark:bg-[#050505]">
-            <div role="tablist" aria-label="Gyra Chat scenarios" className="flex flex-wrap gap-1.5">
+            <div role="tablist" aria-label="Vinsin Chat scenarios" className="flex flex-wrap gap-1.5">
               {CHAT_SCENARIOS.map((item) => {
                 const selected = item.id === scenario.id;
                 return (
@@ -204,7 +204,7 @@ export function ChatShowcase({ routeBase = "" }: ChatShowcaseProps) {
             <div className="flex flex-wrap items-center gap-2.5">
               <div
                 role="group"
-                aria-label="Select Gyra Chat model"
+                aria-label="Select Vinsin Chat model"
                 className="inline-flex border border-[#D4DFE9] bg-white dark:border-[#242424] dark:bg-black"
               >
                 <button
@@ -217,7 +217,7 @@ export function ChatShowcase({ routeBase = "" }: ChatShowcaseProps) {
                       : "text-[#526475] hover:text-[#0B1218] dark:text-[#8A8A8A] dark:hover:text-white"
                   }`}
                 >
-                  Gyra 1.0
+                  Vinsin 1.0
                 </button>
                 <button
                   type="button"
@@ -229,7 +229,7 @@ export function ChatShowcase({ routeBase = "" }: ChatShowcaseProps) {
                       : "text-[#526475] hover:text-[#0B1218] dark:text-[#8A8A8A] dark:hover:text-white"
                   }`}
                 >
-                  SuperGyra 2.0
+                  SuperVinsin 2.0
                 </button>
               </div>
 
@@ -358,7 +358,7 @@ export function ChatShowcase({ routeBase = "" }: ChatShowcaseProps) {
                   <div className="flex items-center justify-between gap-2 font-mono-tech text-[10px] tracking-[0.12em] uppercase">
                     <span className="inline-flex items-center gap-1.5 text-[#78B0CE]">
                       <Send className="h-3 w-3" />
-                      User Prompt · Dropped into Gyra Core
+                      User Prompt · Dropped into Vinsin Core
                     </span>
                     <span className="text-[#6E8599]">
                       {traceStage === "dropping" ? "Dispatching..." : "Routed"}
@@ -372,8 +372,8 @@ export function ChatShowcase({ routeBase = "" }: ChatShowcaseProps) {
                     <div className="flex flex-wrap items-center justify-between gap-2 font-mono-tech text-[10px] tracking-[0.1em] uppercase">
                       <span className="text-[#5B9EC2]">
                         {modelTier === "gyra-super2.0"
-                          ? "SuperGyra 2.0 · Deep Reasoning"
-                          : "Gyra 1.0 · Fast Path"}
+                          ? "SuperVinsin 2.0 · Deep Reasoning"
+                          : "Vinsin 1.0 · Fast Path"}
                       </span>
                       <span className="text-[#808080]">{response.latencyLabel}</span>
                     </div>
@@ -387,7 +387,7 @@ export function ChatShowcase({ routeBase = "" }: ChatShowcaseProps) {
                   <div className="flex items-center justify-between border-b border-[#1A1A1A] px-4 py-2.5">
                     <span className="font-mono-tech text-[11px] text-[#8A8A8A]">
                       {traceStage === "dropping"
-                        ? "Routing prompt into Gyra Core..."
+                        ? "Routing prompt into Vinsin Core..."
                         : traceStage === "agents"
                           ? `Executing ${agents[safeAgentIdx].name} (${agents[safeAgentIdx].role})...`
                           : traceStage === "streaming"
@@ -414,7 +414,7 @@ export function ChatShowcase({ routeBase = "" }: ChatShowcaseProps) {
                   </div>
                   <pre
                     role="region"
-                    aria-label={`Gyra Chat output for ${scenario.label}`}
+                    aria-label={`Vinsin Chat output for ${scenario.label}`}
                     tabIndex={0}
                     className="min-h-[210px] max-h-[300px] overflow-x-auto overflow-y-auto p-4 font-mono-tech text-[12px] leading-[1.65] text-[#E0E0E0] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[#5B9EC2]"
                   >
@@ -426,7 +426,7 @@ export function ChatShowcase({ routeBase = "" }: ChatShowcaseProps) {
                     ) : (
                       <code className="text-[#6F889C]">
                         {traceStage === "dropping"
-                          ? "> Prompt received by Gyra Core. Classifying constraints..."
+                          ? "> Prompt received by Vinsin Core. Classifying constraints..."
                           : `> [${agents[safeAgentIdx].order} ${agents[safeAgentIdx].name}] ${agents[safeAgentIdx].summary}`}
                         <span className="gyra-cursor ml-1.5" aria-hidden="true" />
                       </code>
@@ -437,7 +437,7 @@ export function ChatShowcase({ routeBase = "" }: ChatShowcaseProps) {
 
               <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[#1A1A1A] pt-4 font-mono-tech text-[11px]">
                 <span className="text-[#737373]">
-                  FREE UP TO 20 MESSAGES / THREAD · UNLIMITED ON SUPERGYRA
+                  FREE UP TO 20 MESSAGES / THREAD · UNLIMITED ON SUPERVINSIN
                 </span>
                 <a
                   href={resolveGyraRoute("/dashboard", routeBase)}

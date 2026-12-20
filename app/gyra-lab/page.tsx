@@ -20,7 +20,7 @@ const FLOW_SAMPLES: { id: FlowId; label: string; tagline: string }[] = [
   { id: "01", label: "01 · Split-Pane + Bayer Dither", tagline: "E2B-beater 2-col hero workbench, real terminal + ordered-dither shader wipe" },
   { id: "02", label: "02 · Floating 3D Silicon (No Walls)", tagline: "Pure black floating 3D isometric strata with pointer-tilt & hairline ledger" },
   { id: "03", label: "03 · Agent Arcade & Mini-Worlds", tagline: "Playable/AI world-model arcade game + live Forge compiler + real-time relight" },
-  { id: "04", label: "04 · Synaptic Neural v3", tagline: "Your Genvia -> Gyra Core upgraded: zero walls, above-the-fold, zero skeletons" },
+  { id: "04", label: "04 · Synaptic Neural v3", tagline: "Vinsin Core upgraded: zero walls, above-the-fold, zero skeletons" },
   { id: "05", label: "05 · Global Mesh + Edge Fusion", tagline: "Real Natural Earth 110m map fused with live regional execution telemetry" },
 ];
 
@@ -56,7 +56,7 @@ function GyraLabInner() {
         <div className="mx-auto flex max-w-[1380px] flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-8">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-mono-tech text-[10px] tracking-[0.16em] uppercase" style={{ color: palette.bright }}>
-              GYRA PRO SAMPLES LAB
+              VINSIN PRO SAMPLES LAB
             </span>
             <div role="tablist" aria-label="Samples Lab tracks" className="flex flex-wrap gap-1.5">
               {(
@@ -129,7 +129,7 @@ function GyraLabInner() {
         </div>
       </div>
 
-      {/* Real Gyra Navbar */}
+      {/* Real Vinsin Navbar */}
       <Navbar isAuthenticated={false} />
 
       <main id="main-content">

@@ -50,20 +50,20 @@ const BRANCHES: readonly BranchSpec[] = [
   {
     id: "chat",
     code: "01",
-    name: "GYRA CHAT",
+    name: "VINSIN CHAT",
     sub: "REASONING & GEN UI",
     endpoint: "POST /API/V1/CHAT",
     desc: "Streams deep thinking, live web grounding, and interactive Generative UI artifacts.",
     leaves: [
-      { name: "Gyra 1.0", role: "Fast daily reasoning & web search" },
-      { name: "SuperGyra 2.0", role: "Deep multi-step thinking & synthesis" },
+      { name: "Vinsin 1.0", role: "Fast daily reasoning & web search" },
+      { name: "SuperVinsin 2.0", role: "Deep multi-step thinking & synthesis" },
       { name: "Gen UI Core", role: "Interactive comparison cards & live widgets" },
     ],
   },
   {
     id: "image",
     code: "02",
-    name: "GYRA IMAGE",
+    name: "VINSIN IMAGE",
     sub: "GEOMETRY-LOCKED I2I",
     endpoint: "POST /API/FAL/PROXY",
     desc: "Studio relighting and Flux synthesis delivered directly into Dashboard Imagine cards.",
@@ -76,7 +76,7 @@ const BRANCHES: readonly BranchSpec[] = [
   {
     id: "video",
     code: "03",
-    name: "GYRA VIDEO",
+    name: "VINSIN VIDEO",
     sub: "720P STUDIO MOTION",
     endpoint: "POST /API/V1/VIDEO",
     desc: "LTX-Video 13B keyframe-anchored 24fps cinema clips with temporal stability.",
@@ -89,12 +89,12 @@ const BRANCHES: readonly BranchSpec[] = [
   {
     id: "audio",
     code: "04",
-    name: "GYRA AUDIO",
+    name: "VINSIN AUDIO",
     sub: "VOICE & WHISPER V3",
     endpoint: "POST /API/V1/VOICE",
     desc: "48kHz neural speech synthesis, real-time voice mode, and Whisper transcription.",
     leaves: [
-      { name: "Gyra Voice", role: "Expressive 48kHz neural speech" },
+      { name: "Vinsin Voice", role: "Expressive 48kHz neural speech" },
       { name: "Whisper v3", role: "Low-latency multilingual transcription" },
       { name: "Read Aloud", role: "Inline chat voice output & waveform" },
     ],
@@ -341,7 +341,7 @@ export function SynapticKeyboardCanopy({
     activeModality,
     phase,
     promptLabel: activePromptLabel,
-    wirePulse: -1, // 0..1 quiet optical pulse traveling from 3D GYRA keyboard -> GYRA CORE
+    wirePulse: -1, // 0..1 quiet optical pulse traveling from 3D VINSIN keyboard -> VINSIN CORE
     branchHeat: { chat: 1, image: 0, video: 0, audio: 0 } as Record<LiveModalityId, number>,
     stageHeat: [0.85, 0.72, 0.6] as [number, number, number],
     kbWireHeat: 0.35,
@@ -407,11 +407,11 @@ export function SynapticKeyboardCanopy({
 
       const nGenvia: OrbNode = {
         id: "genvia",
-        label: "GENVIA",
-        sub: "ROOT · AI COMPANY",
+        label: "VINSIN",
+        sub: "ROOT · AI PLATFORM",
         tier: 0,
-        tierName: "ROOT · PARENT AI COMPANY",
-        desc: "Genvia is the parent AI company powering Gyra's unified models, safety, and global edge.",
+        tierName: "ROOT · AI PLATFORM",
+        desc: "Vinsin is the unified AI platform powering autonomous coding, reasoning models, safety, and global edge.",
         icon: "crest",
         x: cx,
         y: compact ? 42 : 48,
@@ -426,11 +426,11 @@ export function SynapticKeyboardCanopy({
 
       const nCore: OrbNode = {
         id: "core",
-        label: "GYRA CORE",
+        label: "VINSIN CORE",
         sub: "AGENTIC AI ENGINE",
         tier: 1,
-        tierName: "GYRA · AGENTIC AI CORE",
-        desc: "Gyra's autonomous agentic intelligence — orchestrating Chat, Gen UI, Image, Video & Audio.",
+        tierName: "VINSIN · AGENTIC AI CORE",
+        desc: "Vinsin's autonomous agentic intelligence — orchestrating Chat, Gen UI, Image, Video & Audio.",
         icon: "core",
         x: cx,
         y: compact ? 132 : 148,
@@ -446,8 +446,8 @@ export function SynapticKeyboardCanopy({
       nodes.push(nGenvia, nCore);
       edges.push({ from: nGenvia, to: nCore, branch: null, kind: "trunk" });
 
-      // Anchor point where the physical curved wire leaves the right bezel of the left-side 3D GYRA Keyboard!
-      // Always at the LEFT side of GENVIA -> GYRA CORE on Mobile, Tablet, AND Desktop!
+      // Anchor point where the physical curved wire leaves the right bezel of the left-side 3D VINSIN Keyboard!
+      // Always at the LEFT side of GENVIA -> VINSIN CORE on Mobile, Tablet, AND Desktop!
       if (W >= 960) {
         s.kbAnchor = { x: Math.min(312, W * 0.285), y: 108 };
       } else if (W >= 640) {
@@ -471,7 +471,7 @@ export function SynapticKeyboardCanopy({
           label: "ORCHESTRATE",
           code: "02",
           icon: "orchestrate",
-          desc: "Grounds sources, routes SuperGyra 2.0 / Pro Ultra / LTX-13B / Gyra Voice.",
+          desc: "Grounds sources, routes SuperVinsin 2.0 / Pro Ultra / LTX-13B / Vinsin Voice.",
         },
         {
           id: "stage-execute",
@@ -651,7 +651,7 @@ export function SynapticKeyboardCanopy({
         s.coreGimbalAngle -= dt * (0.28 + coreHoverBoost * 0.55 + (coreDragging ? 0.72 : 0));
       }
 
-      // Elastic spring-back physics for GYRA CORE whenever released
+      // Elastic spring-back physics for VINSIN CORE whenever released
       if (!coreDragging) {
         const res = stepSpring2D(s.coreSpring, 0, 0, dt, CORE_RETURN_SPRING);
         s.coreSpring = res.state;
@@ -776,7 +776,7 @@ export function SynapticKeyboardCanopy({
         s.corePos = { x: coreVisPos.x, y: coreVisPos.y };
       }
 
-      // Ultra-quiet hairline architectural polar rings around GYRA CORE home + gentle drift
+      // Ultra-quiet hairline architectural polar rings around VINSIN CORE home + gentle drift
       if (coreNode && coreVisPos) {
         const homeX = coreNode.x + s.parallax.x * 0.25;
         const homeY = coreNode.y + s.parallax.y * 0.25;
@@ -791,7 +791,7 @@ export function SynapticKeyboardCanopy({
           ctx.stroke();
         });
 
-        // Architectural home-anchor reticle & dashed elastic return vector while GYRA CORE is displaced
+        // Architectural home-anchor reticle & dashed elastic return vector while VINSIN CORE is displaced
         if (coreTension > 0.015) {
           const anchorAlpha = Math.min(0.68, 0.18 + coreTension * 0.65);
           ctx.setLineDash([3, 5]);
@@ -823,7 +823,7 @@ export function SynapticKeyboardCanopy({
         ctx.restore();
       }
 
-      // 1. PHYSICAL CURVED BRANCH CONNECTING LEFT-SIDE 3D GYRA KEYBOARD -> GYRA CORE
+      // 1. PHYSICAL CURVED BRANCH CONNECTING LEFT-SIDE 3D VINSIN KEYBOARD -> VINSIN CORE
       if (coreNode && coreVisPos) {
         const kx = s.kbAnchor.x;
         const ky = s.kbAnchor.y;
@@ -847,7 +847,7 @@ export function SynapticKeyboardCanopy({
           ctx.font = `500 8px "JetBrains Mono", ui-monospace, monospace`;
           ctx.fillStyle = "rgba(130, 146, 160, 0.62)";
           ctx.textAlign = "center";
-          ctx.fillText("GYRA KEYBOARD → CORE", mid.x, mid.y - 9);
+          ctx.fillText("VINSIN KEYBOARD → CORE", mid.x, mid.y - 9);
         }
 
         // Restrained keystroke pulses along keyboard wire
@@ -865,7 +865,7 @@ export function SynapticKeyboardCanopy({
           ctx.fill();
         }
 
-        // Single calm optical dot gliding from Keyboard -> GYRA CORE on modality handoff
+        // Single calm optical dot gliding from Keyboard -> VINSIN CORE on modality handoff
         if (s.wirePulse >= 0) {
           s.wirePulse += dt * 0.95;
           if (s.wirePulse <= 1) {
@@ -1068,7 +1068,7 @@ export function SynapticKeyboardCanopy({
           ctx.fill();
         }
 
-        // Precision dual-ring architectural gimbal around GYRA CORE (expands & counter-rotates on hover/drag)
+        // Precision dual-ring architectural gimbal around VINSIN CORE (expands & counter-rotates on hover/drag)
         if (node.id === "core") {
           const ringFocus = Math.max(node.hoverScale, coreTension);
           ctx.save();
@@ -1508,7 +1508,7 @@ export function SynapticKeyboardCanopy({
 
   return (
     <div className="relative">
-      {/* 21-ORB UNBOXED SYNAPTIC CANOPY + SIDE-MOUNTED 3D GYRA KEYBOARD POCKET (ALWAYS AT LEFT SIDE — NEVER ABOVE GENVIA!) */}
+      {/* 21-ORB UNBOXED SYNAPTIC CANOPY + SIDE-MOUNTED 3D VINSIN KEYBOARD POCKET (ALWAYS AT LEFT SIDE — NEVER ABOVE GENVIA!) */}
       <div
         ref={wrapRef}
         data-testid="synaptic-keyboard-canopy"
@@ -1524,10 +1524,10 @@ export function SynapticKeyboardCanopy({
           onPointerLeave={handlePointerLeave}
           className="block h-full w-full select-none"
           style={{ touchAction: "pan-y" }}
-          aria-label="Interactive 21-orb Gyra Synaptic Flow wired from the side-mounted 3D GYRA Keyboard into Chat, Image, Video, and Audio. Hover orbs to trace routes or drag GYRA CORE freely to test elastic return."
+          aria-label="Interactive 21-orb Vinsin Synaptic Flow wired from the side-mounted 3D VINSIN Keyboard into Chat, Image, Video, and Audio. Hover orbs to trace routes or drag VINSIN CORE freely to test elastic return."
         />
 
-        {/* ALWAYS AT LEFT SIDE OF GENVIA -> GYRA CORE (Mobile, Tablet & Desktop!) */}
+        {/* ALWAYS AT LEFT SIDE OF GENVIA -> VINSIN CORE (Mobile, Tablet & Desktop!) */}
         <div className="absolute left-0 top-2 z-20 w-[138px] sm:left-1 sm:top-1 sm:w-[214px] lg:w-[292px] xl:w-[316px]">
           <Interactive3DKeyboard
             compactCorner
@@ -1535,7 +1535,7 @@ export function SynapticKeyboardCanopy({
             activeCharNonce={activeCharNonce}
             enterPulseNonce={enterPulseNonce}
             onKeyTap={onKeyTap}
-            statusLabel="GYRA · DRAG TO TURN 3D"
+            statusLabel="VINSIN · DRAG TO TURN 3D"
           />
         </div>
 

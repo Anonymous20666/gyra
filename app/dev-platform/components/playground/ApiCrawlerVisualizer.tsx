@@ -67,9 +67,9 @@ export interface ApiCrawlerVisualizerProps {
 type ClusterId = "gateway" | "chat" | "reasoning" | "media_gen" | "media_intel" | "ledger";
 
 /**
- * Gyra Precision Telemetry Palette
+ * Vinsin Precision Telemetry Palette
  * Merges Option 03 Precision Radar observability geometry with Telemetry Core's
- * high-contrast colors harmonized to Gyra Playground (#000000 / #09090B / #1F5B7C / #7DD3FC).
+ * high-contrast colors harmonized to Vinsin Playground (#000000 / #09090B / #1F5B7C / #7DD3FC).
  */
 const GYRA_TELEMETRY_THEME = {
   bg: "#03060A",
@@ -112,7 +112,7 @@ export const SAMPLE_QUEUE: CrawlerQueueItem[] = [
     costNote: "Free tier quota",
     payloadSize: "1.4 KB",
     timestamp: "16:45:12",
-    systemPrompt: "You are Gyra, a concise AI infrastructure assistant.",
+    systemPrompt: "You are Vinsin, a concise AI infrastructure assistant.",
     userMessage:
       "Design a TypeScript webhook signature verifier using HMAC-SHA256 with replay protection.",
     stream: true,
@@ -135,7 +135,7 @@ export const SAMPLE_QUEUE: CrawlerQueueItem[] = [
     costNote: "Deep reasoning",
     payloadSize: "3.1 KB",
     timestamp: "16:44:51",
-    systemPrompt: "You are SuperGyra 2.0, an expert distributed systems architect.",
+    systemPrompt: "You are SuperVinsin 2.0, an expert distributed systems architect.",
     userMessage:
       "Compare token bucket vs sliding window rate limiters in Redis for multi-region API gateways.",
     stream: true,
@@ -199,7 +199,7 @@ export const SAMPLE_QUEUE: CrawlerQueueItem[] = [
     ttftMs: 44,
     tokens: 96,
     costLabel: "$2.00",
-    costNote: "SuperGyra voice payload",
+    costNote: "SuperVinsin voice payload",
     payloadSize: "0.8 KB",
     timestamp: "16:39:42",
     systemPrompt: "Warm studio voice cadence at 1.0x speed.",
@@ -265,8 +265,8 @@ interface ClusterDef {
 
 const CLUSTER_DEFS: ClusterDef[] = [
   { id: "gateway", code: "EDGE", label: "GATEWAY & AUTH", cx: 0.2, cy: 0.25, spreadX: 0.11, spreadY: 0.13, count: 16 },
-  { id: "chat", code: "CHAT", label: "GYRA 1.0 INFERENCE", cx: 0.64, cy: 0.2, spreadX: 0.15, spreadY: 0.12, count: 22 },
-  { id: "reasoning", code: "SUPR", label: "SUPERGYRA 2.0", cx: 0.83, cy: 0.44, spreadX: 0.13, spreadY: 0.14, count: 20 },
+  { id: "chat", code: "CHAT", label: "VINSIN 1.0 INFERENCE", cx: 0.64, cy: 0.2, spreadX: 0.15, spreadY: 0.12, count: 22 },
+  { id: "reasoning", code: "SUPR", label: "SUPERVINSIN 2.0", cx: 0.83, cy: 0.44, spreadX: 0.13, spreadY: 0.14, count: 20 },
   { id: "media_gen", code: "GEN", label: "VIDEO & VOICE GPU", cx: 0.28, cy: 0.74, spreadX: 0.14, spreadY: 0.14, count: 18 },
   { id: "media_intel", code: "MED", label: "MEDIA INTELLIGENCE", cx: 0.74, cy: 0.77, spreadX: 0.15, spreadY: 0.13, count: 19 },
   { id: "ledger", code: "LDGR", label: "USAGE & BILLING", cx: 0.5, cy: 0.52, spreadX: 0.1, spreadY: 0.1, count: 13 },
@@ -334,7 +334,7 @@ function buildDenseConstellation(): {
     },
     {
       id: "hub-gyra-1.0",
-      label: "GYRA 1.0 CORE",
+      label: "VINSIN 1.0 CORE",
       role: "Low-latency inference engine · 58ms TTFT streaming",
       cluster: "chat",
       nx: 0.63,
@@ -354,7 +354,7 @@ function buildDenseConstellation(): {
     },
     {
       id: "hub-super-2.0",
-      label: "SUPERGYRA 2.0",
+      label: "SUPERVINSIN 2.0",
       role: "32k deep-reasoning cluster for architecture & code",
       cluster: "reasoning",
       nx: 0.84,
@@ -384,7 +384,7 @@ function buildDenseConstellation(): {
     },
     {
       id: "hub-voice-hd",
-      label: "GYRA VOICE 24K",
+      label: "VINSIN VOICE 24K",
       role: "Real-time neural speech synthesis worker",
       cluster: "media_gen",
       nx: 0.36,
@@ -1234,7 +1234,7 @@ export function ApiCrawlerVisualizer({
     const costNote = isVideo
       ? "Async 720p render"
       : isSuper
-        ? "SuperGyra 2.0 tier"
+        ? "SuperVinsin 2.0 tier"
         : isMedia
           ? "Media extraction"
           : "Free tier quota";
@@ -1305,7 +1305,7 @@ export function ApiCrawlerVisualizer({
 
   const codeLines = useMemo<CodeLineItem[]>(() => {
     const sysPreview = truncateText(
-      activeTrace.systemPrompt || "You are Gyra, a concise AI infrastructure assistant.",
+      activeTrace.systemPrompt || "You are Vinsin, a concise AI infrastructure assistant.",
       34
     );
     const userPreview = truncateText(
@@ -1342,7 +1342,7 @@ export function ApiCrawlerVisualizer({
         num: 4,
         tag: "REQ",
         prefix: `{`,
-        explanation: `JSON request body enters Gyra schema validator.`,
+        explanation: `JSON request body enters Vinsin schema validator.`,
       },
       {
         num: 5,
@@ -1415,7 +1415,7 @@ export function ApiCrawlerVisualizer({
       {
         num: 14,
         tag: "RES",
-        prefix: `// TELEMETRY FILED INTO GYRA BRAIN`,
+        prefix: `// TELEMETRY FILED INTO VINSIN BRAIN`,
         explanation: `Stream closed with [DONE]; spider consolidates exact execution telemetry.`,
       },
       {
@@ -2020,7 +2020,7 @@ export function ApiCrawlerVisualizer({
           ty: touchPt.y,
           spiderX: spider.x,
           spiderY: spider.y,
-          title: inspectedNode.label ?? "GYRA NODE",
+          title: inspectedNode.label ?? "VINSIN NODE",
           metric: liveMeta.metric,
           detail: liveMeta.detail,
           accent: theme.clusterColors[inspectedNode.cluster],
@@ -2518,10 +2518,10 @@ export function ApiCrawlerVisualizer({
 
   return (
     <section
-      aria-label="Gyra Precision Telemetry Crawler"
+      aria-label="Vinsin Precision Telemetry Crawler"
       className="rounded-lg border border-[#1F1F23] bg-[#03060A] overflow-hidden flex flex-col"
     >
-      {/* Unified Gyra Precision Telemetry Header + Animated Spider Icon + Manual Controls */}
+      {/* Unified Vinsin Precision Telemetry Header + Animated Spider Icon + Manual Controls */}
       <div className="px-3 py-2 border-b border-[#18181B] bg-[#07090D] flex flex-wrap items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <div
@@ -2544,7 +2544,7 @@ export function ApiCrawlerVisualizer({
             />
           </div>
           <span className="font-mono text-[11px] font-bold tracking-wider text-[#F4F4F5] uppercase whitespace-nowrap">
-            Gyra Telemetry Crawler
+            Vinsin Telemetry Crawler
           </span>
           <span className="text-[#3F3F46]" aria-hidden="true">
             ·

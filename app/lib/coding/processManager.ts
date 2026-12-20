@@ -194,7 +194,7 @@ export async function runSandboxAndPreviewLifecycleSweep(
       killProcessGroup(proc.child);
       proc.lifecycleState = "suspended";
       proc.logs.push(
-        `[Gyra Preview] Suspended after ${Math.round(effectiveLeaseMs / 60000)}m inactivity — project files and preview configuration preserved.`,
+        `[Vinsin Preview] Suspended after ${Math.round(effectiveLeaseMs / 60000)}m inactivity — project files and preview configuration preserved.`,
       );
       reg.delete(slug);
 
@@ -812,8 +812,8 @@ export async function startWorkspacePreview(
     leaseMs,
     logs: [
       wasSuspended
-        ? `[Gyra Preview] Restoring suspended preview "${command}" on 127.0.0.1:${port}…`
-        : `[Gyra Preview] Starting "${command}" on 127.0.0.1:${port}…`,
+        ? `[Vinsin Preview] Restoring suspended preview "${command}" on 127.0.0.1:${port}…`
+        : `[Vinsin Preview] Starting "${command}" on 127.0.0.1:${port}…`,
     ],
     proxyPath: `/api/coding/preview-proxy/${slug}/`,
     localUrl: `http://127.0.0.1:${port}`,
@@ -905,7 +905,7 @@ export async function startWorkspacePreview(
       proc.httpStatus = probe.status;
       proc.lastActivityAt = readyNow;
       proc.logs.push(
-        `[Gyra Preview] Ready — HTTP ${probe.status} on ${proc.proxyPath} (20m inactivity lease active)`,
+        `[Vinsin Preview] Ready — HTTP ${probe.status} on ${proc.proxyPath} (20m inactivity lease active)`,
       );
       upsertSandboxLease(slug, {
         sandboxState: "active",

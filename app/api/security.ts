@@ -125,7 +125,7 @@ export function jailbreakResponse(): Response {
       error: {
         code: "policy_violation",
         message:
-          "That request goes against Gyra's usage policy. Please rephrase or ask something else.",
+          "That request goes against Vinsin's usage policy. Please rephrase or ask something else.",
       },
     }),
     { status: 400, headers: { "Content-Type": "application/json" } }

@@ -33,15 +33,15 @@ const MODULE_SPECS: Record<CoreModuleId, ModuleSpec> = {
   genvia: {
     id: "genvia",
     code: "L0",
-    tabLabel: "Genvia",
+    tabLabel: "Vinsin",
     kicker: "L0 · Parent AI Company",
-    headline: "Genvia AI Company",
+    headline: "Vinsin",
     summary:
-      "Governs the unified models, safety policies, identity boundaries, and multimodal compute layer powering every Gyra surface.",
+      "Governs the unified models, safety policies, identity boundaries, and multimodal compute layer powering every Vinsin surface.",
     endpoint: "Governance · Policy · Infrastructure",
     specs: [
-      { label: "Ownership", value: "Genvia AI Company · Unified Ecosystem" },
-      { label: "Surfaces", value: "Web · Android · Telegram (@GyraAi) · API" },
+      { label: "Ownership", value: "Vinsin · Unified Ecosystem" },
+      { label: "Surfaces", value: "Web · Android · Telegram · API" },
       { label: "Safety", value: "Server-verified auth, moderation & quotas" },
       { label: "Identity", value: "Single account & unified credits ledger" },
     ],
@@ -56,9 +56,9 @@ const MODULE_SPECS: Record<CoreModuleId, ModuleSpec> = {
       "Every prompt, reference image, video brief, and REST call flows through Understand → Orchestrate → Execute on one shared silicon router.",
     endpoint: "Understand → Orchestrate → Execute",
     specs: [
-      { label: "Reasoning", value: "Gyra 1.0 (fast) · SuperGyra 2.0 (deep)" },
+      { label: "Reasoning", value: "Vinsin 1.0 (fast) · SuperVinsin 2.0 (deep)" },
       { label: "Agents", value: "Atlas · Orion · Architect · Forge · Sentinel · Mentor" },
-      { label: "Image Engine", value: "Flux Dev · Gyra Pro Ultra I2I" },
+      { label: "Image Engine", value: "Flux Dev · Vinsin Pro Ultra I2I" },
       { label: "Video Engine", value: "LTX-Video 13B · 720p · 24 fps · 121 frames" },
     ],
   },
@@ -67,12 +67,12 @@ const MODULE_SPECS: Record<CoreModuleId, ModuleSpec> = {
     code: "01",
     tabLabel: "Chat",
     kicker: "01 · Reasoning & 6-Agent Core",
-    headline: "Gyra Chat",
+    headline: "Vinsin Chat",
     summary:
-      "Fast everyday inference on Gyra 1.0 paired with SuperGyra 2.0 deep reasoning, six-agent engineering pipelines, PDF RAG, vision, and voice.",
+      "Fast everyday inference on Vinsin 1.0 paired with SuperVinsin 2.0 deep reasoning, six-agent engineering pipelines, PDF RAG, vision, and voice.",
     endpoint: "POST /api/v1/chat · /dashboard",
     specs: [
-      { label: "Models", value: "Gyra 1.0 · SuperGyra 2.0" },
+      { label: "Models", value: "Vinsin 1.0 · SuperVinsin 2.0" },
       { label: "Agents", value: "6-stage verified build & security QA pipeline" },
       { label: "Grounding", value: "Live web search, PDFs, codebases & images" },
       { label: "Delivery", value: "Low-latency SSE token streaming" },
@@ -83,13 +83,13 @@ const MODULE_SPECS: Record<CoreModuleId, ModuleSpec> = {
     code: "02",
     tabLabel: "Image",
     kicker: "02 · Synthesis & Geometry-Locked I2I",
-    headline: "Gyra Image",
+    headline: "Vinsin Image",
     summary:
-      "High-resolution text-to-image synthesis via Flux Dev and pixel-registered architectural lighting & scene editing via Gyra Pro Ultra I2I.",
+      "High-resolution text-to-image synthesis via Flux Dev and pixel-registered architectural lighting & scene editing via Vinsin Pro Ultra I2I.",
     endpoint: "POST /api/fal/proxy · Image Tools",
     specs: [
       { label: "Text-to-Image", value: "Flux Dev high-fidelity synthesis" },
-      { label: "Image Edit", value: "Gyra Pro Ultra (geometry-locked I2I)" },
+      { label: "Image Edit", value: "Vinsin Pro Ultra (geometry-locked I2I)" },
       { label: "Workflows", value: "Lighting relights, product studies & UI edits" },
       { label: "Security", value: "Authenticated server-side proxy boundary" },
     ],
@@ -99,7 +99,7 @@ const MODULE_SPECS: Record<CoreModuleId, ModuleSpec> = {
     code: "03",
     tabLabel: "Video",
     kicker: "03 · Cinematic 720p Studio Motion",
-    headline: "Gyra Video",
+    headline: "Vinsin Video",
     summary:
       "Direct 720p, 24 fps clips from text or attached Reference Frame 001 with 16:9 and 9:16 framing inside an async Studio render queue.",
     endpoint: "POST /api/v1/video/generate · /studio",
@@ -115,7 +115,7 @@ const MODULE_SPECS: Record<CoreModuleId, ModuleSpec> = {
     code: "04",
     tabLabel: "API",
     kicker: "04 · OpenAI-Compat REST & Media",
-    headline: "Gyra API Platform",
+    headline: "Vinsin API Platform",
     summary:
       "Drop-in OpenAI-compatible chat completions, voice synthesis, Whisper transcription, video queues, and media extraction under scoped keys.",
     endpoint: "https://gyra.ng/api/v1/*",
@@ -370,7 +370,7 @@ export function ArchitectureBand({ routeBase = "" }: ArchitectureBandProps) {
               <span className="font-bold text-[#0B1218] dark:text-white">Every product runs on it.</span>
             </h2>
             <p className="mt-4 max-w-[58ch] text-[15.5px] leading-[1.6] text-[#4A5B6B] dark:text-[#9A9A9A]">
-              Built by Genvia AI Company as a unified ecosystem — click any 3D stratum or product
+              Built by Vinsin as a unified ecosystem — click any 3D stratum or product
               plinth to inspect how requests travel through one engineered core.
             </p>
           </div>
@@ -432,8 +432,8 @@ export function ArchitectureBand({ routeBase = "" }: ArchitectureBandProps) {
               aria-labelledby="gyra-arch-svg-title"
             >
               <title id="gyra-arch-svg-title">
-                Living 3D isometric machined silicon architecture of Gyra: Genvia parent crest
-                above, Gyra Intelligence Core silicon wafer in middle, and four elevated product
+                Living 3D isometric machined silicon architecture of Vinsin: Vinsin AI root crest
+                above, Vinsin Intelligence Core silicon wafer in middle, and four elevated product
                 plinths below.
               </title>
               <defs>
@@ -500,7 +500,7 @@ export function ArchitectureBand({ routeBase = "" }: ArchitectureBandProps) {
                   fontSize="9"
                   letterSpacing="2"
                 >
-                  GYRA UNIFIED RUNTIME FABRIC · WEB · ANDROID · TELEGRAM · REST API V1
+                  VINSIN UNIFIED RUNTIME FABRIC · WEB · ANDROID · TELEGRAM · REST API V1
                 </text>
               </g>
 
@@ -513,7 +513,7 @@ export function ArchitectureBand({ routeBase = "" }: ArchitectureBandProps) {
                 style={{ opacity: exploded ? 1 : 0, transition: "opacity 320ms ease" }}
               >
                 <line x1="556" y1="64" x2="668" y2="64" stroke="#366B8B" strokeDasharray="3 3" />
-                <text x="674" y="67">L0 · GENVIA PARENT</text>
+                <text x="674" y="67">L0 · VINSIN CORE</text>
 
                 <line x1="668" y1="255" x2="710" y2="255" stroke="#366B8B" strokeDasharray="3 3" />
                 <text x="716" y="258">L1 · CORE WAFER</text>
@@ -613,7 +613,7 @@ export function ArchitectureBand({ routeBase = "" }: ArchitectureBandProps) {
                 onMouseLeave={() => setHoveredId((prev) => (prev === "genvia" ? null : prev))}
                 role="button"
                 tabIndex={0}
-                aria-label="Inspect Genvia Parent AI Company"
+                aria-label="Inspect Vinsin AI Company"
                 onKeyDown={(e) => {
                   if (e.key === "Enter" || e.key === " ") {
                     e.preventDefault();
@@ -637,14 +637,14 @@ export function ArchitectureBand({ routeBase = "" }: ArchitectureBandProps) {
                 <polygon points="554,83 410,130 410,145 554,98" fill="#061018" stroke="#183244" strokeWidth="1" />
                 <polygon points="410,48 524,83 410,118 296,83" fill="none" stroke="#2F6280" strokeWidth="0.9" strokeDasharray="3 3" />
                 <text x="410" y="80" textAnchor="middle" fill="#FFFFFF" fontFamily="Barlow Semi Condensed, sans-serif" fontWeight="700" fontSize="20" letterSpacing="3.4">
-                  GENVIA
+                  VINSIN
                 </text>
                 <text x="410" y="98" textAnchor="middle" fill="#8EC2DF" fontFamily="JetBrains Mono, monospace" fontSize="9.5" letterSpacing="1.8">
                   PARENT AI COMPANY
                 </text>
               </g>
 
-              {/* STRATUM 1: GYRA INTELLIGENCE CORE MACHINED WAFER (HOVER LIFT + FREE DRAG & ELASTIC RETURN) */}
+              {/* STRATUM 1: VINSIN INTELLIGENCE CORE MACHINED WAFER (HOVER LIFT + FREE DRAG & ELASTIC RETURN) */}
               {Math.hypot(waferOffset.x, waferOffset.y) > 2 && (
                 <g className="pointer-events-none" opacity="0.55">
                   <polygon
@@ -675,7 +675,7 @@ export function ArchitectureBand({ routeBase = "" }: ArchitectureBandProps) {
                 onMouseLeave={() => setHoveredId((prev) => (prev === "core" ? null : prev))}
                 role="button"
                 tabIndex={0}
-                aria-label="Inspect or drag Gyra Intelligence Core Wafer"
+                aria-label="Inspect or drag Vinsin Intelligence Core Wafer"
                 onKeyDown={(e) => {
                   if (e.key === "Enter" || e.key === " ") {
                     e.preventDefault();
@@ -749,7 +749,7 @@ export function ArchitectureBand({ routeBase = "" }: ArchitectureBandProps) {
                 />
 
                 <text x="530" y="232" textAnchor="middle" fill="#D4ECF9" fontFamily="Barlow Semi Condensed, sans-serif" fontWeight="700" fontSize="14" letterSpacing="2.2">
-                  GYRA CORE
+                  VINSIN CORE
                 </text>
                 <text x="530" y="245" textAnchor="middle" fill="#8EC2DF" fontFamily="JetBrains Mono, monospace" fontSize="8.5" letterSpacing="1.4">
                   SILICON ROUTER
@@ -764,10 +764,10 @@ export function ArchitectureBand({ routeBase = "" }: ArchitectureBandProps) {
                 }}
               >
                 {[
-                  { id: "chat" as const, cx: 172, cy: 450, title: "GYRA CHAT", sub: "6-AGENT CORE" },
-                  { id: "image" as const, cx: 326, cy: 506, title: "GYRA IMAGE", sub: "PRO ULTRA I2I" },
-                  { id: "video" as const, cx: 494, cy: 506, title: "GYRA VIDEO", sub: "LTX-VIDEO 720P" },
-                  { id: "api" as const, cx: 648, cy: 450, title: "GYRA API", sub: "OPENAI V1 + MEDIA" },
+                  { id: "chat" as const, cx: 172, cy: 450, title: "VINSIN CHAT", sub: "6-AGENT CORE" },
+                  { id: "image" as const, cx: 326, cy: 506, title: "VINSIN IMAGE", sub: "PRO ULTRA I2I" },
+                  { id: "video" as const, cx: 494, cy: 506, title: "VINSIN VIDEO", sub: "LTX-VIDEO 720P" },
+                  { id: "api" as const, cx: 648, cy: 450, title: "VINSIN API", sub: "OPENAI V1 + MEDIA" },
                 ].map((m) => {
                   const isAct = activeId === m.id;
                   const topPts = `${m.cx},${m.cy - 32} ${m.cx + 96},${m.cy} ${m.cx},${m.cy + 32} ${m.cx - 96},${m.cy}`;
@@ -833,7 +833,7 @@ export function ArchitectureBand({ routeBase = "" }: ArchitectureBandProps) {
               {/* Clean 6-item Architectural Layer/Module Tab Strip */}
               <div
                 role="tablist"
-                aria-label="Gyra 3D architecture modules"
+                aria-label="Vinsin 3D architecture modules"
                 className="grid grid-cols-3 border border-[#D4DFE9] bg-[#F4F7FA] sm:grid-cols-6 dark:border-[#192836] dark:bg-[#04090F]"
               >
                 {(["genvia", "core", "chat", "image", "video", "api"] as const).map((id) => {
@@ -897,7 +897,7 @@ export function ArchitectureBand({ routeBase = "" }: ArchitectureBandProps) {
                 href={resolveGyraRoute("/about", routeBase)}
                 className="font-mono-tech inline-flex items-center gap-2 text-[11.5px] tracking-[0.1em] text-[#0B1218] uppercase underline decoration-[#1B587A] underline-offset-4 transition-colors hover:text-[#1B587A] dark:text-white dark:decoration-[#5B9EC2] dark:hover:text-[#5B9EC2]"
               >
-                About Genvia AI Company →
+                About Vinsin →
               </a>
             </div>
           </div>

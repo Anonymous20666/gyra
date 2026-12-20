@@ -1,5 +1,6 @@
 "use client";
 
+import { VinsinMark } from "@/app/components/VinsinBrand";
 import type { SimpleIcon } from "simple-icons";
 import {
   siAnthropic,
@@ -593,8 +594,15 @@ export function BrandLogo({
       />
     );
   }
-  if (key.includes("gyra")) {
-    return <Sparkles style={{ width: size, height: size }} className={`shrink-0 text-sky-400 ${className}`} />;
+  if (key.includes("vinsin") || key.includes("gyra")) {
+    return (
+      <VinsinMark
+        size={size}
+        variant="mark"
+        tone={dark ? "dark" : "light"}
+        className={className}
+      />
+    );
   }
   return <Server style={{ width: size, height: size }} className={`shrink-0 text-sky-400 ${className}`} />;
 }

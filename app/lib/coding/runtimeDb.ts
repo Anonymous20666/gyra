@@ -1,6 +1,5 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
-import { createRequire } from "node:module";
 import path from "node:path";
 import type { AgentRun } from "@/app/design-lab/data/prototypeEngine";
 import { VPS_WORKSPACES_ROOT, sanitizeConversationId, sanitizeProjectSlug } from "./vpsFs";
@@ -80,6 +79,8 @@ export interface DurableTerminalJobRecord {
   id: string;
   clientRequestId: string;
   projectSlug: string;
+  conversationId: string;
+  cwd: string;
   userId: string;
   command: string;
   status: "running" | "completed" | "failed" | "cancelled";
@@ -149,12 +150,16 @@ function openRuntimeDb(): SqliteDatabaseLike {
   }
 
   fs.mkdirSync(/*turbopackIgnore: true*/ RUNTIME_DIR, { recursive: true });
-  const req = createRequire(import.meta.url);
-  // Load Node 22 built-in SQLite dynamically so Next.js bundler doesn't choke on `node:sqlite`
-  const modName = "node:" + "sqlite";
-  const sqliteMod = req(modName) as {
+  // Load Node 22 built-in SQLite via process.getBuiltinModule so Next.js webpack never rewrites `node:sqlite`
+  const getBuiltin = (process as unknown as {
+    getBuiltinModule?: (id: string) => unknown;
+  }).getBuiltinModule;
+  const sqliteMod = (getBuiltin ? getBuiltin("node:sqlite") : null) as {
     DatabaseSync: new (filename: string) => SqliteDatabaseLike;
-  };
+  } | null;
+  if (!sqliteMod?.DatabaseSync) {
+    throw new Error("Node 22 built-in node:sqlite module is unavailable in this runtime.");
+  }
   const db = new sqliteMod.DatabaseSync(RUNTIME_DB_PATH);
   db.exec(`
     PRAGMA journal_mode = WAL;
@@ -172,7 +177,7 @@ function openRuntimeDb(): SqliteDatabaseLike {
       mode TEXT NOT NULL DEFAULT 'build',
       autonomy TEXT NOT NULL DEFAULT 'balanced',
       model_id TEXT NOT NULL DEFAULT '',
-      model_label TEXT NOT NULL DEFAULT 'Gyra Max',
+      model_label TEXT NOT NULL DEFAULT 'Vinsin Max',
       status TEXT NOT NULL DEFAULT 'running',
       execution_phase TEXT NOT NULL DEFAULT 'active',
       last_seq INTEGER NOT NULL DEFAULT 0,
@@ -262,7 +267,61 @@ function openRuntimeDb(): SqliteDatabaseLike {
       turn_count INTEGER NOT NULL DEFAULT 0,
       updated_at INTEGER NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS audit_events (
+      id TEXT PRIMARY KEY,
+      task_id TEXT NOT NULL DEFAULT '',
+      conversation_id TEXT NOT NULL DEFAULT '',
+      project_slug TEXT NOT NULL DEFAULT '',
+      user_id TEXT NOT NULL DEFAULT '',
+      category TEXT NOT NULL,
+      action TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'ok',
+      summary TEXT NOT NULL DEFAULT '',
+      details_json TEXT NOT NULL DEFAULT '{}',
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_audit_events_proj_time ON audit_events(project_slug, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_audit_events_task_time ON audit_events(task_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_audit_events_cat_time ON audit_events(category, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_audit_events_user_time ON audit_events(user_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS task_usage (
+      task_id TEXT PRIMARY KEY,
+      conversation_id TEXT NOT NULL DEFAULT '',
+      project_slug TEXT NOT NULL DEFAULT '',
+      prompt_tokens INTEGER NOT NULL DEFAULT 0,
+      completion_tokens INTEGER NOT NULL DEFAULT 0,
+      total_tokens INTEGER NOT NULL DEFAULT 0,
+      source TEXT NOT NULL DEFAULT 'estimated',
+      estimated_cost_usd REAL NOT NULL DEFAULT 0,
+      tool_calls INTEGER NOT NULL DEFAULT 0,
+      steps_used INTEGER NOT NULL DEFAULT 0,
+      budget_exhausted INTEGER NOT NULL DEFAULT 0,
+      budget_reason TEXT,
+      by_model_json TEXT NOT NULL DEFAULT '[]',
+      updated_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_task_usage_conv ON task_usage(conversation_id, updated_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_task_usage_proj ON task_usage(project_slug, updated_at DESC);
   `);
+
+  // Safe idempotent schema migrations preserving all existing workspace/task history
+  ensureColumn(db, "terminal_jobs", "conversation_id", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "terminal_jobs", "cwd", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "conversation_digests", "user_id", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "task_usage", "user_id", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "sandbox_leases", "owner_user_id", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "sandbox_leases", "conversation_id", "TEXT NOT NULL DEFAULT ''");
+  try {
+    db.exec(`
+      CREATE INDEX IF NOT EXISTS idx_terminal_jobs_conv ON terminal_jobs(conversation_id, started_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_tool_ops_dedup ON tool_operations(task_id, tool_name, args_hash);
+      CREATE INDEX IF NOT EXISTS idx_task_usage_user ON task_usage(user_id, updated_at DESC);
+    `);
+  } catch {
+    // non-fatal
+  }
 
   globalThis.__gyraRuntimeDb = db;
   return db;
@@ -288,7 +347,7 @@ function mapTaskRow(row: Record<string, unknown>): DurableAgentTaskRecord {
     mode: String(row.mode ?? "build"),
     autonomy: String(row.autonomy ?? "balanced"),
     modelId: String(row.model_id ?? ""),
-    modelLabel: String(row.model_label ?? "Gyra Max"),
+    modelLabel: String(row.model_label ?? "Vinsin Max"),
     status: String(row.status) as DurableTaskStatus,
     executionPhase: String(row.execution_phase ?? "active"),
     lastSeq: Number(row.last_seq ?? 0),
@@ -303,11 +362,24 @@ function mapTaskRow(row: Record<string, unknown>): DurableAgentTaskRecord {
   };
 }
 
+function ensureColumn(db: SqliteDatabaseLike, table: string, column: string, definition: string): void {
+  try {
+    const cols = db.prepare(`PRAGMA table_info(${table})`).all();
+    if (!cols.some((c: Record<string, unknown>) => String(c.name) === column)) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+    }
+  } catch {
+    // non-fatal on read-only/existing migration
+  }
+}
+
 function mapTerminalJobRow(row: Record<string, unknown>): DurableTerminalJobRecord {
   return {
     id: String(row.id),
     clientRequestId: String(row.client_request_id),
     projectSlug: String(row.project_slug),
+    conversationId: String(row.conversation_id ?? ""),
+    cwd: String(row.cwd ?? ""),
     userId: String(row.user_id ?? ""),
     command: String(row.command),
     status: String(row.status) as DurableTerminalJobRecord["status"],
@@ -600,7 +672,7 @@ export function listConversationTasks(params: {
     args.push(slug);
   }
   if (uid) {
-    where += " AND (user_id = ? OR user_id = '')";
+    where += " AND user_id = ?";
     args.push(uid);
   }
 
@@ -674,6 +746,75 @@ export function recordDurableToolOpFinish(input: {
     Date.now(),
     input.id,
   );
+}
+
+export function hashToolArgs(args: unknown): string {
+  return crypto
+    .createHash("sha256")
+    .update(JSON.stringify(args ?? {}))
+    .digest("hex")
+    .slice(0, 16);
+}
+
+/**
+ * Checks whether an identical non-idempotent tool operation already completed
+ * inside this durable task (prevents duplicate execution across fallback/retry).
+ */
+export function findCompletedToolOp(
+  taskId: string,
+  toolName: string,
+  args: unknown,
+): DurableToolOpRecord | null {
+  if (!taskId || !toolName) return null;
+  const db = openRuntimeDb();
+  const hash = hashToolArgs(args);
+  const r = db
+    .prepare(
+      `SELECT * FROM tool_operations
+       WHERE task_id = ? AND tool_name = ? AND args_hash = ? AND status = 'completed'
+       ORDER BY finished_at DESC LIMIT 1`,
+    )
+    .get(taskId, toolName, hash);
+  if (!r) return null;
+  return {
+    id: String(r.id),
+    taskId: String(r.task_id),
+    toolName: String(r.tool_name),
+    projectSlug: String(r.project_slug),
+    argsHash: String(r.args_hash),
+    idempotent: Boolean(r.idempotent),
+    status: String(r.status) as DurableToolOpRecord["status"],
+    resultSummary: typeof r.result_summary === "string" ? r.result_summary : null,
+    startedAt: Number(r.started_at),
+    finishedAt: typeof r.finished_at === "number" ? r.finished_at : null,
+  };
+}
+
+/**
+ * Prunes raw high-frequency token events from older completed tasks while keeping
+ * their persisted final snapshot_json intact so runtime.db stays fast and bounded.
+ */
+export function pruneCompletedTaskEvents(keepRecentTasks = 40): number {
+  const db = openRuntimeDb();
+  try {
+    const oldTasks = db
+      .prepare(
+        `SELECT id FROM agent_tasks
+         WHERE status IN ('completed', 'failed', 'cancelled')
+         ORDER BY completed_at DESC
+         LIMIT -1 OFFSET ?`,
+      )
+      .all(Math.max(10, keepRecentTasks));
+    let removed = 0;
+    const delStmt = db.prepare("DELETE FROM task_events WHERE task_id = ?");
+    for (const row of oldTasks) {
+      const res = delStmt.run(String(row.id));
+      removed += Number(res.changes ?? 0);
+    }
+    return removed;
+  } catch {
+    return 0;
+  }
 }
 
 export function listTaskToolOperations(taskId: string): DurableToolOpRecord[] {
@@ -772,7 +913,7 @@ export function recoverOrphanedTasksOnBoot(currentPid: number): {
   let recoveredTerminals = 0;
   for (const job of runningTerms) {
     if (isPidAlive(job.pid)) continue;
-    finishDurableTerminalJob(job.id, -1, "\n[Gyra Runtime] Command process exited during worker restart.");
+    finishDurableTerminalJob(job.id, -1, "\n[Vinsin Runtime] Command process exited during worker restart.");
     recoveredTerminals += 1;
   }
 
@@ -784,11 +925,15 @@ export function recoverOrphanedTasksOnBoot(currentPid: number): {
 export function createOrGetDurableTerminalJob(input: {
   clientRequestId?: string;
   projectSlug: string;
+  conversationId?: string;
+  cwd?: string;
   userId?: string;
   command: string;
 }): { job: DurableTerminalJobRecord; deduplicated: boolean } {
   const db = openRuntimeDb();
   const slug = sanitizeProjectSlug(input.projectSlug);
+  const convId = sanitizeConversationId(input.conversationId);
+  const cwd = (input.cwd || "").trim().replace(/^\/+/, "").slice(0, 200);
   const reqId = (input.clientRequestId || "").trim() || `term-${crypto.randomUUID()}`;
 
   const existing = db
@@ -802,13 +947,42 @@ export function createOrGetDurableTerminalJob(input: {
   const id = `tjob-${now}-${crypto.randomBytes(3).toString("hex")}`;
   db.prepare(
     `INSERT INTO terminal_jobs (
-      id, client_request_id, project_slug, user_id, command, status, pid, exit_code, output_text, last_seq, started_at, ended_at
-    ) VALUES (?, ?, ?, ?, ?, 'running', NULL, NULL, '', 0, ?, NULL)`,
-  ).run(id, reqId, slug, input.userId || "", input.command, now);
+      id, client_request_id, project_slug, conversation_id, cwd, user_id, command, status, pid, exit_code, output_text, last_seq, started_at, ended_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, 'running', NULL, NULL, '', 0, ?, NULL)`,
+  ).run(id, reqId, slug, convId, cwd, input.userId || "", input.command, now);
 
   touchSandboxWorkspaceActivity(slug);
   const row = db.prepare("SELECT * FROM terminal_jobs WHERE id = ?").get(id);
   return { job: mapTerminalJobRow(row!), deduplicated: false };
+}
+
+export function cancelDurableTerminalJob(jobId: string, note = "\n[Stopped by user]\n"): DurableTerminalJobRecord | null {
+  const db = openRuntimeDb();
+  const row = db.prepare("SELECT * FROM terminal_jobs WHERE id = ?").get(jobId);
+  if (!row) return null;
+  const job = mapTerminalJobRow(row);
+  if (job.pid) {
+    try {
+      process.kill(-job.pid, "SIGTERM");
+    } catch {
+      try {
+        process.kill(job.pid, "SIGTERM");
+      } catch {
+        // already exited
+      }
+    }
+  }
+  const now = Date.now();
+  const nextSeq = job.lastSeq + 1;
+  const nextOut = `${job.outputText}${note}`.slice(-64_000);
+  db.prepare(
+    "INSERT INTO terminal_events (job_id, seq, stream, text, created_at) VALUES (?, ?, 'exit', ?, ?)",
+  ).run(jobId, nextSeq, JSON.stringify({ exitCode: 130, cancelled: true }), now);
+  db.prepare(
+    "UPDATE terminal_jobs SET status = 'cancelled', exit_code = 130, output_text = ?, last_seq = ?, ended_at = ? WHERE id = ?",
+  ).run(nextOut, nextSeq, now, jobId);
+  const updated = db.prepare("SELECT * FROM terminal_jobs WHERE id = ?").get(jobId);
+  return updated ? mapTerminalJobRow(updated) : null;
 }
 
 export function setDurableTerminalJobPid(jobId: string, pid: number | null): void {
@@ -896,14 +1070,26 @@ export function getDurableTerminalEventsAfter(
 export function listProjectTerminalJobs(
   rawSlug: string,
   limit = 15,
+  opts?: { conversationId?: string; userId?: string },
 ): DurableTerminalJobRecord[] {
   const db = openRuntimeDb();
   const slug = sanitizeProjectSlug(rawSlug);
+  const clauses = ["project_slug = ?"];
+  const args: unknown[] = [slug];
+  const convId = sanitizeConversationId(opts?.conversationId);
+  if (convId && convId !== "all") {
+    clauses.push("conversation_id = ?");
+    args.push(convId);
+  }
+  if (opts?.userId) {
+    clauses.push("user_id = ?");
+    args.push(opts.userId);
+  }
   const rows = db
     .prepare(
-      "SELECT * FROM terminal_jobs WHERE project_slug = ? ORDER BY started_at DESC LIMIT ?",
+      `SELECT * FROM terminal_jobs WHERE ${clauses.join(" AND ")} ORDER BY started_at DESC LIMIT ?`,
     )
-    .all(slug, Math.max(1, Math.min(50, limit)));
+    .all(...args, Math.max(1, Math.min(50, limit)));
   return rows.map(mapTerminalJobRow);
 }
 
@@ -1123,4 +1309,262 @@ export function appendConversationDigestEntry(
     turnCount: nextTurnCount,
     updatedAt: now,
   };
+}
+
+/* ==================== UNIFIED AUDIT LOG & REAL TASK USAGE ==================== */
+
+export type AuditEventCategory =
+  | "command"
+  | "file"
+  | "tool"
+  | "checkpoint"
+  | "test"
+  | "subagent"
+  | "approval"
+  | "recovery"
+  | "security"
+  | "hook"
+  | "feedback"
+  | "budget";
+
+export interface AuditEventRecord {
+  id: string;
+  taskId: string;
+  conversationId: string;
+  projectSlug: string;
+  userId: string;
+  category: AuditEventCategory;
+  action: string;
+  status: "ok" | "error" | "warn" | "blocked";
+  summary: string;
+  details: Record<string, unknown>;
+  createdAt: number;
+}
+
+export function appendAuditEvent(input: {
+  taskId?: string;
+  conversationId?: string;
+  projectSlug?: string;
+  userId?: string;
+  category: AuditEventCategory;
+  action: string;
+  status?: "ok" | "error" | "warn" | "blocked";
+  summary: string;
+  details?: Record<string, unknown>;
+}): AuditEventRecord {
+  const db = openRuntimeDb();
+  const id = `aud-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`;
+  const createdAt = Date.now();
+  const record: AuditEventRecord = {
+    id,
+    taskId: input.taskId || "",
+    conversationId: sanitizeConversationId(input.conversationId) || "",
+    projectSlug: input.projectSlug ? sanitizeProjectSlug(input.projectSlug) : "",
+    userId: input.userId || "",
+    category: input.category,
+    action: input.action.slice(0, 120),
+    status: input.status ?? "ok",
+    summary: input.summary.slice(0, 600),
+    details: input.details ?? {},
+    createdAt,
+  };
+  try {
+    db.prepare(
+      `INSERT INTO audit_events (id, task_id, conversation_id, project_slug, user_id, category, action, status, summary, details_json, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      record.id,
+      record.taskId,
+      record.conversationId,
+      record.projectSlug,
+      record.userId,
+      record.category,
+      record.action,
+      record.status,
+      record.summary,
+      JSON.stringify(record.details).slice(0, 16_000),
+      record.createdAt,
+    );
+  } catch {
+    // Non-fatal: audit log write must never break agent execution
+  }
+  return record;
+}
+
+export function queryAuditEvents(params?: {
+  q?: string;
+  projectSlug?: string;
+  taskId?: string;
+  conversationId?: string;
+  userId?: string;
+  category?: string;
+  status?: string;
+  limit?: number;
+  offset?: number;
+}): { events: AuditEventRecord[]; total: number } {
+  const db = openRuntimeDb();
+  const clauses: string[] = [];
+  const args: unknown[] = [];
+
+  if (params?.userId) {
+    clauses.push("user_id = ?");
+    args.push(params.userId.trim());
+  }
+  if (params?.projectSlug) {
+    clauses.push("project_slug = ?");
+    args.push(sanitizeProjectSlug(params.projectSlug));
+  }
+  if (params?.taskId) {
+    clauses.push("task_id = ?");
+    args.push(params.taskId.trim());
+  }
+  if (params?.conversationId) {
+    clauses.push("conversation_id = ?");
+    args.push(sanitizeConversationId(params.conversationId));
+  }
+  if (params?.category) {
+    clauses.push("category = ?");
+    args.push(params.category.trim());
+  }
+  if (params?.status) {
+    clauses.push("status = ?");
+    args.push(params.status.trim());
+  }
+  if (params?.q && params.q.trim()) {
+    const like = `%${params.q.trim()}%`;
+    clauses.push("(summary LIKE ? OR action LIKE ? OR details_json LIKE ?)");
+    args.push(like, like, like);
+  }
+
+  const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
+  const limit = Math.min(200, Math.max(1, params?.limit ?? 80));
+  const offset = Math.max(0, params?.offset ?? 0);
+
+  const countRow = db
+    .prepare(`SELECT COUNT(*) AS cnt FROM audit_events ${whereSql}`)
+    .get(...args) as Record<string, unknown> | undefined;
+  const total = Number(countRow?.cnt ?? 0);
+
+  const rows = db
+    .prepare(
+      `SELECT * FROM audit_events ${whereSql} ORDER BY created_at DESC LIMIT ? OFFSET ?`,
+    )
+    .all(...args, limit, offset);
+
+  const events: AuditEventRecord[] = rows.map((row) => ({
+    id: String(row.id),
+    taskId: String(row.task_id ?? ""),
+    conversationId: String(row.conversation_id ?? ""),
+    projectSlug: String(row.project_slug ?? ""),
+    userId: String(row.user_id ?? ""),
+    category: String(row.category) as AuditEventCategory,
+    action: String(row.action ?? ""),
+    status: String(row.status ?? "ok") as AuditEventRecord["status"],
+    summary: String(row.summary ?? ""),
+    details: safeJsonParse<Record<string, unknown>>(row.details_json, {}),
+    createdAt: Number(row.created_at ?? 0),
+  }));
+
+  return { events, total };
+}
+
+export interface PersistedTaskUsageRecord {
+  taskId: string;
+  conversationId: string;
+  projectSlug: string;
+  userId?: string;
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  source: "reported" | "mixed" | "estimated";
+  estimatedCostUsd: number;
+  toolCalls: number;
+  stepsUsed: number;
+  budgetExhausted: boolean;
+  budgetReason: string | null;
+  byModel: Array<{
+    model: string;
+    provider: string;
+    promptTokens: number;
+    completionTokens: number;
+    totalTokens: number;
+    source: "reported" | "estimated";
+    estimatedCostUsd: number;
+    calls: number;
+  }>;
+  updatedAt: number;
+}
+
+export function upsertTaskUsageRecord(record: Omit<PersistedTaskUsageRecord, "updatedAt">): void {
+  const db = openRuntimeDb();
+  const now = Date.now();
+  try {
+    db.prepare(
+      `INSERT OR REPLACE INTO task_usage
+       (task_id, conversation_id, project_slug, user_id, prompt_tokens, completion_tokens, total_tokens, source, estimated_cost_usd, tool_calls, steps_used, budget_exhausted, budget_reason, by_model_json, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      record.taskId,
+      sanitizeConversationId(record.conversationId) || "",
+      record.projectSlug ? sanitizeProjectSlug(record.projectSlug) : "",
+      (record.userId || "").trim(),
+      Math.round(record.promptTokens),
+      Math.round(record.completionTokens),
+      Math.round(record.totalTokens),
+      record.source,
+      record.estimatedCostUsd,
+      record.toolCalls,
+      record.stepsUsed,
+      record.budgetExhausted ? 1 : 0,
+      record.budgetReason,
+      JSON.stringify(record.byModel ?? []),
+      now,
+    );
+  } catch {
+    // non-fatal
+  }
+}
+
+export function listTaskUsageRecords(params?: {
+  conversationId?: string;
+  projectSlug?: string;
+  userId?: string;
+  limit?: number;
+}): PersistedTaskUsageRecord[] {
+  const db = openRuntimeDb();
+  const clauses: string[] = [];
+  const args: unknown[] = [];
+  if (params?.userId) {
+    clauses.push("user_id = ?");
+    args.push(params.userId.trim());
+  }
+  if (params?.conversationId) {
+    clauses.push("conversation_id = ?");
+    args.push(sanitizeConversationId(params.conversationId));
+  }
+  if (params?.projectSlug) {
+    clauses.push("project_slug = ?");
+    args.push(sanitizeProjectSlug(params.projectSlug));
+  }
+  const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
+  const limit = Math.min(100, Math.max(1, params?.limit ?? 40));
+  const rows = db
+    .prepare(`SELECT * FROM task_usage ${whereSql} ORDER BY updated_at DESC LIMIT ?`)
+    .all(...args, limit);
+  return rows.map((row) => ({
+    taskId: String(row.task_id),
+    conversationId: String(row.conversation_id ?? ""),
+    projectSlug: String(row.project_slug ?? ""),
+    promptTokens: Number(row.prompt_tokens ?? 0),
+    completionTokens: Number(row.completion_tokens ?? 0),
+    totalTokens: Number(row.total_tokens ?? 0),
+    source: String(row.source ?? "estimated") as PersistedTaskUsageRecord["source"],
+    estimatedCostUsd: Number(row.estimated_cost_usd ?? 0),
+    toolCalls: Number(row.tool_calls ?? 0),
+    stepsUsed: Number(row.steps_used ?? 0),
+    budgetExhausted: Number(row.budget_exhausted ?? 0) === 1,
+    budgetReason: typeof row.budget_reason === "string" ? row.budget_reason : null,
+    byModel: safeJsonParse(row.by_model_json, []),
+    updatedAt: Number(row.updated_at ?? 0),
+  }));
 }

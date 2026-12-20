@@ -965,7 +965,7 @@ export function CodeMirrorSurface({
                 }}
                 placeholder={
                   selectionComposer === "ask"
-                    ? "What should Gyra change or explain here?"
+                    ? "What should Vinsin change or explain here?"
                     : "Write code review comment for these lines…"
                 }
                 className={`w-full rounded-lg border px-2.5 py-1.5 text-[11.5px] outline-none ${
@@ -1274,7 +1274,7 @@ export function CodeMirrorSurface({
           <button
             type="button"
             onClick={() => openComposerForCurrentLineOrSelection("ask")}
-            title="Call Gyra Agent to current line or selection (⌘L)"
+            title="Call Vinsin Agent to current line or selection (⌘L)"
             className="inline-flex items-center gap-1 text-sky-400 hover:text-sky-300 cursor-pointer"
           >
             <Sparkles className="h-3 w-3" />

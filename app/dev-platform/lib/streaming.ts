@@ -28,7 +28,7 @@ export interface ParsedSseResult {
 
 /**
  * Parses arbitrary incoming SSE chunks (including split TCP frames) for both
- * Gyra native `{ token }` and OpenAI-compatible `{ choices: [{ delta: { content } }] }` streams.
+ * Vinsin native `{ token }` and OpenAI-compatible `{ choices: [{ delta: { content } }] }` streams.
  */
 export function parseSseChunk(buffer: string, incoming: string): ParsedSseResult {
   const combined = buffer + incoming;

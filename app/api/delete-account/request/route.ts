@@ -34,13 +34,13 @@ export async function POST(req: Request) {
     const safeEmail = escapeHtml(email);
 
     const { error } = await getResend().emails.send({
-      from: "Gyra Security <security@updates.gyra.ng>",
+      from: "Vinsin Security <security@updates.gyra.ng>",
       to: [email],
-      subject: "Confirm permanent deletion of your Gyra account",
+      subject: "Confirm permanent deletion of your Vinsin account",
       html: `
         <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; margin: 0 auto; background-color: #09090B; color: #F4F4F5; padding: 36px 28px; border-radius: 12px; border: 1px solid #27272A;">
           <div style="margin-bottom: 24px; padding-bottom: 16px; border-bottom: 1px solid #27272A;">
-            <span style="font-size: 15px; font-weight: 600; letter-spacing: -0.01em; color: #FAFAFA;">Gyra</span>
+            <span style="font-size: 15px; font-weight: 600; letter-spacing: -0.01em; color: #FAFAFA;">Vinsin</span>
             <span style="color: #52525B; margin: 0 8px;">/</span>
             <span style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: #A1A1AA;">Trust &amp; Privacy</span>
           </div>
@@ -50,7 +50,7 @@ export async function POST(req: Request) {
           </h1>
 
           <p style="font-size: 14px; line-height: 1.6; color: #A1A1AA; margin: 0 0 20px 0;">
-            We received a request to permanently delete the Gyra account registered to
+            We received a request to permanently delete the Vinsin account registered to
             <strong style="color: #FAFAFA;">${safeEmail}</strong>.
           </p>
 

@@ -1,4 +1,5 @@
 import { exec, execFileSync, spawn } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -8,6 +9,7 @@ import { classifyCommandRisk } from "./approvals";
 import { countChanges, unifiedDiff } from "./diff";
 import { multiEditWorkspaceFileOnDisk } from "./fuzzyPatch";
 import { decryptWorkspaceSecretsMap, scrubWorkspaceSecretValues } from "./secretsVault";
+import { isProtectedSecretFilePath, redactSecretsInText } from "./secretScanner";
 
 const execAsync = promisify(exec);
 
@@ -111,7 +113,7 @@ export function createVpsProjectOnDisk(rawSlug: string, template?: VpsProjectTem
     if (!fs.existsSync(readmePath)) {
       fs.writeFileSync(
         readmePath,
-        `# ${slug}\n\nIsolated Gyra workspace at \`${publicWorkspacePath(slug)}\`.\n`,
+        `# ${slug}\n\nIsolated Vinsin workspace at \`${publicWorkspacePath(slug)}\`.\n`,
       );
     }
     const all = listVpsProjectsOnDisk();
@@ -241,7 +243,7 @@ export function createVpsProjectOnDisk(rawSlug: string, template?: VpsProjectTem
   if (!fs.existsSync(readmePath)) {
     fs.writeFileSync(
       readmePath,
-      `# ${slug}\n\nIsolated Gyra workspace at \`${publicWorkspacePath(slug)}\`.\n`,
+      `# ${slug}\n\nIsolated Vinsin workspace at \`${publicWorkspacePath(slug)}\`.\n`,
     );
   }
 
@@ -455,7 +457,10 @@ export function editWorkspaceFileOnDisk(
 }
 
 export function deleteWorkspaceFileOnDisk(slug: string, relPath: string): void {
-  const { abs } = resolveSafeFile(slug, relPath);
+  const { abs, rel } = resolveSafeFile(slug, relPath);
+  if (isProtectedSecretFilePath(rel)) {
+    throw new Error(`Deleting protected secret/vault file "${rel}" is blocked. Manage secrets via the Secrets Vault.`);
+  }
   if (fs.existsSync(abs)) {
     fs.rmSync(abs, { recursive: true, force: true });
   }
@@ -841,9 +846,27 @@ function readProjectOwnersMap(): Record<string, string> {
   }
 }
 
+function writeJsonAtomic(filePath: string, data: unknown): void {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(data, null, 2), { mode: 0o600 });
+  fs.renameSync(tmp, filePath);
+}
+
 function writeProjectOwnersMap(map: Record<string, string>): void {
-  fs.mkdirSync(path.dirname(PROJECT_OWNERS_FILE), { recursive: true });
-  fs.writeFileSync(PROJECT_OWNERS_FILE, JSON.stringify(map, null, 2), { mode: 0o600 });
+  writeJsonAtomic(PROJECT_OWNERS_FILE, map);
+}
+
+export function getProjectOwner(rawSlug: string): string | null {
+  const slug = sanitizeProjectSlug(rawSlug);
+  const map = readProjectOwnersMap();
+  return map[slug] || null;
+}
+
+export function isProjectOwnedByOtherUser(userId: string | undefined, rawSlug: string): boolean {
+  if (!userId) return false;
+  const owner = getProjectOwner(rawSlug);
+  return Boolean(owner && owner !== userId);
 }
 
 export function getUserDefaultProjectSlug(userId: string): string {
@@ -855,6 +878,10 @@ export function assignProjectOwner(rawSlug: string, userId: string): void {
   if (!userId) return;
   const slug = sanitizeProjectSlug(rawSlug);
   const map = readProjectOwnersMap();
+  // Never silently overwrite ownership belonging to a different user
+  if (map[slug] && map[slug] !== userId) {
+    throw new Error(`Project "${slug}" is owned by another user.`);
+  }
   if (map[slug] !== userId) {
     map[slug] = userId;
     writeProjectOwnersMap(map);
@@ -897,6 +924,9 @@ export function listUserProjectsOnDisk(userId: string): VpsProjectSummary[] {
 
 export interface ConversationWorkspaceRecord {
   conversationId: string;
+  ownerUserId?: string;
+  sandboxId?: string;
+  environmentMode?: "sandbox" | "vps";
   title?: string;
   projectSlugs: string[];
   activeProjectSlug: string;
@@ -928,8 +958,218 @@ function readConversationWorkspacesMap(): Record<string, ConversationWorkspaceRe
 }
 
 function writeConversationWorkspacesMap(map: Record<string, ConversationWorkspaceRecord>): void {
-  fs.mkdirSync(path.dirname(CONV_WORKSPACES_FILE), { recursive: true });
-  fs.writeFileSync(CONV_WORKSPACES_FILE, JSON.stringify(map, null, 2), { mode: 0o600 });
+  writeJsonAtomic(CONV_WORKSPACES_FILE, map);
+}
+
+/**
+ * Provisions a dedicated, strictly isolated sandbox directory for a conversation,
+ * or resumes the conversation's existing bound sandbox without creating a duplicate.
+ * Never attaches another conversation's sandbox or files unless explicitly imported.
+ */
+export function provisionConversationSandbox(opts: {
+  conversationId: string;
+  userId?: string;
+  title?: string;
+  environmentMode?: "sandbox" | "vps";
+  importFromSlug?: string;
+}): {
+  record: ConversationWorkspaceRecord;
+  project: VpsProjectSummary;
+  created: boolean;
+  recovered: boolean;
+} {
+  const convId = sanitizeConversationId(opts.conversationId);
+  if (!convId || convId === "all") {
+    throw new Error("A valid conversationId is required to provision a sandbox.");
+  }
+  const map = readConversationWorkspacesMap();
+  const existing = map[convId];
+
+  // Enforce multi-user boundary if conversation already belongs to another user
+  if (existing && opts.userId && existing.ownerUserId && existing.ownerUserId !== opts.userId) {
+    throw new Error(
+      `Conversation isolation boundary: conversation "${convId}" belongs to another user.`,
+    );
+  }
+
+  if (existing && existing.activeProjectSlug) {
+    const existingRoot = resolveProjectRoot(existing.activeProjectSlug);
+    const existedOnDisk = fs.existsSync(existingRoot);
+    let recovered = false;
+    if (!existedOnDisk) {
+      fs.mkdirSync(existingRoot, { recursive: true });
+      recovered = true;
+    }
+    if (opts.userId) {
+      if (!existing.ownerUserId) {
+        existing.ownerUserId = opts.userId;
+      }
+      if (!isProjectOwnedByOtherUser(opts.userId, existing.activeProjectSlug)) {
+        assignProjectOwner(existing.activeProjectSlug, opts.userId);
+      }
+    }
+    if (opts.environmentMode) {
+      existing.environmentMode = opts.environmentMode;
+    }
+    if (opts.title && !existing.title) {
+      existing.title = opts.title;
+    }
+    existing.updatedAt = new Date().toISOString();
+    map[convId] = existing;
+    writeConversationWorkspacesMap(map);
+
+    const all = listVpsProjectsOnDisk();
+    const proj: VpsProjectSummary =
+      all.find((p) => p.slug === existing.activeProjectSlug) ?? {
+        id: `vps-${existing.activeProjectSlug}`,
+        slug: existing.activeProjectSlug,
+        name: existing.activeProjectSlug,
+        rootPath: existingRoot,
+        port: 0,
+        status: "idle",
+        updatedAt: existing.updatedAt,
+      };
+    return { record: existing, project: proj, created: false, recovered };
+  }
+
+  // Generate a guaranteed-unique isolated sandbox slug for this conversation
+  const convHash = crypto.createHash("sha256").update(convId).digest("hex").slice(0, 8);
+  let candidateSlug = sanitizeProjectSlug(`sbx-${convHash}`);
+  let suffix = 1;
+  while (
+    fs.existsSync(resolveProjectRoot(candidateSlug)) ||
+    Boolean(getProjectOwner(candidateSlug))
+  ) {
+    candidateSlug = sanitizeProjectSlug(`sbx-${convHash}-${suffix}`);
+    suffix += 1;
+  }
+
+  const sandboxRoot = resolveProjectRoot(candidateSlug);
+  fs.mkdirSync(sandboxRoot, { recursive: true });
+
+  // Optional explicit project import (only when authorized by caller)
+  if (opts.importFromSlug) {
+    const srcSlug = sanitizeProjectSlug(opts.importFromSlug);
+    const srcRoot = resolveProjectRoot(srcSlug);
+    if (opts.userId && !canUserAccessProject(opts.userId, srcSlug)) {
+      throw new Error(`Access denied: cannot import project "${srcSlug}".`);
+    }
+    if (fs.existsSync(srcRoot)) {
+      const copyFiltered = (srcDir: string, dstDir: string) => {
+        fs.mkdirSync(dstDir, { recursive: true });
+        for (const entry of fs.readdirSync(srcDir, { withFileTypes: true })) {
+          if (entry.name === ".git" || entry.name === "node_modules" || entry.name === ".gyra") {
+            continue;
+          }
+          const sPath = path.join(srcDir, entry.name);
+          const dPath = path.join(dstDir, entry.name);
+          if (entry.isDirectory()) {
+            copyFiltered(sPath, dPath);
+          } else if (entry.isFile()) {
+            fs.copyFileSync(sPath, dPath);
+          }
+        }
+      };
+      copyFiltered(srcRoot, sandboxRoot);
+    }
+  }
+
+  if (opts.userId) {
+    assignProjectOwner(candidateSlug, opts.userId);
+  }
+
+  const now = new Date().toISOString();
+  const record: ConversationWorkspaceRecord = {
+    conversationId: convId,
+    ownerUserId: opts.userId,
+    sandboxId: candidateSlug,
+    environmentMode: opts.environmentMode ?? "sandbox",
+    title: opts.title,
+    projectSlugs: [candidateSlug],
+    activeProjectSlug: candidateSlug,
+    allowCrossWorkspaceAccess: false,
+    createdAt: now,
+    updatedAt: now,
+  };
+  map[convId] = record;
+  writeConversationWorkspacesMap(map);
+
+  const all = listVpsProjectsOnDisk();
+  const project: VpsProjectSummary =
+    all.find((p) => p.slug === candidateSlug) ?? {
+      id: `vps-${candidateSlug}`,
+      slug: candidateSlug,
+      name: candidateSlug,
+      rootPath: sandboxRoot,
+      port: 0,
+      status: "idle",
+      updatedAt: now,
+    };
+
+  return { record, project, created: true, recovered: false };
+}
+
+/**
+ * Duplicates a file or nested folder safely inside a project sandbox.
+ */
+export function duplicateVpsPath(
+  slug: string,
+  sourcePath: string,
+  explicitDestPath?: string,
+): { createdPaths: string[]; destPath: string; isDirectory: boolean } {
+  const cleanSrc = sourcePath.replace(/^\/+/, "").trim();
+  if (!cleanSrc) throw new Error("Source path is required.");
+  const absSrc = resolveSafeFile(slug, cleanSrc).abs;
+  if (!fs.existsSync(absSrc)) {
+    throw new Error(`Path "${cleanSrc}" does not exist.`);
+  }
+  const stat = fs.statSync(absSrc);
+  const isDir = stat.isDirectory();
+
+  let destRel = (explicitDestPath || "").replace(/^\/+/, "").trim();
+  if (!destRel) {
+    const dir = path.posix.dirname(cleanSrc);
+    const base = path.posix.basename(cleanSrc);
+    const ext = isDir ? "" : path.posix.extname(base);
+    const stem = ext ? base.slice(0, -ext.length) : base;
+    let idx = 1;
+    do {
+      const candidateName = idx === 1 ? `${stem}-copy${ext}` : `${stem}-copy-${idx}${ext}`;
+      destRel = dir === "." ? candidateName : `${dir}/${candidateName}`;
+      idx += 1;
+    } while (fs.existsSync(resolveSafeFile(slug, destRel).abs) && idx < 200);
+  }
+
+  const absDest = resolveSafeFile(slug, destRel).abs;
+  if (absDest === absSrc || (isDir && absDest.startsWith(absSrc + path.sep))) {
+    throw new Error("Cannot duplicate a folder into itself.");
+  }
+
+  const createdPaths: string[] = [];
+  if (isDir) {
+    const copyTree = (s: string, d: string, relBase: string) => {
+      fs.mkdirSync(d, { recursive: true });
+      for (const entry of fs.readdirSync(s, { withFileTypes: true })) {
+        if (entry.name === ".git" || entry.name === "node_modules") continue;
+        const sChild = path.join(s, entry.name);
+        const dChild = path.join(d, entry.name);
+        const rChild = `${relBase}/${entry.name}`;
+        if (entry.isDirectory()) {
+          copyTree(sChild, dChild, rChild);
+        } else if (entry.isFile()) {
+          fs.copyFileSync(sChild, dChild);
+          createdPaths.push(rChild);
+        }
+      }
+    };
+    copyTree(absSrc, absDest, destRel);
+  } else {
+    fs.mkdirSync(path.dirname(absDest), { recursive: true });
+    fs.copyFileSync(absSrc, absDest);
+    createdPaths.push(destRel);
+  }
+
+  return { createdPaths, destPath: destRel, isDirectory: isDir };
 }
 
 export function getConversationWorkspace(
@@ -1121,6 +1361,9 @@ export function getWorkspaceGitStatusOnDisk(slug: string): Record<string, "M" | 
 export function renameWorkspaceFileOnDisk(slug: string, oldRel: string, newRel: string): string {
   const src = resolveSafeFile(slug, oldRel);
   const dst = resolveSafeFile(slug, newRel);
+  if (isProtectedSecretFilePath(src.rel) || isProtectedSecretFilePath(dst.rel)) {
+    throw new Error("Renaming or overwriting protected secret/vault files is blocked.");
+  }
   if (!fs.existsSync(src.abs)) throw new Error(`File not found: ${oldRel}`);
   fs.mkdirSync(path.dirname(dst.abs), { recursive: true });
   fs.renameSync(src.abs, dst.abs);
@@ -1129,7 +1372,7 @@ export function renameWorkspaceFileOnDisk(slug: string, oldRel: string, newRel: 
 
 /**
  * Builds an isolated child-process environment containing ONLY standard OS tool paths
- * and the project's own .env secrets — NEVER leaking host Gyra API keys or Supabase/Resend secrets.
+ * and the project's own .env secrets — NEVER leaking host Vinsin API keys or Supabase/Resend secrets.
  */
 export function buildSanitizedWorkspaceEnv(
   slug: string,
@@ -1163,7 +1406,7 @@ export function sanitizeOutputPaths(text: string, slug: string): string {
     .join(publicWorkspacePath(slug))
     .split(VPS_WORKSPACES_ROOT)
     .join("/workspace");
-  return scrubWorkspaceSecretValues(pathCleaned, slug);
+  return redactSecretsInText(scrubWorkspaceSecretValues(pathCleaned, slug));
 }
 
 function escapeForBashDoubleQuotes(p: string): string {
@@ -1183,30 +1426,15 @@ export function resolveVirtualWorkspacePathsInCommand(
   const safeSlug = sanitizeProjectSlug(slug);
   const escapedSlug = safeSlug.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const quotedRoot = `"${escapeForBashDoubleQuotes(realProjectRoot)}"`;
-  const quotedBase = `"${escapeForBashDoubleQuotes(VPS_WORKSPACES_ROOT)}"`;
 
-  // 1. Replace exact `/workspace/<active-slug>` (optionally followed by `/...`)
+  // 1. Replace ONLY the active authorized `/workspace/<active-slug>` (strict isolation: NEVER rewrite other slugs!)
   let rewritten = command.replace(
     new RegExp(`/workspace/${escapedSlug}(?=/|\\s|["';&|)]|$)`, "g"),
     realProjectRoot,
   );
 
-  // 2. Replace `/workspace/<other-valid-slug>` only when that workspace directory actually exists on disk
-  rewritten = rewritten.replace(
-    /\/workspace\/([a-zA-Z0-9._-]+)(?=\/|\s|["';&|)]|$)/g,
-    (full, candidate: string) => {
-      const candidateSlug = sanitizeProjectSlug(candidate);
-      const candidateRoot = path.join(VPS_WORKSPACES_ROOT, candidateSlug);
-      if (fs.existsSync(candidateRoot)) {
-        return candidateRoot;
-      }
-      return full;
-    },
-  );
-
-  // 3. Replace bare `/workspace` (not followed by a slash or word char) with active project root
+  // 2. Replace bare `/workspace` (not followed by a slash or word char) with active project root
   rewritten = rewritten.replace(/\/workspace(?=\s|["';&|)]|$)/g, quotedRoot);
-  void quotedBase;
   return rewritten;
 }
 
@@ -1218,10 +1446,18 @@ export async function runVpsShellCommand(
     abortSignal?: AbortSignal;
     onChunk?: (stream: "stdout" | "stderr", chunk: string) => void;
     extraEnv?: Record<string, string>;
+    cwdSubpath?: string;
   },
 ): Promise<{ stdout: string; stderr: string; exitCode: number; durationMs: number; timedOut?: boolean }> {
   const root = resolveProjectRoot(slug);
   fs.mkdirSync(root, { recursive: true });
+  let effectiveCwd = root;
+  if (opts?.cwdSubpath && opts.cwdSubpath.trim() && opts.cwdSubpath.trim() !== ".") {
+    const candidateCwd = resolveSafeFile(slug, opts.cwdSubpath.trim()).abs;
+    if (fs.existsSync(candidateCwd) && fs.statSync(candidateCwd).isDirectory()) {
+      effectiveCwd = candidateCwd;
+    }
+  }
 
   const trimmed = command.trim();
   const risk = classifyCommandRisk(trimmed, "autonomous");
@@ -1249,7 +1485,7 @@ export async function runVpsShellCommand(
       let timedOut = false;
 
       const child = spawn("bash", ["-c", executableCommand], {
-        cwd: root,
+        cwd: effectiveCwd,
         env: childEnv,
         detached: true,
         stdio: ["ignore", "pipe", "pipe"],
@@ -1329,7 +1565,7 @@ export async function runVpsShellCommand(
 
   try {
     const { stdout, stderr } = await execAsync(executableCommand, {
-      cwd: root,
+      cwd: effectiveCwd,
       timeout: timeoutMs,
       maxBuffer: 1_024_000,
       env: childEnv,
@@ -1373,7 +1609,7 @@ export function detectLiveLlmStatus(): {
       configured: true,
       provider: "gyra",
       model: "gyra-max",
-      publicLabel: "Gyra Max",
+      publicLabel: "Vinsin Max",
     };
   }
   if (process.env.GYRA_API_KEY) {
@@ -1381,7 +1617,7 @@ export function detectLiveLlmStatus(): {
       configured: true,
       provider: "gyra",
       model: process.env.GYRA_CODING_MODEL || "gyra-1.0",
-      publicLabel: "Gyra 1.0",
+      publicLabel: "Vinsin 1.0",
     };
   }
   if (process.env.OPENROUTER_API_KEY) {
@@ -1389,7 +1625,7 @@ export function detectLiveLlmStatus(): {
       configured: true,
       provider: "openrouter",
       model: process.env.CODING_MODEL || "anthropic/claude-3.5-sonnet",
-      publicLabel: "Gyra Max",
+      publicLabel: "Vinsin Max",
     };
   }
   if (process.env.ANTHROPIC_API_KEY) {
@@ -1397,7 +1633,7 @@ export function detectLiveLlmStatus(): {
       configured: true,
       provider: "anthropic",
       model: process.env.CODING_MODEL || "claude-sonnet-4-20250514",
-      publicLabel: "Gyra Max",
+      publicLabel: "Vinsin Max",
     };
   }
   if (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY) {
@@ -1405,7 +1641,7 @@ export function detectLiveLlmStatus(): {
       configured: true,
       provider: "gemini",
       model: process.env.CODING_MODEL || "gemini-2.5-flash",
-      publicLabel: "Gyra Pro",
+      publicLabel: "Vinsin Pro",
     };
   }
   if (process.env.GROQ_API_KEY) {
@@ -1413,7 +1649,7 @@ export function detectLiveLlmStatus(): {
       configured: true,
       provider: "groq",
       model: process.env.CODING_MODEL || "llama-3.3-70b-versatile",
-      publicLabel: "Gyra 1.0",
+      publicLabel: "Vinsin 1.0",
     };
   }
   if (process.env.OPENAI_API_KEY) {
@@ -1421,7 +1657,7 @@ export function detectLiveLlmStatus(): {
       configured: true,
       provider: "openai",
       model: process.env.CODING_MODEL || "gpt-4o",
-      publicLabel: "Gyra Pro",
+      publicLabel: "Vinsin Pro",
     };
   }
   if (process.env.DEEPSEEK_API_KEY) {
@@ -1429,7 +1665,7 @@ export function detectLiveLlmStatus(): {
       configured: true,
       provider: "deepseek",
       model: process.env.CODING_MODEL || "deepseek-chat",
-      publicLabel: "Gyra Reasoner",
+      publicLabel: "Vinsin Reasoner",
     };
   }
   return { configured: false, provider: null, model: null, publicLabel: "Unconfigured" };

@@ -39,7 +39,7 @@ export default function SamplesHero({
             <p className="max-w-xl text-sm sm:text-[15px] text-zinc-600 dark:text-zinc-400 leading-relaxed">
               Explore thoughtfully crafted prompts for writing, coding, research,
               business, learning, and creative work. Choose a sample, personalize its
-              fields, and open it directly in Gyra Chat.
+              fields, and open it directly in Vinsin Chat.
             </p>
 
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 pt-1 text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">

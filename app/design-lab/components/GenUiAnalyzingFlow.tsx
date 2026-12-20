@@ -648,7 +648,7 @@ function GenUiAnalyzingFlowInner({
     const { cleanText, mediaItems } = extractChatMediaAttachments(rawMarkdown, projectSlug);
     const normalized = normalizeStreamingMarkdown(cleanText, isActivelyStreaming);
     return (
-      <div className="w-full max-w-full min-w-0 overflow-x-hidden space-y-2.5 text-[14.5px] leading-[1.68] tracking-[-0.005em] break-words">
+      <div className="w-full max-w-full min-w-0 overflow-x-hidden space-y-2 sm:space-y-2.5 text-[13px] sm:text-[14px] leading-[1.58] sm:leading-[1.66] tracking-[-0.005em] break-words">
         {normalized.trim().length > 0 && (
         <ReactMarkdown
           remarkPlugins={remarkPlugins}
@@ -657,16 +657,16 @@ function GenUiAnalyzingFlowInner({
             return sanitizeLinkHref(url) ? url : "";
           }}
           components={{
-            p: ({ children }) => <p className="leading-[1.68] break-words">{children}</p>,
-            ul: ({ children }) => <ul className="list-disc pl-5 space-y-1 min-w-0">{children}</ul>,
-            ol: ({ children }) => <ol className="list-decimal pl-5 space-y-1 min-w-0">{children}</ol>,
+            p: ({ children }) => <p className="leading-[1.58] sm:leading-[1.66] break-words">{children}</p>,
+            ul: ({ children }) => <ul className="list-disc pl-4 sm:pl-5 space-y-1 min-w-0">{children}</ul>,
+            ol: ({ children }) => <ol className="list-decimal pl-4 sm:pl-5 space-y-1 min-w-0">{children}</ol>,
             li: ({ children }) => <li className="min-w-0 break-words">{children}</li>,
-            h1: ({ children }) => <h3 className="text-[17px] font-semibold pt-1 break-words">{children}</h3>,
-            h2: ({ children }) => <h3 className="text-[16px] font-semibold pt-1 break-words">{children}</h3>,
-            h3: ({ children }) => <h4 className="text-[14.5px] font-semibold pt-0.5 break-words">{children}</h4>,
+            h1: ({ children }) => <h3 className="text-[15px] sm:text-[17px] font-semibold pt-1 break-words">{children}</h3>,
+            h2: ({ children }) => <h3 className="text-[14px] sm:text-[16px] font-semibold pt-1 break-words">{children}</h3>,
+            h3: ({ children }) => <h4 className="text-[13.5px] sm:text-[14.5px] font-semibold pt-0.5 break-words">{children}</h4>,
             blockquote: ({ children }) => (
               <blockquote
-                className={`my-2.5 rounded-xl border-l-2 px-3.5 py-2 text-[13.5px] ${
+                className={`my-2 rounded-xl border-l-2 px-3 py-1.5 sm:px-3.5 sm:py-2 text-[12.5px] sm:text-[13.5px] ${
                   dark
                     ? "border-sky-400/50 bg-white/[0.03] text-[#D4D8E2]"
                     : "border-[#2563EB]/50 bg-[#F5F4EF] text-[#262C36]"
@@ -2677,6 +2677,45 @@ function GenUiAnalyzingFlowInner({
                           )}
                         </button>
                       </div>
+                      {isOpen && (
+                        <div className={`border-t px-3.5 py-2.5 ${subtleLine}`}>
+                          {diff.rationale && (
+                            <p className={`mb-2 text-[11.5px] leading-relaxed ${muted}`}>{diff.rationale}</p>
+                          )}
+                          <div
+                            className={`max-h-[260px] overflow-auto rounded-lg border font-mono text-[11px] leading-[1.55] ${
+                              dark
+                                ? "border-white/[0.08] bg-[#0B0C0F] text-zinc-200"
+                                : "border-zinc-200 bg-zinc-50 text-zinc-800"
+                            }`}
+                          >
+                            {diff.previewLines && diff.previewLines.length > 0 ? (
+                              diff.previewLines.map((ln, idx) => (
+                                <div
+                                  key={`${diff.id}-ln-${idx}`}
+                                  className={`flex gap-2 px-2.5 py-0.5 whitespace-pre ${
+                                    ln.type === "add"
+                                      ? "bg-emerald-500/12 text-emerald-300"
+                                      : ln.type === "del"
+                                        ? "bg-rose-500/12 text-rose-300"
+                                        : ""
+                                  }`}
+                                >
+                                  <span className="w-7 shrink-0 select-none text-right opacity-45 tabular-nums">
+                                    {ln.lineNum}
+                                  </span>
+                                  <span className="w-3 shrink-0 select-none opacity-70">
+                                    {ln.type === "add" ? "+" : ln.type === "del" ? "-" : " "}
+                                  </span>
+                                  <span>{ln.content}</span>
+                                </div>
+                              ))
+                            ) : (
+                              <pre className="p-2.5 whitespace-pre-wrap">{diff.updatedContent || "(No diff preview available)"}</pre>
+                            )}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -2724,7 +2763,22 @@ function GenUiAnalyzingFlowInner({
             </button>
             <button
               type="button"
-              onClick={() => setFeedback((prev) => (prev === "up" ? null : "up"))}
+              onClick={() => {
+                const next = feedback === "up" ? null : "up";
+                setFeedback(next);
+                if (next) {
+                  void fetch("/api/coding/live/audit", {
+                    method: "POST",
+                    headers: workspaceClientHeaders(),
+                    body: JSON.stringify({
+                      action: "feedback",
+                      taskId: run.taskId || run.id,
+                      project: projectSlug,
+                      rating: "up",
+                    }),
+                  }).catch(() => null);
+                }
+              }}
               title="Helpful response"
               aria-label="Mark response helpful"
               className={`flex h-6 w-6 items-center justify-center rounded cursor-pointer transition-colors ${
@@ -2739,7 +2793,22 @@ function GenUiAnalyzingFlowInner({
             </button>
             <button
               type="button"
-              onClick={() => setFeedback((prev) => (prev === "down" ? null : "down"))}
+              onClick={() => {
+                const next = feedback === "down" ? null : "down";
+                setFeedback(next);
+                if (next) {
+                  void fetch("/api/coding/live/audit", {
+                    method: "POST",
+                    headers: workspaceClientHeaders(),
+                    body: JSON.stringify({
+                      action: "feedback",
+                      taskId: run.taskId || run.id,
+                      project: projectSlug,
+                      rating: "down",
+                    }),
+                  }).catch(() => null);
+                }
+              }}
               title="Needs improvement"
               aria-label="Mark response needs improvement"
               className={`flex h-6 w-6 items-center justify-center rounded cursor-pointer transition-colors ${
@@ -2753,6 +2822,31 @@ function GenUiAnalyzingFlowInner({
               <ThumbsDown className="h-3 w-3" />
             </button>
             <span className="ml-1 tabular-nums">{run.startedAt}</span>
+            {run.usage && run.usage.totalTokens > 0 && (
+              <button
+                type="button"
+                onClick={() => onOpenTab("eval")}
+                title={`Input: ${run.usage.promptTokens.toLocaleString()} · Output: ${run.usage.completionTokens.toLocaleString()} (${run.usage.source})`}
+                className="ml-2 hidden sm:inline font-mono text-[10px] opacity-70 hover:opacity-100 hover:underline cursor-pointer tabular-nums"
+              >
+                {run.usage.totalTokens >= 1000
+                  ? `${(run.usage.totalTokens / 1000).toFixed(1)}k tok`
+                  : `${run.usage.totalTokens} tok`}
+                {run.usage.estimatedCostUsd > 0 ? ` · $${run.usage.estimatedCostUsd.toFixed(4)}` : ""}
+              </button>
+            )}
+            {run.checkpointId && onRestoreCheckpoint && (
+              <button
+                type="button"
+                onClick={() => onRestoreCheckpoint(run.checkpointId!)}
+                title="Safely restore files modified in this turn without touching unrelated edits"
+                className={`ml-2 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] font-medium cursor-pointer transition-colors ${
+                  dark ? "hover:bg-white/[0.08] text-zinc-400 hover:text-zinc-200" : "hover:bg-black/[0.06] text-zinc-600"
+                }`}
+              >
+                <span>Undo turn edits</span>
+              </button>
+            )}
             {typeof run.streamingMetrics?.ttftMs === "number" && (
               <button
                 type="button"

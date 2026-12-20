@@ -27,7 +27,7 @@ function CopilotWorkspaceBindings() {
 
   // Expose live VPS workspace context cleanly to CopilotKit + AG-UI runtime
   useCopilotReadable({
-    description: "Active Gyra isolated VPS workspace, mounted files, and Dual mode status",
+    description: "Active Vinsin isolated VPS workspace, mounted files, and Dual mode status",
     value: {
       project: activeProject?.name,
       rootPath: activeProject?.rootPath,
@@ -42,7 +42,7 @@ function CopilotWorkspaceBindings() {
   // Frontend tool: open any file in the VPS IDE editor
   useCopilotAction({
     name: "openVpsFile",
-    description: "Open a specific file path inside Gyra's CodeMirror VPS editor.",
+    description: "Open a specific file path inside Vinsin's CodeMirror VPS editor.",
     parameters: [
       {
         name: "filePath",
@@ -84,7 +84,7 @@ function CopilotWorkspaceBindings() {
   // Frontend tool: navigate live browser-use Chromium CDP session
   useCopilotAction({
     name: "navigateBrowserUse",
-    description: "Navigate Gyra's live browser-use Chromium CDP browser to a URL.",
+    description: "Navigate Vinsin's live browser-use Chromium CDP browser to a URL.",
     parameters: [
       {
         name: "url",
@@ -131,7 +131,7 @@ function CopilotWorkspaceBindings() {
 
 /**
  * Custom headless CopilotKit + AG-UI provider wrapping /coding.
- * Keeps Gyra's bespoke matte obsidian UI 100% intact (zero generic default bubbles)
+ * Keeps Vinsin's bespoke matte obsidian UI 100% intact (zero generic default bubbles)
  * while wiring real CopilotKit runtime actions, readable context, and AG-UI events.
  */
 export function CopilotAgentProvider({

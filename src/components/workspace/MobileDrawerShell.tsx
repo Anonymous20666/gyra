@@ -34,7 +34,7 @@ export function MobileDrawerShell() {
               <Drawer.Title className="truncate font-mono text-[11px] text-zinc-400">
                 {activeFilePath
                   ? activeFilePath.split("/").join(" › ")
-                  : "Gyra Workspace"}
+                  : "Vinsin Workspace"}
               </Drawer.Title>
               <button
                 type="button"

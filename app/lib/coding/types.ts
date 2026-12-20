@@ -1,5 +1,5 @@
 // app/lib/coding/types.ts
-// GYRA CODE — shared contract.
+// VINSIN CODE — shared contract.
 // Every panel, API route and agent tool in the coding workspace compiles against this file.
 // Nothing here performs work; it is pure type surface + small label maps.
 

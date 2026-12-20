@@ -4,6 +4,7 @@
 
 import { AGENT_MODES, PANEL_LABELS, useWorkspace } from "../../lib/coding/store";
 import type { PanelId } from "../../lib/coding/store";
+import { VinsinLockup } from "../../components/VinsinBrand";
 
 const QUICK_PANELS: PanelId[] = [
   "search",
@@ -43,18 +44,8 @@ export default function TopBar() {
   }
 
   return (
-    <header className="flex h-11 shrink-0 items-center gap-3 border-b border-white/10 bg-[#070a10] px-3">
-      <div className="flex items-center gap-2">
-        <span className="grid h-6 w-6 place-items-center rounded-md bg-gradient-to-br from-indigo-400 to-cyan-400 text-[11px] font-black text-[#05070c]">
-          G
-        </span>
-        <div className="leading-tight">
-          <p className="text-[12px] font-semibold tracking-tight text-white/90">Gyra</p>
-          <p className="font-mono text-[9px] uppercase tracking-[0.18em] text-white/30">
-            coding
-          </p>
-        </div>
-      </div>
+    <header className="flex h-11 shrink-0 items-center gap-3 border-b border-white/[0.08] bg-[#090A0D] px-3.5">
+      <VinsinLockup size="sm" markSize={18} tone="dark" subtitle="coding" />
 
       <span className="h-5 w-px bg-white/10" />
 

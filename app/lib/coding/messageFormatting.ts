@@ -1,7 +1,7 @@
 /**
  * Client-and-server safe formatting, URL sanitization, auto-linkification,
  * streaming Markdown fence stabilization, workspace file-path resolution,
- * and bulletproof clipboard fallback utilities for Gyra Coding Agent & Chat.
+ * and bulletproof clipboard fallback utilities for Vinsin Coding Agent & Chat.
  */
 
 export async function copyTextWithFallback(text: string): Promise<boolean> {
@@ -136,7 +136,7 @@ export interface SanitizedHrefResult {
 }
 
 /**
- * Strictly sanitizes link href schemes (`http:`, `https:`, `mailto:`, plus Gyra's
+ * Strictly sanitizes link href schemes (`http:`, `https:`, `mailto:`, plus Vinsin's
  * internal workspace preview proxy & `gyra-file://` inspector links).
  * Completely blocks `javascript:`, `data:`, `vbscript:`, `blob:`, and unknown schemes.
  */

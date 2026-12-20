@@ -26,7 +26,7 @@ export type ApiCategory = {
 export const API_CATEGORIES: ApiCategory[] = [
   {
     id: "ai",
-    name: "Gyra AI API",
+    name: "Vinsin AI API",
     tagline: "Chat, vision, files, voice",
     description:
       "The core intelligence layer. OpenAI-compatible endpoints for chat completions, vision analysis, file intelligence, and voice synthesis. Free tier included. Built for developers who want an OpenAI-shaped API that understands Nigeria.",
@@ -40,7 +40,7 @@ export const API_CATEGORIES: ApiCategory[] = [
       {
         id: "chat",
         name: "Chat Completions",
-        description: "Streaming chat with any Gyra model",
+        description: "Streaming chat with any Vinsin model",
         endpoint: "/api/v1/chat",
         method: "POST",
         status: "live",
@@ -89,7 +89,7 @@ export const API_CATEGORIES: ApiCategory[] = [
   },
   {
     id: "media",
-    name: "Gyra Media API",
+    name: "Vinsin Media API",
     tagline: "Transcription, metadata, music",
     description:
       "A unified media intelligence layer. Transcribe YouTube videos. Extract metadata from YouTube and TikTok. Search Spotify for tracks, artists, and albums. Transcribe any audio file with Whisper. All under one $0.90-per-request price.",
@@ -144,7 +144,7 @@ export const API_CATEGORIES: ApiCategory[] = [
   },
   {
     id: "network",
-    name: "Gyra Network API",
+    name: "Vinsin Network API",
     tagline: "IP, DNS, WHOIS, screenshots",
     description:
       "Everything a developer needs to inspect the internet. IP geolocation, DNS records, WHOIS lookups, SSL certificates, website screenshots, headers, and uptime checks. One key. Ten endpoints. No scraping required.",
@@ -207,7 +207,7 @@ export const API_CATEGORIES: ApiCategory[] = [
   },
   {
     id: "utilities",
-    name: "Gyra Utilities API",
+    name: "Vinsin Utilities API",
     tagline: "Convert, compress, generate",
     description:
       "The kitchen sink for everyday developer tasks. File conversion, image resizing, QR generation, URL safety, and document extraction. Modular services you can enable individually.",

@@ -29,7 +29,7 @@ export default async function SharedChatPage({ params }: { params: Promise<{ id:
             href="/" 
             className="bg-white text-black px-6 py-2 rounded-full font-medium hover:bg-zinc-200 transition-colors"
           >
-            Go to Gyra
+            Go to Vinsin
           </Link>
         </div>
       );
@@ -46,7 +46,7 @@ export default async function SharedChatPage({ params }: { params: Promise<{ id:
             </div>
             <div>
               <h1 className="text-xl font-bold text-white">{data.title}</h1>
-              <p className="text-xs text-zinc-500">Shared via Gyra AI</p>
+              <p className="text-xs text-zinc-500">Shared via Vinsin AI</p>
             </div>
           </div>
 
@@ -72,7 +72,7 @@ export default async function SharedChatPage({ params }: { params: Promise<{ id:
               href="/dashboard" 
               className="bg-white text-black px-8 py-3 rounded-full font-semibold hover:bg-zinc-200 transition-colors"
             >
-              Try Gyra AI Free →
+              Try Vinsin AI Free →
             </Link>
           </div>
         </div>
@@ -88,7 +88,7 @@ export default async function SharedChatPage({ params }: { params: Promise<{ id:
           href="/" 
           className="bg-white text-black px-6 py-2 rounded-full font-medium hover:bg-zinc-200 transition-colors"
         >
-          Go to Gyra
+          Go to Vinsin
         </Link>
       </div>
     );

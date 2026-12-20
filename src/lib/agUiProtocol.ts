@@ -10,7 +10,7 @@ export interface GyraAgUiEvent extends BaseEvent {
 type Listener = (event: GyraAgUiEvent) => void;
 
 /**
- * Standardized AG-UI (@ag-ui/core) event bus powering Gyra's unified single-chat
+ * Standardized AG-UI (@ag-ui/core) event bus powering Vinsin's unified single-chat
  * workspace, Dual Option A/B parallel streams, and browser-use CDP telemetry.
  */
 class GyraAgUiBus {

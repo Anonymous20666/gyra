@@ -39,7 +39,7 @@ export async function POST(req: Request) {
           controller.enqueue(encodeEvent({ type: "status", agent: "Forge", status: "Generating comprehensive summary..." }));
 
           // 3. Send to Groq for the summary and 10 prompts
-          const systemPrompt = `You are Gyra, an elite AI analyst. A user has uploaded files to this project. 
+          const systemPrompt = `You are Vinsin, an elite AI analyst. A user has uploaded files to this project. 
 Read the following file contents and provide a comprehensive summary of what the file is about.
 Then, provide exactly 10 highly specific, engaging prompts the user can ask to dive deeper into this file.
 

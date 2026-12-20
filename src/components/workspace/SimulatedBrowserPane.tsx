@@ -167,7 +167,7 @@ export function SimulatedBrowserPane() {
                 }
               : {
                   url: data.url ?? "https://example.com",
-                  title: data.title ?? "Gyra Live Browser",
+                  title: data.title ?? "Vinsin Live Browser",
                   frame: data.frame ?? "",
                   elements: [],
                   consoleLogs: [],
@@ -361,7 +361,7 @@ export function SimulatedBrowserPane() {
           subGroups: [
             {
               id: `sg-bu-${Date.now()}`,
-              summary: `Gyra Browser · ${task.slice(0, 56)}`,
+              summary: `Vinsin Browser · ${task.slice(0, 56)}`,
               defaultExpanded: true,
               items: (json.state?.agentSteps ?? []).map((st) => ({
                 id: st.id,
@@ -528,7 +528,7 @@ export function SimulatedBrowserPane() {
           type="text"
           value={taskInput}
           onChange={(e) => setTaskInput(e.target.value)}
-          placeholder="Tell Gyra Browser what to do on this page…"
+          placeholder="Tell Vinsin Browser what to do on this page…"
           className="min-w-0 flex-1 rounded-md border border-white/[0.08] bg-[#09090B] px-2 py-1 text-[11.5px] text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-sky-400/50"
         />
 
@@ -555,7 +555,7 @@ export function SimulatedBrowserPane() {
           <div className="text-center p-6 space-y-2 max-w-xs">
             <Globe className="mx-auto h-6 w-6 text-zinc-500" />
             <div className="text-[13px] font-medium text-zinc-200">
-              {busy ? "Connecting to Gyra Live Browser…" : "Gyra Live Browser Ready"}
+              {busy ? "Connecting to Vinsin Live Browser…" : "Vinsin Live Browser Ready"}
             </div>
             <p className="text-[11.5px] text-zinc-500">
               Browse freely, sign in, or navigate anywhere — then click Hand to AI so the agent takes over from your exact state.
@@ -585,7 +585,7 @@ export function SimulatedBrowserPane() {
             <img
               ref={imgRef}
               src={`data:image/jpeg;base64,${live.frame}`}
-              alt={live.title || "Gyra Live Browser viewport"}
+              alt={live.title || "Vinsin Live Browser viewport"}
               className="block max-h-full max-w-full object-contain pointer-events-none"
               draggable={false}
             />

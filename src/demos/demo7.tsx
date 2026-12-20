@@ -80,7 +80,7 @@ export async function runDemo7(runId: number): Promise<void> {
     id: msgId,
     role: "assistant",
     timestamp: clock(),
-    modelLabel: "Gyra Visual Canvas",
+    modelLabel: "Vinsin Visual Canvas",
     text: "",
     isStreaming: true,
     blocks: [],

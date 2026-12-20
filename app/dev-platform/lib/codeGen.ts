@@ -104,7 +104,7 @@ export function generateCodeSnippet(
       ? `{\n  method: "${endpoint.method}",\n  headers: {\n    "Content-Type": "application/json",\n    ${headerAuthExpr},\n  },\n  body: JSON.stringify(${indentedBody}),\n}`
       : `{\n  method: "${endpoint.method}",\n  headers: {\n    ${headerAuthExpr},\n  },\n}`;
 
-    return `const response = await fetch("${fullUrl}", ${fetchOptions});\n\nif (!response.ok) {\n  throw new Error(\`Gyra API error: \${response.status}\`);\n}\n\nconst data = await response.json();\nconsole.log(data);`;
+    return `const response = await fetch("${fullUrl}", ${fetchOptions});\n\nif (!response.ok) {\n  throw new Error(\`Vinsin API error: \${response.status}\`);\n}\n\nconst data = await response.json();\nconsole.log(data);`;
   }
 
   // Python

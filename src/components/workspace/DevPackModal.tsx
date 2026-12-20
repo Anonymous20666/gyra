@@ -383,7 +383,7 @@ export function DevPackModal({
         body: JSON.stringify({
           action: "commit_push",
           project: projectSlug,
-          message: commitMsg || "Update workspace via Gyra",
+          message: commitMsg || "Update workspace via Vinsin",
           branch: pushBranch.trim() || undefined,
         }),
       });
@@ -412,7 +412,7 @@ export function DevPackModal({
         body: JSON.stringify({
           action: "create_pr",
           project: projectSlug,
-          title: prTitle.trim() || `Update from Gyra (${gitStatus?.branch ?? "branch"})`,
+          title: prTitle.trim() || `Update from Vinsin (${gitStatus?.branch ?? "branch"})`,
         }),
       });
       const json = (await res.json()) as { ok?: boolean; pr?: { number: number; url: string }; error?: string };
@@ -545,7 +545,7 @@ export function DevPackModal({
             </div>
             <div className="min-w-0">
               <h3 className="truncate text-[14px] font-semibold text-zinc-100">
-                Gyra Dev Pack &amp; Connectors
+                Vinsin Dev Pack &amp; Connectors
               </h3>
               <p className="truncate font-mono text-[10.5px] text-zinc-500">
                 Active project: {projectSlug} · Tools are wired directly to your AI agent
@@ -713,7 +713,7 @@ export function DevPackModal({
                 {connectors.length === 0 ? (
                   <div className="rounded-xl border border-dashed border-white/[0.08] bg-[#0D0D10] px-4 py-6 text-center text-[12.5px] text-zinc-500">
                     No MCP connectors added yet. Pick a preset above or paste any HTTPS MCP server
-                    URL to expose its tools directly to Gyra&apos;s coding agent.
+                    URL to expose its tools directly to Vinsin&apos;s coding agent.
                   </div>
                 ) : (
                   connectors.map((c) => (

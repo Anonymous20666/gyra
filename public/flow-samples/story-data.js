@@ -1,12 +1,12 @@
-// Rich Real-World Gyra Architecture Stories (zero fabricated metrics — grounded in real repo capabilities)
+// Rich Real-World Vinsin Architecture Stories (zero fabricated metrics — grounded in real repo capabilities)
 window.GYRA_STORY = {
   parent: {
     name: "GENVIA",
     role: "Parent AI Company",
-    note: "Builds the unified models, safety policies, and multi-modal infrastructure behind Gyra."
+    note: "Builds the unified models, safety policies, and multi-modal infrastructure behind Vinsin."
   },
   platform: {
-    name: "GYRA",
+    name: "VINSIN",
     role: "AI Platform",
     surfaces: ["Web Workspace", "Android", "Telegram (@Gyra_AiBot)", "REST API v1"]
   },
@@ -37,7 +37,7 @@ window.GYRA_STORY = {
     {
       id: "chat",
       code: "01",
-      name: "Gyra Chat",
+      name: "Vinsin Chat",
       category: "Reasoning & 6-Agent Core",
       endpoint: "POST /api/chat",
       surface: "Web · Android · Telegram",
@@ -51,7 +51,7 @@ window.GYRA_STORY = {
         },
         {
           stage: "02 · Orchestrate",
-          headline: "Escalated to SuperGyra 2.0 + scheduled 6-Agent Pipeline",
+          headline: "Escalated to SuperVinsin 2.0 + scheduled 6-Agent Pipeline",
           detail: "Dispatched Atlas (research) → Orion (analysis) → Architect (spec) → Forge (code) → Sentinel (HMAC security QA)."
         },
         {
@@ -64,11 +64,11 @@ window.GYRA_STORY = {
         headline: "Simulated upstream inference timeout (504)",
         detail: "Orchestrator caught stalled reasoning stream cleanly, preserved prompt context, and surfaced safe retry."
       },
-      outputLabel: "Verified Handler · SuperGyra 2.0 + Sentinel QA",
+      outputLabel: "Verified Handler · SuperVinsin 2.0 + Sentinel QA",
       outputPreview: "POST /api/webhook → timingSafeEqual(hmac) · window=300s · rateLimit=60/min · status 200 OK",
       subEngines: [
-        { id: "chat-1", name: "Gyra 1.0", role: "Fast everyday reasoning & live search" },
-        { id: "chat-2", name: "SuperGyra 2.0", role: "Deep multi-step architecture & code" },
+        { id: "chat-1", name: "Vinsin 1.0", role: "Fast everyday reasoning & live search" },
+        { id: "chat-2", name: "SuperVinsin 2.0", role: "Deep multi-step architecture & code" },
         { id: "chat-3", name: "6-Agent Pipeline", role: "Atlas · Orion · Architect · Forge · Sentinel · Mentor" },
         { id: "chat-4", name: "Projects RAG", role: "Grounded PDF & codebase retrieval" }
       ]
@@ -76,10 +76,10 @@ window.GYRA_STORY = {
     {
       id: "image",
       code: "02",
-      name: "Gyra Image",
+      name: "Vinsin Image",
       category: "Synthesis & Geometry-Locked I2I",
       endpoint: "POST /api/fal/proxy",
-      surface: "Gyra Chat · Pro Ultra Studio",
+      surface: "Vinsin Chat · Pro Ultra Studio",
       scenarioTitle: "Relight a studio interior to tungsten dusk without altering geometry",
       inputPrompt: "“Shift exterior window light to blue-hour dusk and switch on the desk lamp at 2700K — preserve every object and camera angle.”",
       stageNarratives: [
@@ -90,7 +90,7 @@ window.GYRA_STORY = {
         },
         {
           stage: "02 · Orchestrate",
-          headline: "Routed to Gyra Pro Ultra I2I with geometry lock enabled",
+          headline: "Routed to Vinsin Pro Ultra I2I with geometry lock enabled",
           detail: "Selected image-to-image relighting graph over text-only Flux Dev to guarantee pixel-accurate object retention."
         },
         {
@@ -103,11 +103,11 @@ window.GYRA_STORY = {
         headline: "Simulated proxy validation guard (422)",
         detail: "Hardened /api/fal/proxy rejected malformed image payload before dispatching compute, protecting credits."
       },
-      outputLabel: "Rendered Frame · Gyra Pro Ultra I2I",
+      outputLabel: "Rendered Frame · Vinsin Pro Ultra I2I",
       outputPreview: "1440×1080 PNG · Geometry Lock: Preserved · Lighting: Blue-Hour + 2700K Tungsten",
       subEngines: [
         { id: "img-1", name: "Flux Dev", role: "High-res text-to-image synthesis" },
-        { id: "img-2", name: "Gyra Pro Ultra I2I", role: "Geometry-locked image editing" },
+        { id: "img-2", name: "Vinsin Pro Ultra I2I", role: "Geometry-locked image editing" },
         { id: "img-3", name: "Prompt Refiner", role: "Composition & material fidelity" },
         { id: "img-4", name: "Hardened Proxy", role: "Authenticated server-side delivery" }
       ]
@@ -115,10 +115,10 @@ window.GYRA_STORY = {
     {
       id: "video",
       code: "03",
-      name: "Gyra Video",
+      name: "Vinsin Video",
       category: "Cinematic 720p Studio Motion",
       endpoint: "POST /api/v1/video/generate",
-      surface: "Gyra Studio · REST Queue",
+      surface: "Vinsin Studio · REST Queue",
       scenarioTitle: "Direct a 720p twilight aerial shot from a reference frame",
       inputPrompt: "Reference frame + “Slow cinematic drone glide across cable-stayed bridge over dark lagoon at blue hour · 16:9.”",
       stageNarratives: [
@@ -135,7 +135,7 @@ window.GYRA_STORY = {
         {
           stage: "03 · Execute",
           headline: "Synthesized 121 coherent frames at 720p · 24 fps",
-          detail: "Encoded smooth twilight water reflections and traffic trails; saved clip to Gyra Studio render history."
+          detail: "Encoded smooth twilight water reflections and traffic trails; saved clip to Vinsin Studio render history."
         }
       ],
       failNarrative: {
@@ -154,7 +154,7 @@ window.GYRA_STORY = {
     {
       id: "api",
       code: "04",
-      name: "Gyra API",
+      name: "Vinsin API",
       category: "OpenAI-Compat REST & Media",
       endpoint: "POST /api/v1/chat",
       surface: "REST · Console · Playground",
@@ -164,7 +164,7 @@ window.GYRA_STORY = {
         {
           stage: "01 · Understand",
           headline: "Verified category-scoped Bearer key + OpenAI JSON payload",
-          detail: "Validated key permissions, checked wallet credits, and normalized messages array for Gyra runtime."
+          detail: "Validated key permissions, checked wallet credits, and normalized messages array for Vinsin runtime."
         },
         {
           stage: "02 · Orchestrate",
@@ -186,7 +186,7 @@ window.GYRA_STORY = {
       subEngines: [
         { id: "api-1", name: "OpenAI-Compat v1", role: "Drop-in /api/v1/chat completions" },
         { id: "api-2", name: "Voice & Whisper", role: "/api/v1/voice & /api/v1/transcribe" },
-        { id: "api-3", name: "Gyra Media API", role: "YouTube transcripts, TikTok & Spotify" },
+        { id: "api-3", name: "Vinsin Media API", role: "YouTube transcripts, TikTok & Spotify" },
         { id: "api-4", name: "Scoped Keys & Ledger", role: "Category scopes, quotas & console" }
       ]
     }

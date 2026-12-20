@@ -10,6 +10,7 @@ import {
   type CodeSymbol,
 } from "./codeindex";
 import { listMaskedWorkspaceEnv } from "./devPack";
+import { loadRepositoryInstructions } from "./repoInstructions";
 import {
   publicWorkspacePath,
   readWorkspaceFilesOnDisk,
@@ -98,6 +99,7 @@ export interface WorkspaceTestSuiteResult {
   runner: string;
   command: string;
   passed: boolean;
+  skipped?: boolean;
   exitCode: number;
   durationMs: number;
   total: number;
@@ -296,14 +298,9 @@ export async function inspectWorkspaceProject(rawSlug: string): Promise<Workspac
     recommendedDevCommand = `${runPrefix} start`;
   }
 
-  // Project-level persistent instructions (GYRA.md / CLAUDE.md / AGENTS.md)
-  let projectInstructions: string | null = null;
-  for (const docName of ["GYRA.md", "CLAUDE.md", "AGENTS.md", ".gyra/instructions.md"]) {
-    if (files[docName]?.content?.trim()) {
-      projectInstructions = files[docName].content.trim().slice(0, 4_000);
-      break;
-    }
-  }
+  // Project-level persistent instructions (merges root AGENTS.md, GYRA.md, CLAUDE.md, .gyra/instructions.md, .cursorrules + nested AGENTS.md)
+  const repoInst = loadRepositoryInstructions(slug, { maxTotalChars: 6_500 });
+  const projectInstructions: string | null = repoInst.mergedPromptBlock || null;
 
   // Git metadata
   const git = {
@@ -786,14 +783,15 @@ export async function runWorkspaceTests(
       return {
         runner: "none",
         command: "",
-        passed: true,
+        passed: false,
+        skipped: true,
         exitCode: 0,
         durationMs: 0,
         total: 0,
         passedCount: 0,
         failedCount: 0,
         failures: [],
-        rawOutput: "No test runner or package.json test script configured in workspace.",
+        rawOutput: "No test runner or package.json test script configured in workspace (tests were not run).",
       };
     }
   } else {

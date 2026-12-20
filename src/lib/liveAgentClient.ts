@@ -10,7 +10,7 @@ function parseJsonSafe(raw: string): unknown {
 }
 
 /**
- * Connects directly to Gyra's real /api/coding Vercel AI SDK stream when
+ * Connects directly to Vinsin's real /api/coding Vercel AI SDK stream when
  * E2B_API_KEY + GROQ_API_KEY are configured on the server, translating real
  * tool calls and outputs into Antigravity WorkedActivityGroup entries.
  */

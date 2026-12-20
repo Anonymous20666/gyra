@@ -174,7 +174,7 @@ export default function ConceptACinematic() {
           >
             <GyraMark size={22} />
             <span className="font-display text-sm font-semibold tracking-tight text-white sm:text-base">
-              Gyra<span className="hidden sm:inline"> Studio</span>
+              Vinsin<span className="hidden sm:inline"> Studio</span>
             </span>
           </Link>
 
@@ -940,7 +940,7 @@ export default function ConceptACinematic() {
                     <p className="mt-1 text-xs text-zinc-400">
                       {galleryTab === "yours"
                         ? "Your queued and completed Studio renders. Videos typically complete in 30–90 seconds."
-                        : "Reference 720p motion studies demonstrating Gyra LTX-Video 13B visual quality."}
+                        : "Reference 720p motion studies demonstrating Vinsin LTX-Video 13B visual quality."}
                     </p>
                   </div>
 
@@ -973,7 +973,7 @@ export default function ConceptACinematic() {
                           : "text-zinc-400 hover:text-white"
                       }`}
                     >
-                      Gyra Sample Reel ({studio.demoReel.length})
+                      Vinsin Sample Reel ({studio.demoReel.length})
                     </button>
                   </div>
                 </div>
@@ -1011,15 +1011,15 @@ export default function ConceptACinematic() {
                     <div className="border-t border-white/[0.08] pt-5 text-xs text-zinc-400 lg:col-span-5 lg:border-l lg:border-t-0 lg:pl-8 lg:pt-0">
                       <p className="font-medium text-zinc-200">Looking for still image generation?</p>
                       <p className="mt-1.5 leading-relaxed">
-                        Text-to-image (Gyra Flux) and geometry-locked editing (Gyra Pro Ultra) are
-                        currently live inside Gyra Chat for SuperGyra members while dedicated Studio
+                        Text-to-image (Vinsin Flux) and geometry-locked editing (Vinsin Pro Ultra) are
+                        currently live inside Vinsin Chat for SuperVinsin members while dedicated Studio
                         image workflows expand.
                       </p>
                       <Link
                         href="/dashboard"
                         className="mt-3 inline-flex items-center gap-1.5 font-medium text-[#7BC0E3] hover:text-white"
                       >
-                        <span>Open Gyra Chat</span>
+                        <span>Open Vinsin Chat</span>
                         <ArrowRight className="h-3.5 w-3.5" />
                       </Link>
                     </div>

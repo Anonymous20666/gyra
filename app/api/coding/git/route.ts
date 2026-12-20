@@ -1,6 +1,7 @@
 /* app/api/coding/git/route.ts */
 
 import { NextResponse } from "next/server";
+import { guardCodingRoute } from "@/app/lib/coding/authGuard";
 import {
   gitCheckout,
   gitCommit,
@@ -54,6 +55,12 @@ function serialize(panel: GitPanel) {
 }
 
 export async function GET(request: Request) {
+  const guard = await guardCodingRoute(request, {
+    bucket: "legacy-git-read",
+    limitPerMin: 90,
+    requireMutation: false,
+  });
+  if (!guard.ok) return guard.response;
   try {
     const url = new URL(request.url);
     const sandboxId = url.searchParams.get("sandboxId") ?? undefined;
@@ -68,6 +75,12 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const guard = await guardCodingRoute(request, {
+    bucket: "legacy-git-write",
+    limitPerMin: 45,
+    requireMutation: true,
+  });
+  if (!guard.ok) return guard.response;
   try {
     const body = (await request.json()) as GitBody;
     const sandboxId = body.sandboxId;

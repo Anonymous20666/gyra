@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Sample 05 — Live Synaptic Neural Canopy · Gyra</title>
+  <title>Sample 05 — Live Synaptic Neural Canopy · Vinsin</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&family=DM+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
@@ -126,7 +126,7 @@
     <div class="header">
       <div>
         <h1 class="font-display">Sample 05 · Live Synaptic Neural Canopy (60fps Canvas)</h1>
-        <p>Full-viewport 60fps living intelligence tree displaying Genvia → Gyra Core → 3 Stages → 4 Products → 12 Sub-Engines with cascading synaptic impulses.</p>
+        <p>Full-viewport 60fps living intelligence tree displaying Genvia → Vinsin Core → 3 Stages → 4 Products → 12 Sub-Engines with cascading synaptic impulses.</p>
       </div>
       <div style="display:flex;gap:8px;">
         <button class="btn primary font-mono" id="btnWave">Fire All Synapses</button>
@@ -137,14 +137,14 @@
     <div class="canvas-shell" id="shell">
       <canvas id="meshCanvas"></canvas>
       <div class="hud-top">
-        <div class="hud-badge font-mono">GENVIA (PARENT) → GYRA INTELLIGENCE CANOPY</div>
+        <div class="hud-badge font-mono">GENVIA (PARENT) → VINSIN INTELLIGENCE CANOPY</div>
         <div class="hud-badge font-mono" id="meshStatus">CLICK ANY NODE OR BRANCH BELOW TO FIRE IMPULSE</div>
       </div>
 
       <div class="hud-bottom">
         <div class="quick-pills" id="quickPills"></div>
         <div class="live-strip font-mono" id="meshLog">
-          &gt; Living synaptic canopy idle · 21 active architecture nodes (Genvia → Gyra → 3 Stages → 4 Products → 12 Sub-Engines).
+          &gt; Living synaptic canopy idle · 21 active architecture nodes (Genvia → Vinsin → 3 Stages → 4 Products → 12 Sub-Engines).
         </div>
       </div>
     </div>
@@ -187,8 +187,8 @@
 
         // Tier 0: GENVIA Parent
         const nParent = { id: "genvia", label: "GENVIA", sub: "PARENT AI COMPANY", x: cx, y: 78, r: 20, tier: 0, branch: null };
-        // Tier 1: GYRA CORE
-        const nCore = { id: "core", label: "GYRA CORE", sub: "AI PLATFORM ENGINE", x: cx, y: 168, r: 28, tier: 1, branch: null };
+        // Tier 1: VINSIN CORE
+        const nCore = { id: "core", label: "VINSIN CORE", sub: "AI PLATFORM ENGINE", x: cx, y: 168, r: 28, tier: 1, branch: null };
         nodes.push(nParent, nCore);
         edges.push({ from: nParent, to: nCore, branch: null });
 
@@ -453,7 +453,7 @@
         selectedBranch = null;
         document.querySelectorAll(".q-btn").forEach(btn => btn.classList.remove("active"));
         meshStatus.textContent = "CLICK ANY NODE OR BRANCH BELOW TO FIRE IMPULSE";
-        meshLog.innerHTML = `&gt; Living synaptic canopy idle · 21 active architecture nodes (Genvia → Gyra → 3 Stages → 4 Products → 12 Sub-Engines).`;
+        meshLog.innerHTML = `&gt; Living synaptic canopy idle · 21 active architecture nodes (Genvia → Vinsin → 3 Stages → 4 Products → 12 Sub-Engines).`;
       });
 
       resize();

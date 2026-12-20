@@ -54,7 +54,7 @@ export const MODALITY_SCRIPTS: Record<LiveModalityId, ModalityScript> = {
     ],
     searchLabel: "Searching climate, flight & studio rate indexes...",
     sources: [{ domain: "W" }, { domain: "F" }, { domain: "S" }, { domain: "L" }, { domain: "T" }, { domain: "G" }],
-    agentName: "SuperGyra 2.0",
+    agentName: "SuperVinsin 2.0",
     agentStatus: "Composing interactive Gen UI comparison cards...",
     streamText:
       "Lisbon gives you 3°C warmer skies, a later 18:42 golden hour, and saves $740 across flights and loft rental compared to Tokyo.",
@@ -69,7 +69,7 @@ export const MODALITY_SCRIPTS: Record<LiveModalityId, ModalityScript> = {
     dropLabel: "2700K Relight",
     reasoningSteps: [
       "Extracting 16-bit architectural depth normals & desk-lamp light vector...",
-      "Routing to Gyra Pro Ultra I2I with SSIM structural lock enabled...",
+      "Routing to Vinsin Pro Ultra I2I with SSIM structural lock enabled...",
     ],
     searchLabel: "Authenticating /api/fal/proxy & loading reference frame...",
     sources: [{ domain: "P" }, { domain: "D" }, { domain: "G" }],
@@ -104,14 +104,14 @@ export const MODALITY_SCRIPTS: Record<LiveModalityId, ModalityScript> = {
     shortLabel: "AUDIO",
     threadTitle: "Executive Launch Voice Brief",
     prompt: "Turn our Q4 launch summary into a crisp 48kHz executive voice brief with transcript",
-    dropLabel: "Gyra Voice · 48kHz TTS",
+    dropLabel: "Vinsin Voice · 48kHz TTS",
     reasoningSteps: [
       "Structuring natural cadence, breathing pauses & emphasis markers...",
-      "Synthesizing 48kHz Gyra Nova vocal track & Whisper v3 word timestamps...",
+      "Synthesizing 48kHz Vinsin Nova vocal track & Whisper v3 word timestamps...",
     ],
-    searchLabel: "Loading Gyra Nova neural voice model & Whisper v3 aligner...",
+    searchLabel: "Loading Vinsin Nova neural voice model & Whisper v3 aligner...",
     sources: [{ domain: "V" }, { domain: "W" }, { domain: "A" }],
-    agentName: "Gyra Voice",
+    agentName: "Vinsin Voice",
     agentStatus: "Encoding 48kHz neural audio waveform & synced transcript...",
     streamText:
       "Your 12-second executive voice brief is ready in 48kHz studio clarity with synced Whisper v3 captions below.",
@@ -284,7 +284,7 @@ export function DashboardLiveChatStudio({
       window.speechSynthesis.cancel();
       if (next) {
         const u = new SpeechSynthesisUtterance(
-          "Q4 Gyra launch brief: SuperGyra 2.0, Pro Ultra relighting, and 720p Studio are live across 195 countries.",
+          "Q4 Vinsin launch brief: SuperVinsin 2.0, Pro Ultra relighting, and 720p Studio are live across 195 countries.",
         );
         u.rate = 1.04;
         u.onend = () => setAudioPlaying(false);
@@ -344,16 +344,16 @@ export function DashboardLiveChatStudio({
       >
         <div className="mx-auto flex w-full max-w-[740px] flex-1 flex-col">
           {!showUserMessage ? (
-            /* Authentic Dashboard Standby View while 3D GYRA Keyboard types into bottom display bar */
+            /* Authentic Dashboard Standby View while 3D VINSIN Keyboard types into bottom display bar */
             <div className="flex flex-1 flex-col items-center justify-center text-center">
               <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full border border-zinc-800 bg-zinc-950 text-[#5B9EC2]/75">
                 <Zap className="h-5 w-5" />
               </div>
               <p className="text-[13.5px] font-medium text-zinc-200">
-                Gyra is Here to Help, Ask Anything.
+                Vinsin is Here to Help, Ask Anything.
               </p>
               <p className="mt-1 font-mono-tech text-[9.5px] tracking-[0.12em] text-[#5B9EC2] uppercase">
-                GYRA 3D Keyboard typing · Scroll smoothly to browse modalities
+                VINSIN 3D Keyboard typing · Scroll smoothly to browse modalities
               </p>
             </div>
           ) : (
@@ -465,7 +465,7 @@ export function DashboardLiveChatStudio({
                     <div className="flex items-center justify-between font-mono-tech text-[9px] uppercase">
                       <span className="inline-flex items-center gap-1 text-[#9CC4DC]">
                         <Sparkles className="h-3 w-3 text-[#5B9EC2]" />
-                        <span>Gyra Gen UI</span>
+                        <span>Vinsin Gen UI</span>
                       </span>
                       <span className="inline-flex items-center gap-1 text-[#6EE7B7]">
                         <Sun className="h-3 w-3" /> Golden Hour Verified
@@ -660,7 +660,7 @@ export function DashboardLiveChatStudio({
                     <div className="flex items-center justify-between font-mono-tech text-[9px] uppercase">
                       <span className="inline-flex items-center gap-1 text-[#9CC4DC]">
                         <Volume2 className="h-3.5 w-3.5 text-[#5B9EC2]" />
-                        <span>Gyra Nova · 48kHz Voice</span>
+                        <span>Vinsin Nova · 48kHz Voice</span>
                       </span>
                       <span className="text-[#34D399]">WHISPER V3</span>
                     </div>
@@ -695,7 +695,7 @@ export function DashboardLiveChatStudio({
                       </span>
                     </div>
                     <p className="mt-2.5 rounded-xl border border-zinc-800/80 bg-black/70 px-2.5 py-1.5 text-[11.5px] leading-relaxed text-zinc-300">
-                      “Q4 Gyra launch brief: SuperGyra 2.0, Pro Ultra relighting, and 720p Studio
+                      “Q4 Vinsin launch brief: SuperVinsin 2.0, Pro Ultra relighting, and 720p Studio
                       are live across 195 countries at edge latency.”
                     </p>
                   </div>
@@ -808,21 +808,21 @@ export function DashboardLiveChatStudio({
         })}
       </div>
 
-      {/* 2. AUTHENTIC GYRA DASHBOARD TOP BAR (Fixed height) */}
+      {/* 2. AUTHENTIC VINSIN DASHBOARD TOP BAR (Fixed height) */}
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-zinc-800/70 bg-[#050608] px-3.5 py-2 sm:px-5">
         <div className="flex min-w-0 items-center gap-2.5">
           <div className="flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900/70 px-2 py-1">
             <select
               value={selectedModel}
               onChange={(e) => setSelectedModel(e.target.value as "gyra-super2.0" | "gyra-1.0")}
-              aria-label="Select Gyra model"
+              aria-label="Select Vinsin model"
               className="bg-transparent text-[11.5px] font-semibold text-white outline-none cursor-pointer"
             >
               <option value="gyra-super2.0" className="bg-black text-blue-400">
-                ⚡ SuperGyra 2.0
+                ⚡ SuperVinsin 2.0
               </option>
               <option value="gyra-1.0" className="bg-black text-white">
-                Gyra 1.0
+                Vinsin 1.0
               </option>
             </select>
           </div>

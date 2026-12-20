@@ -34,8 +34,8 @@ export interface RoadmapItem {
 }
 
 export const GYRA_COMPANY = {
-  brand: "Gyra",
-  parentCompany: "Genvia AI Company",
+  brand: "Vinsin",
+  parentCompany: "Vinsin",
   founder: "Victory Lord",
   foundedYear: "2026",
   tagline: "Intelligence, Simplified.",
@@ -59,18 +59,18 @@ export const CORE_PRODUCTS: readonly CoreProduct[] = [
   {
     id: "chat",
     index: "01",
-    name: "Gyra Chat",
+    name: "Vinsin Chat",
     shortLabel: "Chat",
     tagline: "Conversational reasoning with multi-agent engineering execution.",
     summary:
-      "Fast everyday responses on Gyra 1.0 and deep multi-step reasoning on SuperGyra 2.0. Complex build requests automatically coordinate a six-agent pipeline with live web grounding, file reading, vision, and voice.",
+      "Fast everyday responses on Vinsin 1.0 and deep multi-step reasoning on SuperVinsin 2.0. Complex build requests automatically coordinate a six-agent pipeline with live web grounding, file reading, vision, and voice.",
     availability: "available",
-    availabilityNote: "Free up to 20 messages per conversation · Unlimited with SuperGyra",
+    availabilityNote: "Free up to 20 messages per conversation · Unlimited with SuperVinsin",
     route: "/dashboard",
-    ctaLabel: "Open Gyra Chat",
+    ctaLabel: "Open Vinsin Chat",
     accentHex: "#67E8F9",
     specs: [
-      { label: "Models", value: "Gyra 1.0 · SuperGyra 2.0" },
+      { label: "Models", value: "Vinsin 1.0 · SuperVinsin 2.0" },
       { label: "Pipeline", value: "6-Agent Build Orchestration" },
       { label: "Inputs", value: "Text, Images, PDFs, Voice" },
     ],
@@ -78,34 +78,34 @@ export const CORE_PRODUCTS: readonly CoreProduct[] = [
   {
     id: "image",
     index: "02",
-    name: "Gyra Image",
+    name: "Vinsin Image",
     shortLabel: "Image",
     tagline: "Text-to-image generation and surgical image-to-image editing.",
     summary:
-      "Generate high-resolution visual concepts from natural language or upload existing scenes, interfaces, and photographs for targeted edits powered by Gyra Pro Ultra while preserving layout and geometry.",
+      "Generate high-resolution visual concepts from natural language or upload existing scenes, interfaces, and photographs for targeted edits powered by Vinsin Pro Ultra while preserving layout and geometry.",
     availability: "available",
-    availabilityNote: "Available inside Gyra Chat for SuperGyra · Dedicated Studio expanding",
+    availabilityNote: "Available inside Vinsin Chat for SuperVinsin · Dedicated Studio expanding",
     route: "/dashboard",
-    ctaLabel: "Create with Gyra Image",
+    ctaLabel: "Create with Vinsin Image",
     accentHex: "#E5B975",
     specs: [
       { label: "Synthesis", value: "Text-to-Image (HD)" },
-      { label: "Editing", value: "Gyra Pro Ultra (Img2Img)" },
+      { label: "Editing", value: "Vinsin Pro Ultra (Img2Img)" },
       { label: "Workflow", value: "Inline Lightbox & Export" },
     ],
   },
   {
     id: "video",
     index: "03",
-    name: "Gyra Video",
+    name: "Vinsin Video",
     shortLabel: "Video",
-    tagline: "Text-to-video and image-to-video motion inside Gyra Studio.",
+    tagline: "Text-to-video and image-to-video motion inside Vinsin Studio.",
     summary:
       "Direct 720p, 24 fps cinematic clips from text prompts or reference still frames. Switch between widescreen 16:9 and vertical 9:16 framing, apply Studio templates, and track asynchronous renders in your history.",
     availability: "available",
-    availabilityNote: "Available in Gyra Studio · SuperGyra + $2.00 per render",
+    availabilityNote: "Available in Vinsin Studio · SuperVinsin + $2.00 per render",
     route: "/studio",
-    ctaLabel: "Open Gyra Studio",
+    ctaLabel: "Open Vinsin Studio",
     accentHex: "#5EEAD4",
     specs: [
       { label: "Output", value: "720p · 24 fps · 121 frames" },
@@ -138,7 +138,7 @@ export const ECOSYSTEM_ITEMS: readonly EcosystemItem[] = [
   },
   {
     id: "journal",
-    name: "Gyra Journal",
+    name: "Vinsin Journal",
     category: "workspace",
     availability: "available",
     description:
@@ -148,18 +148,18 @@ export const ECOSYSTEM_ITEMS: readonly EcosystemItem[] = [
   },
   {
     id: "telegram",
-    name: "Gyra Telegram Bot",
+    name: "Vinsin Telegram Bot",
     category: "channel",
     availability: "available",
     description:
-      "Real-time streaming access to Gyra directly inside Telegram with multi-agent assistance on mobile.",
+      "Real-time streaming access to Vinsin directly inside Telegram with multi-agent assistance on mobile.",
     route: "https://t.me/GyraAi",
     external: true,
-    meta: "@GyraAi · Live SSE",
+    meta: "Telegram Bot · Live SSE",
   },
   {
     id: "api-ai",
-    name: "Gyra AI & Voice API",
+    name: "Vinsin AI & Voice API",
     category: "api",
     availability: "available",
     description:
@@ -169,7 +169,7 @@ export const ECOSYSTEM_ITEMS: readonly EcosystemItem[] = [
   },
   {
     id: "api-media",
-    name: "Gyra Media API",
+    name: "Vinsin Media API",
     category: "api",
     availability: "available",
     description:
@@ -182,13 +182,13 @@ export const ECOSYSTEM_ITEMS: readonly EcosystemItem[] = [
 export const ROADMAP_ITEMS: readonly RoadmapItem[] = [
   {
     id: "network-api",
-    name: "Gyra Network API",
+    name: "Vinsin Network API",
     scope: "In Development",
     description: "IP geolocation, DNS record inspection, WHOIS lookups, and SSL certificate checks.",
   },
   {
     id: "utilities-api",
-    name: "Gyra Utilities API",
+    name: "Vinsin Utilities API",
     scope: "In Development",
     description: "Programmatic file conversion, image compression, QR generation, and URL safety checks.",
   },

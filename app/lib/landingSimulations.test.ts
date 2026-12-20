@@ -18,14 +18,14 @@ test("core catalog exposes all three flagship products cleanly", () => {
   const ids = CORE_PRODUCTS.map((p) => p.id);
   assert.deepEqual(ids, ["chat", "image", "video"]);
   for (const product of CORE_PRODUCTS) {
-    assert.ok(product.name.startsWith("Gyra "));
+    assert.ok(product.name.startsWith("Vinsin "));
     assert.ok(product.route.startsWith("/"));
     assert.equal(product.specs.length, 3);
   }
 });
 
-test("company branding preserves canonical Genvia AI Company ownership and Telegram handle", () => {
-  assert.equal(GYRA_COMPANY.parentCompany, "Genvia AI Company");
+test("company branding preserves canonical Vinsin ownership and Telegram handle", () => {
+  assert.equal(GYRA_COMPANY.parentCompany, "Vinsin");
   assert.equal(GYRA_COMPANY.founder, "Victory Lord");
   const telegramNews = GYRA_COMPANY.socials.find((s) => s.id === "telegram-news");
   assert.equal(telegramNews?.href, "https://t.me/GenviaNews");
@@ -65,7 +65,7 @@ test("all showcase media references point to local optimized assets", () => {
   }
 });
 
-test("developer API examples cover verified Gyra v1 endpoints in all three languages", () => {
+test("developer API examples cover verified Vinsin v1 endpoints in all three languages", () => {
   assert.equal(API_EXAMPLES.length, 3);
   for (const ex of API_EXAMPLES) {
     assert.ok(ex.endpoint.startsWith("/api/v1/"));

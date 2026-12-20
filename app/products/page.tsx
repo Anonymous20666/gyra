@@ -128,7 +128,7 @@ export default function ProductsPage() {
       <div className="relative z-30 border-b border-zinc-800/50 px-6 py-4 flex items-center justify-between sticky top-0 bg-black/80 backdrop-blur">
         <Link href="/" className="flex items-center gap-3">
           <GyraMark size={30} glow={false} animated={false} />
-          <span className="font-bold tracking-widest text-sm">GYRA</span>
+          <span className="font-bold tracking-widest text-sm">VINSIN</span>
           <span className="text-zinc-600 text-xs tracking-widest">PRODUCTS</span>
         </Link>
         <div className="flex items-center gap-6">
@@ -163,7 +163,7 @@ export default function ProductsPage() {
       <VideoHero
         videoSrc="/products-hero-bg.mp4"
         posterSrc="/products-hero-poster.jpg"
-        eyebrow="Gyra Products"
+        eyebrow="Vinsin Products"
         title={
           <>
             One platform.
@@ -198,7 +198,7 @@ export default function ProductsPage() {
           One platform. Every AI you need.
         </h1>
         <p className="text-zinc-400 max-w-2xl leading-relaxed mb-12">
-          Gyra exposes every capability through the same clean API. Chat is
+          Vinsin exposes every capability through the same clean API. Chat is
           free. Video, voice, and image generation run on credits — pay only
           for what you use.
         </p>
@@ -270,7 +270,7 @@ export default function ProductsPage() {
             href="/upgrade"
             className="inline-block bg-white text-black px-8 py-3.5 rounded-full font-medium hover:bg-zinc-200 transition-colors"
           >
-            Get SuperGyra · $2 per video →
+            Get SuperVinsin · $2 per video →
           </Link>
         </div>
       </div>
@@ -281,7 +281,7 @@ export default function ProductsPage() {
           <div className="flex items-center gap-3">
             <GyraMark size={24} glow={false} animated={false} />
             <div>
-              <p className="font-bold tracking-widest text-xs">GYRA</p>
+              <p className="font-bold tracking-widest text-xs">VINSIN</p>
               <p className="text-[10px] text-zinc-600 tracking-wider">
                 INTELLIGENCE, SIMPLIFIED.
               </p>
@@ -314,7 +314,7 @@ export default function ProductsPage() {
           </div>
         </div>
         <p className="mt-8 text-[11px] text-zinc-700 text-center">
-          © 2026 Gyra · Genvia AI Company. All rights reserved.
+          © 2026 Vinsin · Vinsin. All rights reserved.
         </p>
       </footer>
     </main>

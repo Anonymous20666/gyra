@@ -3,7 +3,7 @@ export default function PrivacyPage() {
     <main className="min-h-screen bg-black text-white px-6 py-16">
       <div className="max-w-3xl mx-auto">
         <a href="/" className="text-sm text-zinc-500 hover:text-white transition-colors">
-          ← Back to Gyra
+          ← Back to Vinsin
         </a>
 
         <h1 className="text-4xl font-bold mt-6 mb-2">Privacy Policy</h1>
@@ -13,8 +13,8 @@ export default function PrivacyPage() {
           <section>
             <h2 className="text-xl font-semibold text-white mb-3">1. Introduction</h2>
             <p>
-              Gyra ("we", "our", "us") is an AI assistant platform created by
-              Genvia AI Company, owned by Victory Lord. This Privacy Policy
+              Vinsin ("we", "our", "us") is an AI assistant platform created by
+              Vinsin, owned by Victory Lord. This Privacy Policy
               explains what information we collect, how we use it, and your
               rights.
             </p>
@@ -24,9 +24,9 @@ export default function PrivacyPage() {
             <h2 className="text-xl font-semibold text-white mb-3">2. Information We Collect</h2>
             <ul className="list-disc list-inside flex flex-col gap-2 ml-4">
               <li><strong>Account information:</strong> Your email address (from Google sign-in or email magic link).</li>
-              <li><strong>Conversations:</strong> Messages you send to Gyra, stored in our secure database.</li>
+              <li><strong>Conversations:</strong> Messages you send to Vinsin, stored in our secure database.</li>
               <li><strong>Attachments:</strong> Images and files you upload to analyze.</li>
-              <li><strong>Usage data:</strong> Anonymous information about how you use Gyra (visits, feature usage).</li>
+              <li><strong>Usage data:</strong> Anonymous information about how you use Vinsin (visits, feature usage).</li>
               <li><strong>Device information:</strong> Browser type, operating system, and IP address (hashed).</li>
             </ul>
           </section>
@@ -34,7 +34,7 @@ export default function PrivacyPage() {
           <section>
             <h2 className="text-xl font-semibold text-white mb-3">3. How We Use Your Information</h2>
             <ul className="list-disc list-inside flex flex-col gap-2 ml-4">
-              <li>To provide and improve the Gyra service.</li>
+              <li>To provide and improve the Vinsin service.</li>
               <li>To generate AI responses to your messages.</li>
               <li>To detect abuse and prevent unauthorized access.</li>
               <li>To communicate with you about updates or issues.</li>
@@ -43,7 +43,7 @@ export default function PrivacyPage() {
 
           <section>
             <h2 className="text-xl font-semibold text-white mb-3">4. Third-Party Services</h2>
-            <p className="mb-3">Gyra uses trusted third-party services:</p>
+            <p className="mb-3">Vinsin uses trusted third-party services:</p>
             <ul className="list-disc list-inside flex flex-col gap-2 ml-4">
               <li><strong>Supabase:</strong> Database, authentication, and file storage.</li>
               <li><strong>Groq, Google Gemini, Hugging Face, xAI:</strong> AI inference providers.</li>
@@ -74,7 +74,7 @@ export default function PrivacyPage() {
           <section>
             <h2 className="text-xl font-semibold text-white mb-3">7. Children's Privacy</h2>
             <p>
-              Gyra is not intended for children under 13. We do not knowingly
+              Vinsin is not intended for children under 13. We do not knowingly
               collect data from children under 13.
             </p>
           </section>

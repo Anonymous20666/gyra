@@ -90,7 +90,7 @@ export async function runDemo6(runId: number): Promise<void> {
           newLine: 3,
           content: "ALTER TABLE users ADD COLUMN org_id UUID REFERENCES orgs(id) ON DELETE RESTRICT;",
           reviewComment: {
-            author: "Gyra Security Reviewer",
+            author: "Vinsin Security Reviewer",
             severity: "warn",
             body: "Backfill org_id in batches of 5,000 rows before setting NOT NULL to avoid blocking concurrent writes.",
           },
@@ -117,7 +117,7 @@ export async function runDemo6(runId: number): Promise<void> {
           newLine: 3,
           content: "  if (!session?.orgId) throw new HttpError(403, 'Tenant scope required');",
           reviewComment: {
-            author: "Gyra Security Reviewer",
+            author: "Vinsin Security Reviewer",
             severity: "pass",
             body: "Good: derives orgId strictly from verified JWT claims rather than untrusted request headers.",
           },
@@ -199,7 +199,7 @@ COMMIT;`,
       id: prMsgId,
       role: "assistant",
       timestamp: clock(),
-      modelLabel: "Gyra Max · Revision Applied",
+      modelLabel: "Vinsin Max · Revision Applied",
       blocks: [
         {
           id: "d6-rev-note",
@@ -216,7 +216,7 @@ COMMIT;`,
       id: prMsgId,
       role: "assistant",
       timestamp: clock(),
-      modelLabel: "Gyra Max · GitHub PR",
+      modelLabel: "Vinsin Max · GitHub PR",
       blocks: [],
     });
   }

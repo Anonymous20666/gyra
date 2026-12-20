@@ -91,7 +91,7 @@ export async function runDemo8(runId: number): Promise<void> {
     id: msgId,
     role: "assistant",
     timestamp: clock(),
-    modelLabel: "Gyra Snapshot Engine",
+    modelLabel: "Vinsin Snapshot Engine",
     text: "Loaded 5 immutable workspace + database checkpoints. Click any checkpoint pill below (try CP-3: Broken Refactor) or scrub the bottom timeline to time-travel across files, diffs, and live UI.",
     blocks: [
       {

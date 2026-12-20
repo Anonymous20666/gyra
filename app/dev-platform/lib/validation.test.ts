@@ -65,11 +65,11 @@ test("accepts server-resolved account keys and live session auth without raw sec
 test("parseSseChunk handles OpenAI delta chunks and completion marker", () => {
   const incoming =
     'data: {"model":"gyra-1.0","choices":[{"delta":{"content":"Hello "}}]}\n\n' +
-    'data: {"choices":[{"delta":{"content":"Gyra!"}}]}\n\n' +
+    'data: {"choices":[{"delta":{"content":"Vinsin!"}}]}\n\n' +
     "data: [DONE]\n\n";
 
   const parsed = parseSseChunk("", incoming);
   assert.equal(parsed.model, "gyra-1.0");
-  assert.deepEqual(parsed.tokens, ["Hello ", "Gyra!"]);
+  assert.deepEqual(parsed.tokens, ["Hello ", "Vinsin!"]);
   assert.equal(parsed.done, true);
 });

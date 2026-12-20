@@ -39,7 +39,7 @@ export const SNAPSHOT_SCENES: SceneMeta[] = [
     host: "gyra-core-2.0",
     region: "edge-01",
     prompt: "Compare Tokyo vs Lisbon for a 5-day product shoot: weather, cost & golden hour",
-    bootBadge: "HOT SNAPSHOT · GYRA GEN UI",
+    bootBadge: "HOT SNAPSHOT · VINSIN GEN UI",
   },
   {
     id: "image",
@@ -65,7 +65,7 @@ export const SNAPSHOT_SCENES: SceneMeta[] = [
     desktopTab: "ASYNC FLEET",
     host: "fleet-6x",
     region: "global",
-    prompt: "Run Gen UI research, 2700K relight, 720p render & @GyraAi sync in parallel",
+    prompt: "Run Gen UI research, 2700K relight, 720p render & Telegram sync in parallel",
     bootBadge: "HOT SNAPSHOT · 6 PARALLEL WORKERS",
   },
 ];
@@ -295,7 +295,7 @@ export function GyraSnapshotStage({
   return (
     <div
       className="relative flex w-full flex-col overflow-hidden rounded-[6px] border border-white/15 bg-black text-white shadow-[0_24px_70px_rgba(0,0,0,0.85)]"
-      aria-label="Gyra Live Intelligence Snapshot Stage"
+      aria-label="Vinsin Live Intelligence Snapshot Stage"
     >
       {/* 1. COMPACT HARDWARE TOP BAR (E2B-inspired discipline: Host, Pause, Replay, Region) */}
       <div className="flex items-center justify-between gap-2 border-b border-white/10 bg-[#05080D] px-3 py-2 sm:px-4">
@@ -491,7 +491,7 @@ export function GyraSnapshotStage({
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2.5">
                 <span className="text-[11.5px] text-[#9FB3C4]">
                   {planLocked
-                    ? `✓ ${selectedCity === "lisbon" ? "Lisbon" : "Tokyo"} itinerary saved to Gyra Workspace`
+                    ? `✓ ${selectedCity === "lisbon" ? "Lisbon" : "Tokyo"} itinerary saved to Vinsin Workspace`
                     : "Click a city above or lock this live Gen UI brief."}
                 </span>
                 <button
@@ -518,7 +518,7 @@ export function GyraSnapshotStage({
                 <source srcSet="/showcase/edit-after.webp" type="image/webp" />
                 <img
                   src="/showcase/edit-after.jpg"
-                  alt="Gyra Pro Ultra 2700K dusk relight"
+                  alt="Vinsin Pro Ultra 2700K dusk relight"
                   className="h-full w-full object-cover"
                 />
               </picture>
@@ -687,7 +687,7 @@ export function GyraSnapshotStage({
                 <span className="text-[#34D399]">SYNCED</span>
               </div>
               <div className="my-2 font-mono-tech text-[9.5px] leading-[1.45] text-[#B9D0E2]">
-                <div>@GyraAi mobile</div>
+                <div>Telegram mobile</div>
                 <div className="text-[#6EE7B7]">Brief pushed ✓</div>
               </div>
               <span className="font-mono-tech text-[8.5px] text-[#9EB5C8] uppercase">TELEGRAM · SYNC</span>
@@ -721,7 +721,7 @@ export function GyraSnapshotStage({
       {/* 5. 4-TAB SCENE SWITCHER (Active button gets animated Bayer-dither halftone shimmer!) */}
       <div
         role="tablist"
-        aria-label="Gyra live snapshot scenes"
+        aria-label="Vinsin live snapshot scenes"
         className="grid grid-cols-4 gap-1 border-t border-white/10 bg-black p-1.5"
       >
         {SNAPSHOT_SCENES.map((item) => {

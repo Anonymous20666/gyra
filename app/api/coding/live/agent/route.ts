@@ -2,6 +2,7 @@ import { guardCodingRoute } from "@/app/lib/coding/authGuard";
 import type { ExecutionModeKind } from "@/app/lib/coding/capabilityRegistry";
 import type { IncomingAgentMessage } from "@/app/lib/coding/durableAgentRunner";
 import { resolveCodingModelRoutes } from "@/app/lib/coding/modelRouter";
+import { parseBudgetHeaderOrBody } from "@/app/lib/coding/usageBudget";
 import {
   runtimeCancelTask,
   runtimeEnqueueTaskSteer,
@@ -20,6 +21,11 @@ import {
   sanitizeConversationId,
   sanitizeProjectSlug,
 } from "@/app/lib/coding/vpsFs";
+import {
+  assertTaskAccess,
+  assertWorkspaceAccess,
+  buildAccessDeniedResponse,
+} from "@/app/lib/coding/workspaceAccess";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -31,6 +37,7 @@ function extractSafeForwardedHeaders(req: Request): Record<string, string> {
     "x-gyra-provider-key",
     "x-gyra-model-id",
     "x-gyra-base-url",
+    "x-gyra-reasoning-effort",
     "x-github-token",
     "host",
     "x-forwarded-host",
@@ -70,6 +77,15 @@ export async function GET(req: Request) {
     (req.headers.get("accept") || "").includes("text/event-stream");
 
   if (taskId) {
+    const includeTail = url.searchParams.has("afterSeq") ? afterSeq : undefined;
+    const { task, events } = await runtimeGetTaskSnapshot(taskId, wantStream ? undefined : includeTail);
+    if (!task) {
+      return Response.json({ ok: false, error: "Task not found" }, { status: 404 });
+    }
+    const taskAccess = assertTaskAccess(guard.ctx, task, false);
+    if (!taskAccess.ok) {
+      return buildAccessDeniedResponse(taskAccess);
+    }
     if (wantStream) {
       return runtimeStreamTaskEvents({
         taskId,
@@ -77,16 +93,20 @@ export async function GET(req: Request) {
         includeSnapshotFirst: url.searchParams.get("snapshot") === "1",
       });
     }
-    const includeTail = url.searchParams.has("afterSeq") ? afterSeq : undefined;
-    const { task, events } = await runtimeGetTaskSnapshot(taskId, includeTail);
-    if (!task) {
-      return Response.json({ ok: false, error: "Task not found" }, { status: 404 });
-    }
     return Response.json({ ok: true, task, events });
   }
 
   const conversationId = url.searchParams.get("conversationId")?.trim() || undefined;
   const projectSlug = url.searchParams.get("project")?.trim() || undefined;
+  if (projectSlug) {
+    const access = assertWorkspaceAccess(guard.ctx, {
+      projectSlug,
+      conversationId,
+      requireMutate: false,
+      autoAttachIfUnowned: false,
+    });
+    if (!access.ok) return buildAccessDeniedResponse(access);
+  }
   const limit = Number(url.searchParams.get("limit") || 12);
   const offset = Number(url.searchParams.get("offset") || 0);
   const list = await runtimeListConversationTasks({
@@ -126,6 +146,9 @@ export async function POST(req: Request) {
       messages?: IncomingAgentMessage[];
       stream?: boolean;
       afterSeq?: number;
+      budget?: { maxTokens?: number; maxCostUsd?: number; maxSteps?: number };
+      webSearchEnabled?: boolean;
+      memoryEnabled?: boolean;
     };
 
     const scopedUserId = guard.ctx.userId;
@@ -137,7 +160,18 @@ export async function POST(req: Request) {
         ? body.project
         : defaultSlug,
     );
-    if (scopedUserId && !canUserAccessProject(scopedUserId, slug)) {
+    if (body.project) {
+      const explicitAccess = assertWorkspaceAccess(guard.ctx, {
+        projectSlug: slug,
+        conversationId: body.conversationId,
+        requireMutate: false,
+        allowCrossConversation: Boolean(body.allowCrossProject),
+        autoAttachIfUnowned: true,
+      });
+      if (!explicitAccess.ok) {
+        return buildAccessDeniedResponse(explicitAccess);
+      }
+    } else if (scopedUserId && !canUserAccessProject(scopedUserId, slug)) {
       slug = defaultSlug;
       createVpsProjectOnDisk(slug);
       assignProjectOwner(slug, scopedUserId);
@@ -154,7 +188,10 @@ export async function POST(req: Request) {
 
     const folderPrefix = body.folderPrefix ? body.folderPrefix.replace(/^\/+|\/+$/g, "") : "";
     const execMode: ExecutionModeKind =
-      body.mode === "plan" || body.mode === "review" || body.mode === "debug"
+      body.mode === "ask" ||
+      body.mode === "plan" ||
+      body.mode === "review" ||
+      body.mode === "debug"
         ? body.mode
         : "build";
     const autonomy = body.autonomy ?? "balanced";
@@ -209,6 +246,9 @@ export async function POST(req: Request) {
         modelLabel: resolvedModel.publicModelLabel,
         messages: rawMessages,
         forwardedHeaders: extractSafeForwardedHeaders(req),
+        budget: body.budget ? parseBudgetHeaderOrBody(body.budget) : undefined,
+        webSearchEnabled: body.webSearchEnabled,
+        memoryEnabled: body.memoryEnabled,
       },
       {
         stream: body.stream !== false,
@@ -250,11 +290,13 @@ export async function PATCH(req: Request) {
       return Response.json({ ok: false, error: "taskId is required" }, { status: 400 });
     }
 
-    if (guard.ctx.userId) {
-      const { task } = await runtimeGetTaskSnapshot(taskId);
-      if (task?.userId && task.userId !== guard.ctx.userId) {
-        return Response.json({ ok: false, error: "Forbidden task access" }, { status: 403 });
-      }
+    const { task } = await runtimeGetTaskSnapshot(taskId);
+    if (!task) {
+      return Response.json({ ok: false, error: "Task not found" }, { status: 404 });
+    }
+    const steerAccess = assertTaskAccess(guard.ctx, task, true);
+    if (!steerAccess.ok) {
+      return buildAccessDeniedResponse(steerAccess);
     }
 
     if (body.action === "unsteer") {
@@ -309,6 +351,15 @@ export async function DELETE(req: Request) {
   }
   if (!taskId) {
     return Response.json({ ok: false, error: "taskId is required" }, { status: 400 });
+  }
+
+  const { task } = await runtimeGetTaskSnapshot(taskId);
+  if (!task) {
+    return Response.json({ ok: false, error: "Task not found" }, { status: 404 });
+  }
+  const delAccess = assertTaskAccess(guard.ctx, task, true);
+  if (!delAccess.ok) {
+    return buildAccessDeniedResponse(delAccess);
   }
 
   const result = await runtimeCancelTask(taskId);

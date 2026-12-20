@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Sample 03 — Radial Orbital Core · Gyra</title>
+  <title>Sample 03 — Radial Orbital Core · Vinsin</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&family=DM+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
@@ -213,7 +213,7 @@
     <div class="header">
       <div>
         <h1 class="font-display">Sample 03 · Radial Orbital Intelligence Core</h1>
-        <p>Central concentric orbital core with harmonic rings sweeping curved signal beams out to all 4 Gyra product quadrants.</p>
+        <p>Central concentric orbital core with harmonic rings sweeping curved signal beams out to all 4 Vinsin product quadrants.</p>
       </div>
       <div style="display:flex;gap:8px;">
         <button class="btn primary font-mono" id="btnPulseAll">Auto-Sweep Quadrants</button>
@@ -223,7 +223,7 @@
 
     <div class="orbital-stage">
       <div class="parent-bar">
-        <div class="parent-badge font-mono"><strong>GENVIA</strong> / PARENT AI COMPANY → GYRA AI PLATFORM</div>
+        <div class="parent-badge font-mono"><strong>GENVIA</strong> / PARENT AI COMPANY → VINSIN AI PLATFORM</div>
       </div>
 
       <div class="arena" id="arena">
@@ -232,7 +232,7 @@
         <div class="side-col" id="leftCol"></div>
 
         <div class="center-reactor">
-          <svg class="reactor-svg" viewBox="0 0 400 400" aria-label="Gyra Orbital Core">
+          <svg class="reactor-svg" viewBox="0 0 400 400" aria-label="Vinsin Orbital Core">
             <defs>
               <radialGradient id="coreHalo" cx="50%" cy="50%" r="50%">
                 <stop offset="0%" stop-color="#5B9EC2" stop-opacity="0.34" />
@@ -260,7 +260,7 @@
             <circle id="corePulseRing" class="ring-pulse" cx="200" cy="200" r="88" fill="none" stroke="#5B9EC2" stroke-width="1.5" />
             <!-- Core housing -->
             <circle cx="200" cy="200" r="76" fill="#050E16" stroke="#5B9EC2" stroke-width="1.8" />
-            <text x="200" y="184" text-anchor="middle" fill="#9CC4DC" font-family="JetBrains Mono, monospace" font-size="10" letter-spacing="3">GYRA CORE</text>
+            <text x="200" y="184" text-anchor="middle" fill="#9CC4DC" font-family="JetBrains Mono, monospace" font-size="10" letter-spacing="3">VINSIN CORE</text>
             <text id="coreCenterLabel" x="200" y="210" text-anchor="middle" fill="#FFFFFF" font-family="Barlow Semi Condensed, sans-serif" font-weight="700" font-size="25" letter-spacing="1.5">INTELLIGENCE</text>
             <text id="coreCenterSub" x="200" y="232" text-anchor="middle" fill="#8B98A5" font-family="JetBrains Mono, monospace" font-size="10">STANDBY · 4 ARMS</text>
           </svg>
@@ -287,7 +287,7 @@
       <div class="dock">
         <div class="dock-chips" id="dockChips"></div>
         <div class="dock-console font-mono" id="dockConsole">
-          &gt; Gyra Orbital Core standing by.<br/>
+          &gt; Vinsin Orbital Core standing by.<br/>
           &gt; Select any surrounding product quadrant to fire an orbital beam through Understand → Orchestrate → Execute.
         </div>
       </div>
@@ -440,7 +440,7 @@
         coreCenterSub.textContent = "STANDBY · 4 ARMS";
         stageEls.forEach(s => s.className = "mini-stage");
         document.querySelectorAll(".orb-node").forEach(el => el.classList.remove("selected", "completed"));
-        dockConsole.innerHTML = `&gt; Gyra Orbital Core standing by.<br/>&gt; Select any surrounding product quadrant to fire an orbital beam through Understand → Orchestrate → Execute.`;
+        dockConsole.innerHTML = `&gt; Vinsin Orbital Core standing by.<br/>&gt; Select any surrounding product quadrant to fire an orbital beam through Understand → Orchestrate → Execute.`;
         renderArms();
         renderDock(null);
       }

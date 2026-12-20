@@ -8,7 +8,7 @@ import {
 } from "../../../security";
 import {
   getSubscription,
-  isSuperGyra,
+  isSuperVinsin,
 } from "@/app/lib/subscription";
 import { resolveAiUserAuth } from "@/app/lib/apiUserAuth";
 import { deductCredits } from "@/app/lib/credits";
@@ -45,10 +45,10 @@ export async function POST(req: Request) {
 
     // 3. Subscription gate
     const sub = await getSubscription(userId);
-    if (!isSuperGyra(sub)) {
+    if (!isSuperVinsin(sub)) {
       return errorResponse(
         "supergyra_required",
-        "Video generation is a SuperGyra feature. Upgrade to unlock.",
+        "Video generation is a SuperVinsin feature. Upgrade to unlock.",
         402,
         { "X-Upgrade-URL": "https://gyra.ng/upgrade" }
       );

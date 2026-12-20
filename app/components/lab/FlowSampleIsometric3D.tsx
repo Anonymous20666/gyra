@@ -15,18 +15,18 @@ const STRATA: Record<
   }
 > = {
   genvia: {
-    kicker: "[ L0 · GENVIA GOVERNANCE ]",
+    kicker: "[ L0 · VINSIN GOVERNANCE ]",
     title: "Unified identity & compute boundary.",
-    subtitle: "One account, scoped keys, and transparent credit wallets across Web, Android, and @GyraAi.",
+    subtitle: "One account, scoped keys, and transparent credit wallets across Web, Android, and Telegram.",
     rows: [
       { key: "Identity", value: "Single auth session · zero friction" },
       { key: "Security", value: "Server-verified Bearer scopes & proxy" },
       { key: "Billing", value: "Pre-checked credits + auto refund guard" },
-      { key: "Channels", value: "Web · Android · @GyraAi · REST v1" },
+      { key: "Channels", value: "Web · Android · Telegram · REST v1" },
     ],
   },
   core: {
-    kicker: "[ L1 · GYRA CORE SILICON ]",
+    kicker: "[ L1 · VINSIN CORE SILICON ]",
     title: "One intelligence core per session.",
     subtitle: "Understand -> Orchestrate -> Execute on one unified routing plane.",
     rows: [
@@ -42,9 +42,9 @@ const STRATA: Record<
     title: "Every medium executes natively.",
     subtitle: "Low-latency SSE token streams, HD Flux renders, 720p video queues, and Forge sandboxes.",
     rows: [
-      { key: "Gyra Chat", value: "POST /api/v1/chat · 118 tok/s SSE" },
-      { key: "Gyra Image", value: "Flux Dev HD + Pro Ultra I2I" },
-      { key: "Gyra Video", value: "LTX-Video 13B · 16:9 & 9:16" },
+      { key: "Vinsin Chat", value: "POST /api/v1/chat · 118 tok/s SSE" },
+      { key: "Vinsin Image", value: "Flux Dev HD + Pro Ultra I2I" },
+      { key: "Vinsin Video", value: "LTX-Video 13B · 16:9 & 9:16" },
       { key: "Media API", value: "YouTube transcripts · Whisper · Voice" },
     ],
   },
@@ -81,12 +81,12 @@ export function FlowSampleIsometric3D({ palette }: { palette: LabPalette }) {
             className="font-mono-tech text-[11px] tracking-[0.16em] uppercase"
             style={{ color: palette.bright }}
           >
-            [ WHERE GYRA FITS · ZERO-WALLS 3D STRATA ]
+            [ WHERE VINSIN FITS · ZERO-WALLS 3D STRATA ]
           </p>
           <h2 className="font-display mt-3 text-[clamp(2.4rem,4.4vw,3.9rem)] leading-[0.95] tracking-[-0.02em] text-white uppercase">
             <span className="font-light text-white/75">Your prompt is the product.</span>
             <br />
-            <span className="font-bold text-white">Gyra is where it runs.</span>
+            <span className="font-bold text-white">Vinsin is where it runs.</span>
           </h2>
         </div>
 
@@ -123,7 +123,7 @@ export function FlowSampleIsometric3D({ palette }: { palette: LabPalette }) {
               aria-labelledby="gyra-iso3d-title"
             >
               <title id="gyra-iso3d-title">
-                Floating 3D isometric strata: Genvia Governance, Gyra Core Silicon, and Modality Runners
+                Floating 3D isometric strata: Vinsin Governance, Vinsin Core Silicon, and Modality Runners
               </title>
 
               {/* Layer 2 (Bottom): Modality Runners Base Wafer */}
@@ -177,7 +177,7 @@ export function FlowSampleIsometric3D({ palette }: { palette: LabPalette }) {
               <g
                 role="button"
                 tabIndex={0}
-                aria-label="Inspect L1 Gyra Core Silicon"
+                aria-label="Inspect L1 Vinsin Core Silicon"
                 onClick={() => setActive("core")}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" || e.key === " ") {
@@ -225,7 +225,7 @@ export function FlowSampleIsometric3D({ palette }: { palette: LabPalette }) {
                   fontSize="16"
                   letterSpacing="2"
                 >
-                  GYRA CORE
+                  VINSIN CORE
                 </text>
                 <text
                   x="350"
@@ -256,7 +256,7 @@ export function FlowSampleIsometric3D({ palette }: { palette: LabPalette }) {
               <g
                 role="button"
                 tabIndex={0}
-                aria-label="Inspect L0 Genvia Governance"
+                aria-label="Inspect L0 Vinsin Governance"
                 onClick={() => setActive("genvia")}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" || e.key === " ") {
@@ -298,7 +298,7 @@ export function FlowSampleIsometric3D({ palette }: { palette: LabPalette }) {
                   fontSize="18"
                   letterSpacing="3"
                 >
-                  GENVIA AI
+                  VINSIN AI
                 </text>
                 <text
                   x="350"
@@ -333,7 +333,7 @@ export function FlowSampleIsometric3D({ palette }: { palette: LabPalette }) {
                   }}
                   className="font-mono-tech border px-3 py-1.5 text-[10.5px] tracking-[0.1em] uppercase transition-colors cursor-pointer"
                 >
-                  {id === "genvia" ? "L0 Genvia" : id === "core" ? "L1 Core" : "L2 Runners"}
+                  {id === "genvia" ? "L0 Vinsin" : id === "core" ? "L1 Core" : "L2 Runners"}
                 </button>
               );
             })}

@@ -231,13 +231,13 @@ export default function SettingsPanel({
               label="Log out"
               danger
               onClick={() => {
-                if (confirm("Log out of Gyra on this device?")) onLogout();
+                if (confirm("Log out of Vinsin on this device?")) onLogout();
               }}
             />
           </SettingsGroup>
 
           <p className="text-center text-xs text-[var(--muted)] mt-6 px-4 leading-relaxed">
-            Gyra is built by Genvia AI Company. Content is AI-generated and
+            Vinsin is built by Vinsin. Content is AI-generated and
             may be inaccurate — verify important information.
           </p>
         </div>

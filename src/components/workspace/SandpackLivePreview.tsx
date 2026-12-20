@@ -27,7 +27,7 @@ const DEFAULT_STARTER_APP = `export default function App() {
           Describe your app in chat
         </h1>
         <p style={{ fontSize: 14, color: "#A1A1AA", lineHeight: 1.6, margin: 0 }}>
-          Every component, page, and style Gyra writes compiles live right here so you can click, test, and refine it immediately.
+          Every component, page, and style Vinsin writes compiles live right here so you can click, test, and refine it immediately.
         </p>
       </div>
     </main>

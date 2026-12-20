@@ -195,8 +195,8 @@ const DEMO_SUGGESTIONS: Record<string, SuggestionChip[]> = {
 
 const MODEL_LABELS: Record<ModelTier, string> = {
   auto: "Auto",
-  "gyra-pro": "Gyra Pro",
-  "gyra-max": "Gyra Max",
+  "gyra-pro": "Vinsin Pro",
+  "gyra-max": "Vinsin Max",
   "arena-dual": "Arena Dual",
 };
 
@@ -540,7 +540,7 @@ export function AntigravityComposer({
             value={draft}
             onChange={(e) => handleDraftChange(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Ask Gyra anything — type @ to tag files, / for skills..."
+            placeholder="Ask Vinsin anything — type @ to tag files, / for skills..."
             className="w-full resize-none bg-transparent text-[13px] leading-relaxed text-zinc-100 placeholder:text-zinc-500 outline-none"
           />
         </div>

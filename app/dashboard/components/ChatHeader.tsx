@@ -145,7 +145,7 @@ export default function ChatHeader({
           {modelPopoverOpen && (
             <div
               role="listbox"
-              aria-label="Select Gyra model"
+              aria-label="Select Vinsin model"
               className="absolute left-0 top-full mt-2 w-72 sm:w-80 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#121215] p-1.5 shadow-2xl z-50"
             >
               <div className="px-2.5 py-1.5 text-[11px] font-medium text-zinc-400 dark:text-zinc-500">
@@ -182,7 +182,7 @@ export default function ChatHeader({
                         {locked && (
                           <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#1F5B7C] dark:text-[#7DD3FC]">
                             <Lock className="h-3 w-3" strokeWidth={2} />
-                            SuperGyra
+                            SuperVinsin
                           </span>
                         )}
                       </div>

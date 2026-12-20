@@ -39,7 +39,7 @@ export const GYRA_GLOBAL_HUBS: readonly GyraGlobalHub[] = [
     "status": "online",
     "latencyMs": 14,
     "rps": "148k/m",
-    "activeModel": "SuperGyra 2.0",
+    "activeModel": "SuperVinsin 2.0",
     "tier": "primary"
   },
   {
@@ -54,7 +54,7 @@ export const GYRA_GLOBAL_HUBS: readonly GyraGlobalHub[] = [
     "status": "online",
     "latencyMs": 11,
     "rps": "214k/m",
-    "activeModel": "SuperGyra 2.0",
+    "activeModel": "SuperVinsin 2.0",
     "tier": "primary"
   },
   {
@@ -69,7 +69,7 @@ export const GYRA_GLOBAL_HUBS: readonly GyraGlobalHub[] = [
     "status": "online",
     "latencyMs": 12,
     "rps": "268k/m",
-    "activeModel": "Gyra Core + API",
+    "activeModel": "Vinsin Core + API",
     "tier": "primary"
   },
   {
@@ -99,7 +99,7 @@ export const GYRA_GLOBAL_HUBS: readonly GyraGlobalHub[] = [
     "status": "online",
     "latencyMs": 19,
     "rps": "185k/m",
-    "activeModel": "SuperGyra 2.0",
+    "activeModel": "SuperVinsin 2.0",
     "tier": "primary"
   },
   {
@@ -129,7 +129,7 @@ export const GYRA_GLOBAL_HUBS: readonly GyraGlobalHub[] = [
     "status": "online",
     "latencyMs": 22,
     "rps": "84k/m",
-    "activeModel": "Gyra 1.0 + Chat",
+    "activeModel": "Vinsin 1.0 + Chat",
     "tier": "primary"
   },
   {
@@ -144,7 +144,7 @@ export const GYRA_GLOBAL_HUBS: readonly GyraGlobalHub[] = [
     "status": "online",
     "latencyMs": 21,
     "rps": "112k/m",
-    "activeModel": "Gyra 1.0 + API",
+    "activeModel": "Vinsin 1.0 + API",
     "tier": "primary"
   },
   {
@@ -174,7 +174,7 @@ export const GYRA_GLOBAL_HUBS: readonly GyraGlobalHub[] = [
     "status": "online",
     "latencyMs": 14,
     "rps": "96k/m",
-    "activeModel": "Gyra Image",
+    "activeModel": "Vinsin Image",
     "tier": "secondary"
   },
   {
@@ -204,7 +204,7 @@ export const GYRA_GLOBAL_HUBS: readonly GyraGlobalHub[] = [
     "status": "online",
     "latencyMs": 24,
     "rps": "72k/m",
-    "activeModel": "Gyra 1.0",
+    "activeModel": "Vinsin 1.0",
     "tier": "secondary"
   },
   {
@@ -219,7 +219,7 @@ export const GYRA_GLOBAL_HUBS: readonly GyraGlobalHub[] = [
     "status": "online",
     "latencyMs": 19,
     "rps": "68k/m",
-    "activeModel": "Gyra Chat + Bot",
+    "activeModel": "Vinsin Chat + Bot",
     "tier": "secondary"
   },
   {
@@ -234,7 +234,7 @@ export const GYRA_GLOBAL_HUBS: readonly GyraGlobalHub[] = [
     "status": "online",
     "latencyMs": 23,
     "rps": "64k/m",
-    "activeModel": "Gyra API v1",
+    "activeModel": "Vinsin API v1",
     "tier": "secondary"
   },
   {
@@ -249,7 +249,7 @@ export const GYRA_GLOBAL_HUBS: readonly GyraGlobalHub[] = [
     "status": "processing",
     "latencyMs": 18,
     "rps": "91k/m",
-    "activeModel": "SuperGyra 2.0",
+    "activeModel": "SuperVinsin 2.0",
     "tier": "secondary"
   },
   {
@@ -264,7 +264,7 @@ export const GYRA_GLOBAL_HUBS: readonly GyraGlobalHub[] = [
     "status": "online",
     "latencyMs": 20,
     "rps": "142k/m",
-    "activeModel": "Gyra 1.0 + Voice",
+    "activeModel": "Vinsin 1.0 + Voice",
     "tier": "secondary"
   },
   {
@@ -309,7 +309,7 @@ export const GYRA_GLOBAL_HUBS: readonly GyraGlobalHub[] = [
     "status": "online",
     "latencyMs": 14,
     "rps": "79k/m",
-    "activeModel": "Gyra 1.0",
+    "activeModel": "Vinsin 1.0",
     "tier": "secondary"
   },
   {
@@ -339,7 +339,7 @@ export const GYRA_GLOBAL_HUBS: readonly GyraGlobalHub[] = [
     "status": "online",
     "latencyMs": 22,
     "rps": "61k/m",
-    "activeModel": "Gyra Chat",
+    "activeModel": "Vinsin Chat",
     "tier": "secondary"
   },
   {
@@ -354,7 +354,7 @@ export const GYRA_GLOBAL_HUBS: readonly GyraGlobalHub[] = [
     "status": "standby",
     "latencyMs": 27,
     "rps": "41k/m",
-    "activeModel": "Gyra 1.0",
+    "activeModel": "Vinsin 1.0",
     "tier": "secondary"
   }
 ];

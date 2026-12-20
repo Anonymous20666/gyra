@@ -97,7 +97,7 @@ function DashboardWorkspace() {
   // Streaming & live activity
   const [isLoading, setIsLoading] = useState(false);
   const [liveStatus, setLiveStatus] = useState("");
-  const [liveAgent, setLiveAgent] = useState("Gyra");
+  const [liveAgent, setLiveAgent] = useState("Vinsin");
   const [readingProgress, setReadingProgress] = useState<number | null>(null);
   const [readingFileName, setReadingFileName] = useState("");
 
@@ -246,8 +246,8 @@ function DashboardWorkspace() {
               if (res.ok && active) {
                 const sub = await res.json();
                 setSubscription({
-                  isSuper: Boolean(sub?.isSuperGyra),
-                  plan: sub?.plan || (sub?.isSuperGyra ? "super" : "free"),
+                  isSuper: Boolean(sub?.isSuperVinsin),
+                  plan: sub?.plan || (sub?.isSuperVinsin ? "super" : "free"),
                   status: sub?.status || "inactive",
                 });
               }
@@ -400,7 +400,7 @@ function DashboardWorkspace() {
     setReadingFileName(activeProject?.name || "project files");
     setReadingProgress(15);
     setIsLoading(true);
-    setLiveAgent("Gyra");
+    setLiveAgent("Vinsin");
     setLiveStatus("Reading project files...");
 
     setMessages((prev) => [
@@ -607,7 +607,7 @@ function DashboardWorkspace() {
 
       setMessages(nextMessages);
       setIsLoading(true);
-      setLiveAgent(activeMode === "agent" ? "Atlas" : "Gyra");
+      setLiveAgent(activeMode === "agent" ? "Atlas" : "Vinsin");
       setLiveStatus(
         activeMode === "agent"
           ? "Starting multi-agent pipeline..."
@@ -735,7 +735,7 @@ function DashboardWorkspace() {
               const parsed = JSON.parse(dataStr);
 
               if (parsed.type === "status") {
-                const agentName = parsed.agent || "Gyra";
+                const agentName = parsed.agent || "Vinsin";
                 const statusMsg = parsed.status || "Working...";
                 setLiveAgent(agentName);
                 setLiveStatus(statusMsg);
@@ -1017,8 +1017,8 @@ function DashboardWorkspace() {
       if (navigator.share) {
         try {
           await navigator.share({
-            title: "Gyra Conversation",
-            text: "Shared conversation from Gyra",
+            title: "Vinsin Conversation",
+            text: "Shared conversation from Vinsin",
             url: shareUrl,
           });
           return;
@@ -1118,7 +1118,7 @@ function DashboardWorkspace() {
   const handleShareExcerpt = useCallback(async (content: string) => {
     try {
       if (navigator.share) {
-        await navigator.share({ title: "Gyra response", text: content });
+        await navigator.share({ title: "Vinsin response", text: content });
         return;
       }
     } catch {
@@ -1203,7 +1203,7 @@ function DashboardWorkspace() {
   if (chatsLoading) {
     return (
       <GyraPreBootScreen
-        label="Loading Gyra…"
+        label="Loading Vinsin…"
         sublabel="Restoring your chats and workspace"
       />
     );
@@ -1252,7 +1252,7 @@ function DashboardWorkspace() {
           onSelectModel={(m) => {
             setSelectedModel(m);
             showToast(
-              m === "gyra-super2.0" ? "Switched to SuperGyra 2.0" : "Switched to Gyra 1.0",
+              m === "gyra-super2.0" ? "Switched to SuperVinsin 2.0" : "Switched to Vinsin 1.0",
               "info"
             );
           }}
@@ -1500,7 +1500,7 @@ export default function DashboardPage() {
     <Suspense
       fallback={
         <GyraPreBootScreen
-          label="Loading Gyra…"
+          label="Loading Vinsin…"
           sublabel="Restoring your chats and workspace"
         />
       }

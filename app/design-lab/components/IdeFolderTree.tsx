@@ -39,6 +39,7 @@ interface IdeFolderTreeProps {
   onCreateFileInFolder?: (folderPath: string) => void;
   onCreateSubfolder?: (parentFolderPath: string) => void;
   onRenameOrMove?: (oldPath: string, kind: "file" | "folder") => void;
+  onDuplicatePath?: (path: string, kind: "file" | "folder") => void;
   onDeletePath?: (path: string, kind: "file" | "folder") => void;
   onDropMove?: (srcPath: string, destFolderPath: string) => void;
   onCopyPath?: (path: string) => void;
@@ -159,6 +160,7 @@ export function IdeFolderTree({
   onCreateFileInFolder,
   onCreateSubfolder,
   onRenameOrMove,
+  onDuplicatePath,
   onDeletePath,
   onDropMove,
   onCopyPath,
@@ -629,6 +631,23 @@ export function IdeFolderTree({
             >
               <Pencil className="h-3.5 w-3.5 shrink-0 opacity-75" />
               <span>Rename / Move…</span>
+            </button>
+          )}
+
+          {onDuplicatePath && (
+            <button
+              type="button"
+              onClick={() => {
+                const { path, kind } = contextMenu;
+                setContextMenu(null);
+                onDuplicatePath(path, kind);
+              }}
+              className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left cursor-pointer ${
+                dark ? "hover:bg-white/[0.08]" : "hover:bg-black/[0.05]"
+              }`}
+            >
+              <Copy className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+              <span>Duplicate</span>
             </button>
           )}
 

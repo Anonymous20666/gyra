@@ -50,7 +50,7 @@ const DIRECTION_CARDS: Array<{
     id: "conductor",
     num: "03",
     name: "Conductor",
-    summary: "Autonomous Mission Control — live timeline scrubber & synchronized Gyra Computer",
+    summary: "Autonomous Mission Control — live timeline scrubber & synchronized Vinsin Computer",
   },
 ];
 
@@ -87,7 +87,7 @@ export function SharePreviewModal({
   };
 
   const executiveMessage = [
-    `Hi — here is the interactive Gyra redesign preview so you can compare all 3 directions live and select the one you want us to ship:`,
+    `Hi — here is the interactive Vinsin redesign preview so you can compare all 3 directions live and select the one you want us to ship:`,
     ``,
     `Compare All 3 Directions (Interactive CIO Selector):`,
     allDirectionsUrl,

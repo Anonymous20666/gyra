@@ -59,7 +59,7 @@ export function resolveVaultMasterKey(): { key: Buffer; usingFallbackDevKey: boo
     "GYRA_VAULT_MASTER_KEY is unset in server environment; using auto-generated local dev key. Set GYRA_VAULT_MASTER_KEY (openssl rand -hex 32) for production deployments.";
   if (!cachedFallbackWarningLogged) {
     cachedFallbackWarningLogged = true;
-    console.warn(`[Gyra Vault] ${warning}`);
+    console.warn(`[Vinsin Vault] ${warning}`);
   }
   return {
     key: Buffer.from(hexKey, "hex"),

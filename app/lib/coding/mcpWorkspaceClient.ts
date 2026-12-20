@@ -110,6 +110,47 @@ function interpolateSecrets(raw: string, secrets: Record<string, string>): strin
   return raw.replace(/\$\{([A-Z][A-Z0-9_]{0,63})\}/g, (_m, key: string) => secrets[key] ?? "");
 }
 
+export interface McpDiscoveredResource {
+  uri: string;
+  name: string;
+  description?: string;
+  mimeType?: string;
+}
+
+export interface McpDiscoveredPrompt {
+  name: string;
+  description?: string;
+  arguments?: Array<{ name: string; description?: string; required?: boolean }>;
+}
+
+interface PooledMcpSession {
+  key: string;
+  client: Client;
+  transport: StdioClientTransport | StreamableHTTPClientTransport | SSEClientTransport;
+  lastUsedAt: number;
+  timer: NodeJS.Timeout;
+}
+
+const MCP_SESSION_IDLE_TTL_MS = 60_000;
+const mcpSessionPool = new Map<string, PooledMcpSession>();
+
+function evictPooledMcpSession(key: string): void {
+  const sess = mcpSessionPool.get(key);
+  if (!sess) return;
+  mcpSessionPool.delete(key);
+  clearTimeout(sess.timer);
+  void Promise.allSettled([
+    sess.client.close().catch(() => null),
+    sess.transport.close().catch(() => null),
+  ]);
+}
+
+function schedulePoolEviction(key: string): NodeJS.Timeout {
+  const t = setTimeout(() => evictPooledMcpSession(key), MCP_SESSION_IDLE_TTL_MS);
+  t.unref?.();
+  return t;
+}
+
 async function withWorkspaceMcpSpecClient<T>(
   rawSlug: string,
   serverName: string,
@@ -120,13 +161,28 @@ async function withWorkspaceMcpSpecClient<T>(
   const slug = sanitizeProjectSlug(rawSlug);
   const root = resolveProjectRoot(slug);
   const vaultSecrets = decryptWorkspaceSecretsMap(slug);
-  const client = new Client({ name: `gyra-workspace-${slug}`, version: "1.0.0" });
-
-  let transport: StdioClientTransport | StreamableHTTPClientTransport | SSEClientTransport | null = null;
+  const poolKey = `${slug}::${serverName}::${spec.command ?? spec.url ?? ""}`;
 
   const timer = new Promise<never>((_, reject) =>
     setTimeout(() => reject(new Error(`MCP server "${serverName}" timed out after ${timeoutMs}ms`)), timeoutMs),
   );
+
+  // Reuse live pooled session if healthy
+  const existing = mcpSessionPool.get(poolKey);
+  if (existing) {
+    clearTimeout(existing.timer);
+    existing.lastUsedAt = Date.now();
+    existing.timer = schedulePoolEviction(poolKey);
+    try {
+      return await Promise.race([fn(existing.client), timer]);
+    } catch {
+      evictPooledMcpSession(poolKey);
+      // Fall through to reconnect freshly once
+    }
+  }
+
+  const client = new Client({ name: `gyra-workspace-${slug}`, version: "1.0.0" });
+  let transport: StdioClientTransport | StreamableHTTPClientTransport | SSEClientTransport | null = null;
 
   try {
     if (spec.command && (!spec.transport || spec.transport === "stdio")) {
@@ -179,12 +235,23 @@ async function withWorkspaceMcpSpecClient<T>(
       throw new Error(`MCP server "${serverName}" is missing command or url.`);
     }
 
-    return await Promise.race([fn(client), timer]);
-  } finally {
+    const result = await Promise.race([fn(client), timer]);
+    if (transport) {
+      mcpSessionPool.set(poolKey, {
+        key: poolKey,
+        client,
+        transport,
+        lastUsedAt: Date.now(),
+        timer: schedulePoolEviction(poolKey),
+      });
+    }
+    return result;
+  } catch (err) {
     await Promise.allSettled([
       client.close().catch(() => null),
       transport ? transport.close().catch(() => null) : Promise.resolve(),
     ]);
+    throw err;
   }
 }
 
@@ -195,6 +262,8 @@ export async function discoverAllWorkspaceMcpTools(rawSlug: string): Promise<{
     transport: string;
     status: "connected" | "error";
     tools: McpDiscoveredTool[];
+    resources?: McpDiscoveredResource[];
+    prompts?: McpDiscoveredPrompt[];
     error?: string;
   }>;
   totalTools: number;
@@ -207,6 +276,8 @@ export async function discoverAllWorkspaceMcpTools(rawSlug: string): Promise<{
     transport: string;
     status: "connected" | "error";
     tools: McpDiscoveredTool[];
+    resources?: McpDiscoveredResource[];
+    prompts?: McpDiscoveredPrompt[];
     error?: string;
   }> = [];
 
@@ -214,20 +285,44 @@ export async function discoverAllWorkspaceMcpTools(rawSlug: string): Promise<{
     if (spec.enabled === false) continue;
     const transportLabel = spec.transport || (spec.command ? "stdio" : "http");
     try {
-      const tools = await withWorkspaceMcpSpecClient(slug, name, spec, 15_000, async (client) => {
+      const discovered = await withWorkspaceMcpSpecClient(slug, name, spec, 15_000, async (client) => {
         const res = await client.listTools();
-        return (res.tools ?? []).map((t) => ({
+        const tools = (res.tools ?? []).map((t) => ({
           name: t.name,
           description: t.description ?? "",
           inputSchema: (t.inputSchema as Record<string, unknown> | undefined) ?? undefined,
         }));
+        const resources = await client
+          .listResources()
+          .then((r) =>
+            (r.resources ?? []).map((item) => ({
+              uri: item.uri,
+              name: item.name,
+              description: item.description,
+              mimeType: item.mimeType,
+            })),
+          )
+          .catch(() => [] as McpDiscoveredResource[]);
+        const prompts = await client
+          .listPrompts()
+          .then((p) =>
+            (p.prompts ?? []).map((item) => ({
+              name: item.name,
+              description: item.description,
+              arguments: item.arguments,
+            })),
+          )
+          .catch(() => [] as McpDiscoveredPrompt[]);
+        return { tools, resources, prompts };
       });
       servers.push({
         name,
         source: "workspace_mcp_json",
         transport: transportLabel,
         status: "connected",
-        tools,
+        tools: discovered.tools,
+        resources: discovered.resources,
+        prompts: discovered.prompts,
       });
     } catch (err) {
       servers.push({
@@ -236,6 +331,8 @@ export async function discoverAllWorkspaceMcpTools(rawSlug: string): Promise<{
         transport: transportLabel,
         status: "error",
         tools: [],
+        resources: [],
+        prompts: [],
         error: scrubWorkspaceSecretValues(err instanceof Error ? err.message : "MCP discovery failed", slug),
       });
     }
@@ -346,4 +443,66 @@ export async function invokeWorkspaceMcpTool(
     output: scrubWorkspaceSecretValues(fallbackRes.output, slug),
     isError: fallbackRes.isError,
   };
+}
+
+export async function readWorkspaceMcpResource(
+  rawSlug: string,
+  serverName: string,
+  uri: string,
+): Promise<{ ok: boolean; server: string; uri: string; content: string }> {
+  const slug = sanitizeProjectSlug(rawSlug);
+  const cfg = readWorkspaceMcpConfig(slug);
+  const spec = cfg.mcpServers[serverName.trim()];
+  if (!spec || spec.enabled === false) {
+    return {
+      ok: false,
+      server: serverName,
+      uri,
+      content: `Workspace MCP server "${serverName}" not found or disabled.`,
+    };
+  }
+  try {
+    const content = await withWorkspaceMcpSpecClient(slug, serverName.trim(), spec, 20_000, async (client) => {
+      const res = await client.readResource({ uri });
+      return (res.contents ?? [])
+        .map((c) => ("text" in c && typeof c.text === "string" ? c.text : JSON.stringify(c)))
+        .join("\n");
+    });
+    return {
+      ok: true,
+      server: serverName.trim(),
+      uri,
+      content: scrubWorkspaceSecretValues(content.slice(0, 24_000), slug),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      server: serverName.trim(),
+      uri,
+      content: scrubWorkspaceSecretValues(err instanceof Error ? err.message : "Failed to read MCP resource", slug),
+    };
+  }
+}
+
+export async function getWorkspaceMcpPrompt(
+  rawSlug: string,
+  serverName: string,
+  promptName: string,
+  args?: Record<string, string>,
+): Promise<{ ok: boolean; server: string; promptName: string; messages: unknown[] }> {
+  const slug = sanitizeProjectSlug(rawSlug);
+  const cfg = readWorkspaceMcpConfig(slug);
+  const spec = cfg.mcpServers[serverName.trim()];
+  if (!spec || spec.enabled === false) {
+    return { ok: false, server: serverName, promptName, messages: [] };
+  }
+  try {
+    const messages = await withWorkspaceMcpSpecClient(slug, serverName.trim(), spec, 20_000, async (client) => {
+      const res = await client.getPrompt({ name: promptName, arguments: args });
+      return res.messages ?? [];
+    });
+    return { ok: true, server: serverName.trim(), promptName, messages };
+  } catch {
+    return { ok: false, server: serverName.trim(), promptName, messages: [] };
+  }
 }

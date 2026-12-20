@@ -7,6 +7,10 @@ import {
   runtimeWakeSandbox,
 } from "@/app/lib/coding/runtimeClient";
 import { sanitizeProjectSlug } from "@/app/lib/coding/vpsFs";
+import {
+  assertWorkspaceAccess,
+  buildAccessDeniedResponse,
+} from "@/app/lib/coding/workspaceAccess";
 
 export const dynamic = "force-dynamic";
 
@@ -16,6 +20,14 @@ export async function GET(req: Request) {
 
   const url = new URL(req.url);
   const slug = sanitizeProjectSlug(url.searchParams.get("project") || "gyra-starter");
+  const convId = url.searchParams.get("conversationId");
+  const access = assertWorkspaceAccess(guard.ctx, {
+    projectSlug: slug,
+    conversationId: convId,
+    requireMutate: false,
+    autoAttachIfUnowned: false,
+  });
+  if (!access.ok) return buildAccessDeniedResponse(access);
   const status = await runtimeGetPreviewStatus(slug);
   return NextResponse.json({ ok: true, preview: status });
 }
@@ -31,12 +43,20 @@ export async function POST(req: Request) {
   try {
     const body = (await req.json()) as {
       project?: string;
+      conversationId?: string;
       action?: "start" | "stop" | "restart" | "status" | "keepalive" | "suspend" | "wake" | "suspend_sandbox";
       command?: string;
       leaseMs?: number;
     };
 
     const slug = sanitizeProjectSlug(body.project || "gyra-starter");
+    const access = assertWorkspaceAccess(guard.ctx, {
+      projectSlug: slug,
+      conversationId: body.conversationId,
+      requireMutate: true,
+      autoAttachIfUnowned: false,
+    });
+    if (!access.ok) return buildAccessDeniedResponse(access);
     const action = body.action || "status";
 
     if (action === "wake") {

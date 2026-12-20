@@ -178,7 +178,7 @@ export default function ApiKeysPage() {
         <div className="text-center max-w-md">
           <h1 className="text-2xl font-bold mb-3">Sign in to get an API key</h1>
           <p className="text-zinc-500 text-sm mb-6">
-            API keys are tied to your Gyra account. Log in to continue.
+            API keys are tied to your Vinsin account. Log in to continue.
           </p>
           <Link
             href="/login"
@@ -201,7 +201,7 @@ export default function ApiKeysPage() {
       <div className="relative z-10 border-b border-zinc-800/50 px-6 py-4 flex items-center justify-between sticky top-0 bg-black/80 backdrop-blur z-30">
         <Link href="/" className="flex items-center gap-3">
           <Logo size={26} animated={false} />
-          <span className="font-bold tracking-widest text-sm">GYRA</span>
+          <span className="font-bold tracking-widest text-sm">VINSIN</span>
           <span className="text-zinc-600 text-xs tracking-widest">API KEYS</span>
         </Link>
         <Link
@@ -217,7 +217,7 @@ export default function ApiKeysPage() {
         <div className="mb-10">
           <h1 className="text-3xl font-bold tracking-tight mb-3">API Keys</h1>
           <p className="text-zinc-400 text-sm leading-relaxed max-w-2xl">
-            Generate keys for each Gyra API category. Keys are shown only once —
+            Generate keys for each Vinsin API category. Keys are shown only once —
             copy and store them securely. Revoke instantly if compromised.
           </p>
         </div>
@@ -314,7 +314,7 @@ export default function ApiKeysPage() {
                 : "No API keys yet"}
             </p>
             <p className="text-xs text-zinc-500 mb-6">
-              Create your first key to start building with Gyra.
+              Create your first key to start building with Vinsin.
             </p>
             <button
               onClick={() => setShowCreateModal(true)}

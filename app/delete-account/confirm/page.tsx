@@ -81,7 +81,7 @@ function ConfirmDeletionContent() {
               </h1>
               <p className="text-[13.5px] leading-relaxed text-zinc-400">
                 Opening this link does not delete your account automatically. Click below to
-                permanently erase your Gyra profile, chat history, coding projects, and API keys.
+                permanently erase your Vinsin profile, chat history, coding projects, and API keys.
               </p>
             </div>
 
@@ -131,7 +131,7 @@ function ConfirmDeletionContent() {
                 Account permanently deleted
               </h1>
               <p className="text-[13.5px] leading-relaxed text-zinc-400">
-                Your Gyra account and associated data have been permanently removed and your session
+                Your Vinsin account and associated data have been permanently removed and your session
                 has been signed out.
               </p>
             </div>
@@ -139,7 +139,7 @@ function ConfirmDeletionContent() {
               href="/"
               className="inline-flex items-center gap-2 rounded-lg bg-zinc-100 px-4 py-2.5 text-[13px] font-semibold text-zinc-950 hover:bg-white transition-colors"
             >
-              Return to Gyra
+              Return to Vinsin
             </Link>
           </div>
         )}
@@ -186,7 +186,7 @@ export default function ConfirmDeletionPage() {
             className="inline-flex items-center gap-2.5 text-zinc-200 hover:text-white"
           >
             <GyraMark size={24} glow={false} animated={false} />
-            <span className="text-[14px] font-semibold tracking-tight">Gyra</span>
+            <span className="text-[14px] font-semibold tracking-tight">Vinsin</span>
             <span className="text-zinc-700">/</span>
             <span className="font-mono text-[12px] text-zinc-400">Trust &amp; Privacy</span>
           </Link>
@@ -196,7 +196,7 @@ export default function ConfirmDeletionPage() {
             className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#121215] px-2.5 py-1.5 text-[12px] text-zinc-200 hover:border-white/15 hover:bg-[#18181D] transition-colors"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            Back to Gyra
+            Back to Vinsin
           </Link>
         </div>
       </header>

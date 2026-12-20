@@ -45,6 +45,10 @@ import {
   type SubmitDurableTaskInput,
 } from "../app/lib/coding/durableTaskManager";
 import {
+  cancelDurableTerminalJob,
+  pruneCompletedTaskEvents,
+} from "../app/lib/coding/runtimeDb";
+import {
   getWorkspacePreviewStatus,
   listRunningWorkspacePreviews,
   runSandboxAndPreviewLifecycleSweep,
@@ -283,6 +287,8 @@ const server = http.createServer(async (req, res) => {
       const { job, deduplicated } = submitDurableTerminalJob({
         clientRequestId: typeof body.clientRequestId === "string" ? body.clientRequestId : undefined,
         projectSlug: String(body.project || "gyra-starter"),
+        conversationId: typeof body.conversationId === "string" ? body.conversationId : undefined,
+        cwd: typeof body.cwd === "string" ? body.cwd : undefined,
         userId: typeof body.userId === "string" ? body.userId : undefined,
         command: String(body.command || ""),
         timeoutMs: typeof body.timeoutMs === "number" ? body.timeoutMs : undefined,
@@ -294,6 +300,14 @@ const server = http.createServer(async (req, res) => {
         return;
       }
       sendJson(res, 200, { ok: true, job, deduplicated });
+      return;
+    }
+
+    const termCancelMatch = /^\/terminal\/([^/]+)\/cancel$/.exec(pathname);
+    if (method === "POST" && termCancelMatch) {
+      const jobId = decodeURIComponent(termCancelMatch[1]);
+      const cancelled = cancelDurableTerminalJob(jobId);
+      sendJson(res, cancelled ? 200 : 404, { ok: Boolean(cancelled), job: cancelled });
       return;
     }
 
@@ -339,7 +353,8 @@ const server = http.createServer(async (req, res) => {
       const body = await readJsonBody(req);
       const nowOverride = typeof body.nowMs === "number" ? body.nowMs : undefined;
       const out = await runSandboxAndPreviewLifecycleSweep(nowOverride);
-      sendJson(res, 200, { ok: true, ...out });
+      const prunedEvents = pruneCompletedTaskEvents(45);
+      sendJson(res, 200, { ok: true, ...out, prunedEvents });
       return;
     }
 

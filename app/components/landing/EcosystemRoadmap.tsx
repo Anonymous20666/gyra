@@ -50,7 +50,7 @@ export function EcosystemRoadmap({
               <span className="font-bold text-[#0B1218] dark:text-white">complete AI suite.</span>
             </h2>
             <p className="mx-auto mt-5 max-w-[54ch] text-[15px] leading-[1.65] text-[#4A5B6B] dark:text-[#9A9A9A]">
-              Start with Gyra Chat, Image, and Video — then expand into file-grounded Projects,
+              Start with Vinsin Chat, Image, and Video — then expand into file-grounded Projects,
               Forge coding sandboxes, Journal, Telegram, and developer APIs.
             </p>
           </div>
@@ -151,7 +151,7 @@ export function EcosystemRoadmap({
 
         <div className="relative mx-auto flex max-w-[920px] flex-col items-center px-5 text-center sm:px-8">
           <p className="font-mono-tech border border-[#D4DFE9] bg-[#F6F8FA] px-3.5 py-1.5 text-[11px] tracking-[0.14em] text-[#354656] uppercase dark:border-[#242424] dark:bg-black dark:text-[#CCCCCC]">
-            Genvia AI Company · Unified Platform
+            Vinsin · Unified Platform
           </p>
 
           <h2 className="font-display mt-6 text-[clamp(2.75rem,5.4vw,4.75rem)] leading-[0.94] tracking-[-0.02em] uppercase">
@@ -208,7 +208,7 @@ export function LandingFooter({ routeBase = "" }: { routeBase?: string }) {
               >
                 <GyraLogoMark size={40} />
                 <span className="font-display text-[21px] font-bold tracking-[0.07em] text-[#0B1218] uppercase dark:text-white">
-                  Gyra
+                  Vinsin
                 </span>
               </a>
               <p className="mt-4 max-w-[28ch] text-[13px] leading-[1.6] text-[#4E6070] dark:text-[#808080]">
@@ -229,17 +229,17 @@ export function LandingFooter({ routeBase = "" }: { routeBase?: string }) {
               <ul className="mt-4 space-y-2.5 text-[13px] text-[#475868] dark:text-[#A3A3A3]">
                 <li>
                   <a href={resolveGyraRoute("/dashboard", routeBase)} className="hover:text-[#0B1218] dark:hover:text-white">
-                    Gyra Chat
+                    Vinsin Chat
                   </a>
                 </li>
                 <li>
                   <a href="#image" className="hover:text-[#0B1218] dark:hover:text-white">
-                    Gyra Image
+                    Vinsin Image
                   </a>
                 </li>
                 <li>
                   <a href={resolveGyraRoute("/studio", routeBase)} className="hover:text-[#0B1218] dark:hover:text-white">
-                    Gyra Video Studio
+                    Vinsin Video Studio
                   </a>
                 </li>
                 <li>
@@ -349,7 +349,7 @@ export function LandingFooter({ routeBase = "" }: { routeBase?: string }) {
             </p>
             <div className="font-mono-tech flex items-center gap-6 text-[11px] text-[#808080] uppercase">
               <a href={resolveGyraRoute("/upgrade", routeBase)} className="hover:text-[#0B1218] dark:hover:text-white">
-                SuperGyra Plans
+                SuperVinsin Plans
               </a>
               <a href={resolveGyraRoute("/status", routeBase)} className="hover:text-[#0B1218] dark:hover:text-white">
                 System Status

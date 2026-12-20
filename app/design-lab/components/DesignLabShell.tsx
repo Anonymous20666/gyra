@@ -33,6 +33,7 @@ import {
   INITIAL_MODEL_ENDPOINTS,
   INITIAL_QUESTION_FLOW,
   advanceQuestionFlow,
+  formatQuestionFlowSummary,
   applyAllDiffSuggestions,
   applyDiffSuggestion,
   createIsolatedProjectInChat,
@@ -63,6 +64,10 @@ import {
 } from "../data/prototypeEngine";
 import { ForgeDirection } from "../directions/ForgeDirection";
 import type { SyncedGyraAccount } from "../directions/directionTypes";
+import {
+  loadQuestionFlowSync,
+  saveQuestionFlowSync,
+} from "../data/composerDraftStore";
 
 function slugifyMainProject(name: string, id: string): string {
   const cleanName = name
@@ -98,7 +103,7 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
     }
   }, [router]);
 
-  // Strict Main-Project Login Sync: require Gyra authentication whenever Supabase is configured (gyra.ng)
+  // Strict Main-Project Login Sync: require Vinsin authentication whenever Supabase is configured (gyra.ng)
   useEffect(() => {
     if (!isSupabaseConfigured) {
       setAuthPhase("authenticated");
@@ -128,7 +133,7 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
         const displayName =
           (user.user_metadata?.full_name as string | undefined) ||
           (user.user_metadata?.name as string | undefined) ||
-          (user.email ? user.email.split("@")[0] : "Gyra Developer");
+          (user.email ? user.email.split("@")[0] : "Vinsin Developer");
 
         let isSuper = false;
         let planLabel = "Free";
@@ -137,9 +142,9 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
             headers: { Authorization: `Bearer ${session.access_token}` },
           });
           if (subRes.ok) {
-            const sub = (await subRes.json()) as { isSuperGyra?: boolean; plan?: string };
-            isSuper = Boolean(sub?.isSuperGyra);
-            planLabel = isSuper ? "SuperGyra" : "Free";
+            const sub = (await subRes.json()) as { isSuperVinsin?: boolean; plan?: string };
+            isSuper = Boolean(sub?.isSuperVinsin);
+            planLabel = isSuper ? "SuperVinsin" : "Free";
           }
         } catch {
           // keep default Free label
@@ -154,7 +159,7 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
           planLabel,
         });
 
-        // Sync main Gyra Project (/projects/[id] -> /coding?projectId=<uuid>) + user's main Gyra projects
+        // Sync main Vinsin Project (/projects/[id] -> /coding?projectId=<uuid>) + user's main Vinsin projects
         const params =
           typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
         const mainProjectId = params?.get("projectId")?.trim();
@@ -269,9 +274,24 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
   const [runs, setRuns] = useState<AgentRun[]>([]);
   const [activeRunId, setActiveRunId] = useState<string>("");
   const [browserUrl, setBrowserUrl] = useState<string>("https://example.com");
-  const [terminalEntries, setTerminalEntries] = useState<TerminalEntry[]>(
-    initialLive.terminalEntries,
+  const [terminalEntriesByConv, setTerminalEntriesByConv] = useState<
+    Record<string, TerminalEntry[]>
+  >(() => ({
+    [initialLive.activeConversationId || "default"]: initialLive.terminalEntries,
+  }));
+  const activeTerminalKey = activeConversationId || activeProjectId || "default";
+  const terminalEntries = terminalEntriesByConv[activeTerminalKey] ?? [];
+  const updateConvTerminal = useCallback(
+    (convKey: string, updater: (prev: TerminalEntry[]) => TerminalEntry[]) => {
+      const k = convKey || "default";
+      setTerminalEntriesByConv((prev) => ({
+        ...prev,
+        [k]: updater(prev[k] ?? []),
+      }));
+    },
+    [],
   );
+  const submitLockRef = useRef<number>(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [connectors, setConnectors] = useState<ConnectorItem[]>(INITIAL_CONNECTORS);
   const [connectorsModal, setConnectorsModal] = useState<{
@@ -286,8 +306,46 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
   const [incomingShare, setIncomingShare] = useState<LiveWorkspaceShareItem | null>(null);
   const [incomingShareError, setIncomingShareError] = useState<string | null>(null);
   const [cloningShare, setCloningShare] = useState(false);
-  const [models, setModels] = useState<ModelEndpoint[]>(INITIAL_MODEL_ENDPOINTS);
-  const [activeModelId, setActiveModelId] = useState<string>(INITIAL_MODEL_ENDPOINTS[0].id);
+  const [models, setModels] = useState<ModelEndpoint[]>(() => {
+    if (typeof window === "undefined") return INITIAL_MODEL_ENDPOINTS;
+    try {
+      const raw = window.localStorage.getItem("gyra_custom_models_v1");
+      if (!raw) return INITIAL_MODEL_ENDPOINTS;
+      const saved = JSON.parse(raw) as ModelEndpoint[];
+      if (!Array.isArray(saved)) return INITIAL_MODEL_ENDPOINTS;
+      const validCustom = saved.filter(
+        (m) => m && typeof m.id === "string" && m.isCustom && typeof m.modelId === "string",
+      );
+      return [...INITIAL_MODEL_ENDPOINTS, ...validCustom];
+    } catch {
+      return INITIAL_MODEL_ENDPOINTS;
+    }
+  });
+  const [activeModelId, setActiveModelId] = useState<string>(() => {
+    if (typeof window === "undefined") return INITIAL_MODEL_ENDPOINTS[0].id;
+    try {
+      return window.localStorage.getItem("gyra_active_model_v1") || INITIAL_MODEL_ENDPOINTS[0].id;
+    } catch {
+      return INITIAL_MODEL_ENDPOINTS[0].id;
+    }
+  });
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const customOnly = models.filter((m) => m.isCustom);
+      window.localStorage.setItem("gyra_custom_models_v1", JSON.stringify(customOnly));
+    } catch {
+      // ignore storage quota
+    }
+  }, [models]);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      window.localStorage.setItem("gyra_active_model_v1", activeModelId);
+    } catch {
+      // ignore storage quota
+    }
+  }, [activeModelId]);
   const [modelModalOpen, setModelModalOpen] = useState(false);
   const [questionFlow, setQuestionFlow] = useState<ActiveQuestionFlow | null>(null);
   const [aiSuggestions, setAiSuggestions] = useState<AgentSmartSuggestion[]>([]);
@@ -330,20 +388,39 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
   const lastAutoDrainedRunIdRef = useRef<string | null>(null);
   const queueDrainInFlightRef = useRef<boolean>(false);
   const [toast, setToast] = useState<string | null>(null);
-  const [settings, setSettings] = useState<PrototypeSettingsState>({
-    theme: "dark",
-    fontScale: "default",
-    autonomy: "ask_destructive",
-    autoSaveEditor: true,
-    liveFollowAgent: true,
-    defaultModelProfile: "balanced",
-    webSearchEnabled: true,
-    memoryEnabled: true,
-    connectorDiscovery: true,
-    responseClarity: "plain",
-    autoScrollChat: true,
-    streamPreviewCards: true,
+  const [settings, setSettings] = useState<PrototypeSettingsState>(() => {
+    const defaults: PrototypeSettingsState = {
+      theme: "dark",
+      fontScale: "default",
+      autonomy: "ask_destructive",
+      autoSaveEditor: true,
+      liveFollowAgent: true,
+      defaultModelProfile: "balanced",
+      webSearchEnabled: true,
+      memoryEnabled: true,
+      connectorDiscovery: true,
+      responseClarity: "plain",
+      autoScrollChat: true,
+      streamPreviewCards: true,
+    };
+    if (typeof window === "undefined") return defaults;
+    try {
+      const saved = window.localStorage.getItem("gyra_workspace_settings_v1");
+      if (saved) return { ...defaults, ...(JSON.parse(saved) as Partial<PrototypeSettingsState>) };
+    } catch {
+      // ignore storage errors
+    }
+    return defaults;
   });
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      window.localStorage.setItem("gyra_workspace_settings_v1", JSON.stringify(settings));
+    } catch {
+      // ignore storage errors
+    }
+  }, [settings]);
 
   const [appliedDiffIds, setAppliedDiffIds] = useState<Record<string, boolean>>({});
   const diffPreviousContentRef = useRef<Record<string, string>>({});
@@ -920,23 +997,100 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
   );
 
   const handleNewConversation = useCallback(
-    (projectId?: string) => {
+    (explicitProjectId?: string) => {
       abortControllerRef.current?.abort();
-      const targetProjectId = projectId ?? activeProjectId;
-      if (targetProjectId !== activeProjectId) {
-        setActiveProjectId(targetProjectId);
-        const proj = projects.find((p) => p.id === targetProjectId);
-        if (proj) void hydrateVpsWorkspace(proj.slug);
+      // If the user explicitly clicked "+" inside a specific project folder or selected VPS mode, attach to that project;
+      // otherwise enforce Section 1 Conversation Isolation by provisioning a brand-new empty isolated sandbox!
+      if (explicitProjectId) {
+        if (explicitProjectId !== activeProjectId) {
+          setActiveProjectId(explicitProjectId);
+          const proj = projects.find((p) => p.id === explicitProjectId);
+          if (proj) void hydrateVpsWorkspace(proj.slug);
+        }
+        const created = createNewConversation(explicitProjectId);
+        setConversations((prev) => [created, ...prev]);
+        setActiveConversationId(created.id);
+        setRuns([]);
+        setActiveRunId("");
+        setQuestionFlow(null);
+        notify("Started a new conversation");
+        return;
       }
-      const created = createNewConversation(targetProjectId);
-      setConversations((prev) => [created, ...prev]);
-      setActiveConversationId(created.id);
+
+      const freshConv = createNewConversation(activeProjectId);
+      setConversations((prev) => [freshConv, ...prev]);
+      setActiveConversationId(freshConv.id);
       setRuns([]);
       setActiveRunId("");
       setQuestionFlow(null);
-      notify("Started a new conversation");
+      setTerminalEntriesByConv((prev) => ({ ...prev, [freshConv.id]: [] }));
+
+      void (async () => {
+        try {
+          const res = await fetch("/api/coding/live/workspace", {
+            method: "POST",
+            headers: workspaceClientHeaders(),
+            body: JSON.stringify({
+              action: "provision_conversation_sandbox",
+              conversationId: freshConv.id,
+              environmentMode: settings.environmentMode ?? "sandbox",
+              title: freshConv.title,
+            }),
+          });
+          if (!res.ok) {
+            notify("Started a new conversation");
+            return;
+          }
+          const data = (await res.json()) as {
+            ok?: boolean;
+            project?: { slug: string; name: string; rootPath: string };
+            projects?: Parameters<typeof mapVpsProjectsToPrototypeProjects>[0];
+            files?: Record<string, VpsFileRecord>;
+            directories?: string[];
+          };
+          if (data.ok && data.project) {
+            const sandboxProjId = `vps-${data.project.slug}`;
+            const mappedFiles = mapVpsFilesToWorkspaceFiles(data.files ?? {});
+            const firstPath = Object.keys(mappedFiles).sort()[0] ?? "";
+            if (Array.isArray(data.projects)) {
+              setProjects(
+                mapVpsProjectsToPrototypeProjects(
+                  data.projects,
+                  data.project.slug,
+                  Object.keys(mappedFiles).length,
+                ),
+              );
+            }
+            setProjectBuckets((prev) => ({
+              ...prev,
+              [sandboxProjId]: {
+                projectId: sandboxProjId,
+                rootFolder: `/workspace/${data.project!.slug}`,
+                files: mappedFiles,
+                directories: Array.isArray(data.directories) ? data.directories : [],
+                gitStatus: {},
+                openTabs: firstPath ? [firstPath] : [],
+                activeFilePath: firstPath,
+                checkpoints: [],
+                activeCheckpointId: "",
+              },
+            }));
+            setActiveProjectId(sandboxProjId);
+            setConversations((prev) =>
+              prev.map((c) =>
+                c.id === freshConv.id
+                  ? { ...c, projectId: sandboxProjId, projectIds: [sandboxProjId] }
+                  : c,
+              ),
+            );
+            notify(`Provisioned isolated sandbox (${data.project.slug})`);
+          }
+        } catch {
+          notify("Started a new conversation");
+        }
+      })();
     },
-    [activeProjectId, hydrateVpsWorkspace, notify, projects],
+    [activeProjectId, hydrateVpsWorkspace, notify, projects, settings.environmentMode],
   );
 
   const handleCreateIsolatedProject = useCallback(
@@ -1077,37 +1231,83 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
     [activeProjectId],
   );
 
+  const handleStopTerminalJob = useCallback(
+    (jobId: string) => {
+      const convKey = activeConversationId || activeProjectId || "default";
+      void (async () => {
+        try {
+          const res = await fetch(
+            `/api/coding/live/terminal?jobId=${encodeURIComponent(jobId)}`,
+            { method: "DELETE", headers: workspaceClientHeaders() },
+          );
+          if (res.ok) {
+            updateConvTerminal(convKey, (prev) =>
+              prev.map((e) =>
+                e.jobId === jobId
+                  ? {
+                      ...e,
+                      running: false,
+                      kind: "warn",
+                      exitCode: 130,
+                      text: `${e.text}\n[Stopped by user]`.trim(),
+                    }
+                  : e,
+              ),
+            );
+            notify("Stopped running terminal command");
+          }
+        } catch {
+          notify("Failed to stop terminal command");
+        }
+      })();
+    },
+    [activeConversationId, activeProjectId, notify, updateConvTerminal],
+  );
+
   const handleRunTerminalCommand = useCallback(
-    (rawCmd: string) => {
+    (rawCmd: string, opts?: { sessionId?: string; cwd?: string }) => {
       const cmd = rawCmd.trim();
       if (!cmd) return;
+      const convKey = activeConversationId || activeProjectId || "default";
+      const tabTag = opts?.sessionId ? `::tab:${opts.sessionId}::` : "";
       if (cmd === "clear") {
-        setTerminalEntries([]);
+        updateConvTerminal(convKey, (prev) =>
+          opts?.sessionId
+            ? prev.filter((e) => !e.id.includes(`::tab:${opts.sessionId}::`))
+            : [],
+        );
         return;
       }
 
       const ts = new Date().toTimeString().slice(0, 8);
-      const cmdEntryId = `term-cmd-${Date.now()}`;
-      setTerminalEntries((prev) => [
+      const cmdEntryId = `term-cmd-${Date.now()}${tabTag}`;
+      const outEntryId = `term-out-${Date.now()}-${Math.random().toString(36).slice(2, 5)}${tabTag}`;
+      const clientRequestId = `term-${convKey}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const targetSlug = activeProject.slug;
+      const targetProjectId = activeProject.id;
+
+      updateConvTerminal(convKey, (prev) => [
         ...prev,
-        { id: cmdEntryId, kind: "cmd", text: `$ ${cmd}`, timestamp: ts },
+        { id: cmdEntryId, kind: "cmd", text: `$ ${cmd}`, timestamp: ts, cwd: opts?.cwd },
       ]);
 
       void (async () => {
-        const outEntryId = `term-out-${Date.now()}`;
         try {
           const streamRes = await fetch("/api/coding/live/terminal", {
             method: "POST",
             headers: workspaceClientHeaders(),
             body: JSON.stringify({
-              project: activeProject.slug,
+              clientRequestId,
+              project: targetSlug,
+              conversationId: activeConversationId || undefined,
+              cwd: opts?.cwd || undefined,
               command: cmd,
             }),
           });
 
           if (!streamRes.ok || !streamRes.body) {
             const errJson = (await streamRes.json().catch(() => ({}))) as { error?: string };
-            setTerminalEntries((prev) => [
+            updateConvTerminal(convKey, (prev) => [
               ...prev,
               {
                 id: outEntryId,
@@ -1119,11 +1319,12 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
             return;
           }
 
-          setTerminalEntries((prev) => [
+          updateConvTerminal(convKey, (prev) => [
             ...prev,
             {
               id: outEntryId,
               kind: "info",
+              running: true,
               text: "Running…",
               timestamp: new Date().toTimeString().slice(0, 8),
             },
@@ -1147,25 +1348,33 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
               try {
                 const ev = JSON.parse(line.slice(5).trim()) as {
                   type?: string;
+                  jobId?: string;
                   text?: string;
                   exitCode?: number;
                   durationMs?: number;
                 };
-                if (ev.type === "chunk" && typeof ev.text === "string") {
+                if (ev.type === "meta" && ev.jobId) {
+                  updateConvTerminal(convKey, (prev) =>
+                    prev.map((e) => (e.id === outEntryId ? { ...e, jobId: ev.jobId } : e)),
+                  );
+                } else if (ev.type === "chunk" && typeof ev.text === "string") {
                   accumulated += ev.text;
                   const currentSnap = accumulated.trimEnd() || "…";
-                  setTerminalEntries((prev) =>
+                  updateConvTerminal(convKey, (prev) =>
                     prev.map((e) => (e.id === outEntryId ? { ...e, text: currentSnap } : e)),
                   );
                 } else if (ev.type === "exit") {
                   const code = ev.exitCode ?? 0;
-                  const finalOut = accumulated.trim() || `(exit ${code} · ${ev.durationMs ?? 0}ms)`;
-                  setTerminalEntries((prev) =>
+                  const finalOut = accumulated.trim() || "(no output)";
+                  updateConvTerminal(convKey, (prev) =>
                     prev.map((e) =>
                       e.id === outEntryId
                         ? {
                             ...e,
+                            running: false,
                             kind: code === 0 ? "success" : "error",
+                            exitCode: code,
+                            durationMs: ev.durationMs,
                             text: finalOut,
                           }
                         : e,
@@ -1180,7 +1389,7 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
 
           // Refresh file tree in case command created or modified files
           const wsRes = await fetch(
-            `/api/coding/live/workspace?project=${encodeURIComponent(activeProject.slug)}`,
+            `/api/coding/live/workspace?project=${encodeURIComponent(targetSlug)}`,
             { headers: workspaceClientHeaders(), cache: "no-store" },
           ).catch(() => null);
           if (wsRes && wsRes.ok) {
@@ -1188,11 +1397,11 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
             if (wsData.files) {
               const mapped = mapVpsFilesToWorkspaceFiles(wsData.files);
               setProjectBuckets((prev) => {
-                const bucket = prev[activeProject.id];
+                const bucket = prev[targetProjectId];
                 if (!bucket) return prev;
                 return {
                   ...prev,
-                  [activeProject.id]: {
+                  [targetProjectId]: {
                     ...bucket,
                     files: mapped,
                     activeFilePath:
@@ -1204,16 +1413,16 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
               });
               setProjects((prev) =>
                 prev.map((p) =>
-                  p.id === activeProject.id ? { ...p, fileCount: Object.keys(mapped).length } : p,
+                  p.id === targetProjectId ? { ...p, fileCount: Object.keys(mapped).length } : p,
                 ),
               );
             }
           }
         } catch (err) {
-          setTerminalEntries((prev) => [
+          updateConvTerminal(convKey, (prev) => [
             ...prev,
             {
-              id: `term-err-${Date.now()}`,
+              id: `term-err-${Date.now()}${tabTag}`,
               kind: "error",
               text: err instanceof Error ? err.message : "Failed to execute command.",
               timestamp: new Date().toTimeString().slice(0, 8),
@@ -1222,7 +1431,7 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
         }
       })();
     },
-    [activeProject.id, activeProject.slug],
+    [activeConversationId, activeProject.id, activeProject.slug, activeProjectId, updateConvTerminal],
   );
 
   const handleSubmitPrompt = useCallback(
@@ -1234,17 +1443,23 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
     ) => {
       const trimmed = prompt.trim();
       if (!trimmed) return;
+      // Synchronous double-submit guard (prevents rapid double-Enter/double-click duplicate tasks)
+      const nowMs = Date.now();
+      if (!resumeRunId && !opts?.bypassQueue && nowMs - submitLockRef.current < 350) {
+        return;
+      }
+      submitLockRef.current = nowMs;
 
-      // Bare `/ask` opens instant starter Q&A; `/ask <topic>` goes to Gyra so the AI generates tailored Q&A via ask_clarification!
+      // Bare `/ask` opens instant starter Q&A; `/ask <topic>` goes to Vinsin so the AI generates tailored Q&A via ask_clarification!
       if (!resumeRunId && /^\/ask\s*$/i.test(trimmed)) {
         setQuestionFlow(INITIAL_QUESTION_FLOW);
-        notify("Opened Guided Q&A — pick your choices and I will build it.");
+        saveQuestionFlowSync(activeConversationId || activeProject.slug || "default", INITIAL_QUESTION_FLOW);
         return;
       }
 
       const convId = activeConversationId;
 
-      // If Gyra is actively working on this thread, queue new prompts cleanly instead of stopping or colliding!
+      // If Vinsin is actively working on this thread, queue new prompts cleanly instead of stopping or colliding!
       const hasActiveRunning =
         !resumeRunId &&
         !opts?.bypassQueue &&
@@ -1288,7 +1503,7 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
           id: runId,
           prompt: trimmed,
           mode,
-          modelLabel: currentModel?.label ?? "Gyra",
+          modelLabel: currentModel?.label ?? "Vinsin",
         }),
         clientRequestId,
         lastAckSeq: 0,
@@ -1349,7 +1564,7 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
               [data.stdout, data.stderr, data.error].filter(Boolean).join("\n").trim() ||
               "(no output)";
 
-            setTerminalEntries((prev) => [
+            updateConvTerminal(convId || activeProjectId || "default", (prev) => [
               ...prev,
               {
                 id: `term-sh-cmd-${Date.now()}`,
@@ -1360,6 +1575,7 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
               {
                 id: `term-sh-out-${Date.now()}`,
                 kind: exitCode === 0 ? "success" : "error",
+                exitCode,
                 text: outText,
                 timestamp: new Date().toTimeString().slice(0, 8),
               },
@@ -1609,6 +1825,17 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
           autonomy: apiAutonomy,
           modelId: currentModel?.modelId,
           messages: historyMessages,
+          webSearchEnabled: settings.webSearchEnabled,
+          memoryEnabled: settings.memoryEnabled,
+          ...(settings.budgetMaxTokens || settings.budgetMaxCostUsd || settings.budgetMaxSteps
+            ? {
+                budget: {
+                  ...(settings.budgetMaxTokens ? { maxTokens: settings.budgetMaxTokens } : {}),
+                  ...(settings.budgetMaxCostUsd ? { maxCostUsd: settings.budgetMaxCostUsd } : {}),
+                  ...(settings.budgetMaxSteps ? { maxSteps: settings.budgetMaxSteps } : {}),
+                },
+              }
+            : {}),
         },
         initialHeaders: resolveLiveProviderHeaders(currentModel),
       });
@@ -1670,7 +1897,7 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
                 ...prev,
                 [convId]: (prev[convId] ?? []).filter((q) => q.id !== id),
               }));
-              notify("Already picked up by Gyra on the active step.");
+              notify("Already picked up by Vinsin on the active step.");
               return;
             }
           } catch {
@@ -1715,7 +1942,7 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
               alreadyConsumed?: boolean;
             };
             if (data.alreadyConsumed) {
-              notify("Already picked up by Gyra on the active step.");
+              notify("Already picked up by Vinsin on the active step.");
             }
           } catch {
             // ignore network error on cancel
@@ -1810,12 +2037,12 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
             name: pv.project.name || pv.project.slug,
             category: "coding",
             summary: `Isolated cloud workspace at ${pv.project.rootPath}`,
-            runtime: "Gyra Cloud Runtime",
+            runtime: "Vinsin Cloud Runtime",
             status: "active",
             fileCount: Object.keys(pv.files ?? {}).length,
             port: pv.project.port,
             updatedAt: "live",
-            lastRunTitle: "Created by Gyra Agent",
+            lastRunTitle: "Created by Vinsin Agent",
           };
           const mappedNewFiles = mapVpsFilesToWorkspaceFiles(pv.files ?? {});
           setProjects((prev) =>
@@ -1950,16 +2177,21 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
         const qv = ev.value as {
           id?: string;
           title?: string;
+          submitLabel?: string;
           questions?: ActiveQuestionFlow["questions"];
         };
         if (Array.isArray(qv.questions) && qv.questions.length > 0) {
-          setQuestionFlow({
+          const nextFlow: ActiveQuestionFlow = {
             id: qv.id || `qflow-${Date.now()}`,
-            title: qv.title || "Quick clarification",
+            title: qv.title || "Clarification",
+            submitLabel: qv.submitLabel,
             questions: qv.questions,
             currentIndex: 0,
             answers: {},
-          });
+            customDrafts: {},
+          };
+          setQuestionFlow(nextFlow);
+          saveQuestionFlowSync(activeConversationId || activeProject.slug || "default", nextFlow);
         }
       }
 
@@ -2021,18 +2253,19 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
           .join("\n")
           .trim();
         const exitCode = Number(resObj.exitCode ?? 0);
-        setTerminalEntries((prev) => [
+        updateConvTerminal(convId || activeProjectId || "default", (prev) => [
           ...prev,
           {
             id: `term-ag-${Date.now()}`,
             kind: exitCode === 0 ? "success" : "error",
+            exitCode,
             text: `$ ${cmdStr}\n${outStr || "(no output)"}`,
             timestamp: new Date().toTimeString().slice(0, 8),
           },
         ]);
       }
     },
-    [settings.liveFollowAgent],
+    [activeProjectId, settings.liveFollowAgent, updateConvTerminal],
   );
 
   const runDurableStreamLoop = useCallback(
@@ -2932,11 +3165,110 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
     return () => window.clearTimeout(timer);
   }, [activeConversationId, activeProject?.slug, authPhase, fetchAiSuggestions, latestRunId, latestRunStatus, workspaceBooting]);
 
+  const handleSaveFile = useCallback(
+    (path: string, content: string) => {
+      setProjectBuckets((prev) =>
+        updateIsolatedProjectFile(prev, activeProjectId, path, content),
+      );
+      if (saveDebounceRef.current[path]) {
+        window.clearTimeout(saveDebounceRef.current[path]);
+      }
+      void persistFileToVps(activeProject.slug, path, content).then(() => {
+        notify(`Saved ${path}`);
+      });
+    },
+    [activeProject.slug, activeProjectId, notify, persistFileToVps],
+  );
+
+  const handleDuplicatePath = useCallback(
+    (sourcePath: string) => {
+      const slug = activeProject.slug;
+      void (async () => {
+        try {
+          const res = await fetch("/api/coding/live/workspace", {
+            method: "POST",
+            headers: workspaceClientHeaders(),
+            body: JSON.stringify({
+              action: "duplicate_path",
+              project: slug,
+              conversationId: activeConversationId || undefined,
+              path: sourcePath,
+            }),
+          });
+          if (!res.ok) {
+            const err = (await res.json().catch(() => ({}))) as { error?: string };
+            notify(err.error || "Failed to duplicate item");
+            return;
+          }
+          const data = (await res.json()) as {
+            destPath?: string;
+            files?: Record<string, VpsFileRecord>;
+            directories?: string[];
+            gitStatus?: Record<string, "M" | "A" | "U" | "D">;
+          };
+          if (data.files) {
+            const mapped = mapVpsFilesToWorkspaceFiles(data.files);
+            setProjectBuckets((prev) => {
+              const b = prev[activeProjectId];
+              if (!b) return prev;
+              const openNext =
+                data.destPath && mapped[data.destPath]
+                  ? Array.from(new Set([...(b.openTabs ?? []), data.destPath]))
+                  : b.openTabs;
+              return {
+                ...prev,
+                [activeProjectId]: {
+                  ...b,
+                  files: mapped,
+                  directories: data.directories ?? b.directories,
+                  gitStatus: data.gitStatus ?? b.gitStatus,
+                  openTabs: openNext,
+                  activeFilePath:
+                    data.destPath && mapped[data.destPath] ? data.destPath : b.activeFilePath,
+                },
+              };
+            });
+          }
+          notify(`Duplicated to ${data.destPath || "copy"}`);
+        } catch {
+          notify("Failed to duplicate item");
+        }
+      })();
+    },
+    [activeConversationId, activeProject.slug, activeProjectId, notify],
+  );
+
+  const handleRestartSandboxReal = useCallback(() => {
+    const slug = activeProject.slug;
+    notify(`Restarting sandbox ${slug}…`);
+    void (async () => {
+      try {
+        const res = await fetch("/api/coding/live/workspace", {
+          method: "POST",
+          headers: workspaceClientHeaders(),
+          body: JSON.stringify({
+            action: "restart_sandbox",
+            project: slug,
+            conversationId: activeConversationId || undefined,
+          }),
+        });
+        if (res.ok) {
+          notify(`Sandbox ${slug} restarted`);
+        } else {
+          notify(`Sandbox restart returned HTTP ${res.status}`);
+        }
+      } catch {
+        notify("Failed to reach sandbox runtime");
+      }
+    })();
+  }, [activeConversationId, activeProject.slug, notify]);
+
   const handleUpdateFile = useCallback(
     (path: string, content: string) => {
       setProjectBuckets((prev) =>
         updateIsolatedProjectFile(prev, activeProjectId, path, content),
       );
+      if (!settings.autoSaveEditor) return;
       if (saveDebounceRef.current[path]) {
         window.clearTimeout(saveDebounceRef.current[path]);
       }
@@ -2945,7 +3277,7 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
         void persistFileToVps(slug, path, content);
       }, 450);
     },
-    [activeProject.slug, activeProjectId, persistFileToVps],
+    [activeProject.slug, activeProjectId, persistFileToVps, settings.autoSaveEditor],
   );
 
   const handleCreateFile = useCallback(
@@ -3398,39 +3730,131 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
     [notify],
   );
 
+  const handleUpdateModelEffort = useCallback((id: string, effort: string) => {
+    setModels((prev) =>
+      prev.map((m) => (m.id === id ? { ...m, reasoningEffort: effort } : m)),
+    );
+  }, []);
+
+  const questionFlowStorageKey = activeConversationId || activeProject.slug || "default";
+
+  // Hydrate persisted Q&A box (including selected marks, page index & typed custom answers) across restarts & thread switches
+  useEffect(() => {
+    const restored = loadQuestionFlowSync(questionFlowStorageKey);
+    setQuestionFlow(restored);
+  }, [questionFlowStorageKey]);
+
+  const handleUpdateQuestionFlow = useCallback(
+    (nextFlow: ActiveQuestionFlow) => {
+      setQuestionFlow(nextFlow);
+      saveQuestionFlowSync(questionFlowStorageKey, nextFlow);
+    },
+    [questionFlowStorageKey],
+  );
+
+  const handleSubmitQuestionFlow = useCallback(
+    (finalFlow: ActiveQuestionFlow) => {
+      setQuestionFlow(null);
+      saveQuestionFlowSync(questionFlowStorageKey, null);
+      const summary = formatQuestionFlowSummary(finalFlow);
+      if (!summary) return;
+      handleSubmitPrompt(`Proceed with these choices:\n${summary}`, "build");
+    },
+    [handleSubmitPrompt, questionFlowStorageKey],
+  );
+
   const handleAnswerQuestion = useCallback(
     (answerText: string) => {
       if (!questionFlow) return;
       const result = advanceQuestionFlow(questionFlow, answerText);
       if (result.finished) {
         setQuestionFlow(null);
-        const answerSummary = Object.values(result.answers).join(" · ");
+        saveQuestionFlowSync(questionFlowStorageKey, null);
+        const answerSummary = Object.values(result.answers)
+          .map((v) => (Array.isArray(v) ? v.join(", ") : v))
+          .join(" · ");
         handleSubmitPrompt(
           `Build according to these choices: ${answerSummary}`,
           "build",
         );
       } else {
         setQuestionFlow(result.nextFlow);
+        saveQuestionFlowSync(questionFlowStorageKey, result.nextFlow);
       }
     },
-    [handleSubmitPrompt, questionFlow],
+    [handleSubmitPrompt, questionFlow, questionFlowStorageKey],
   );
 
-  const handleChangeQuestionPage = useCallback((nextIdx: number) => {
-    setQuestionFlow((prev) => {
-      if (!prev) return null;
-      const clamped = Math.max(0, Math.min(prev.questions.length - 1, nextIdx));
-      return { ...prev, currentIndex: clamped };
-    });
-  }, []);
+  const handleChangeQuestionPage = useCallback(
+    (nextIdx: number) => {
+      setQuestionFlow((prev) => {
+        if (!prev) return null;
+        const clamped = Math.max(0, Math.min(prev.questions.length - 1, nextIdx));
+        const next = { ...prev, currentIndex: clamped };
+        saveQuestionFlowSync(questionFlowStorageKey, next);
+        return next;
+      });
+    },
+    [questionFlowStorageKey],
+  );
+
+  const handleDismissQuestionFlow = useCallback(() => {
+    setQuestionFlow(null);
+    saveQuestionFlowSync(questionFlowStorageKey, null);
+  }, [questionFlowStorageKey]);
 
   const handleTriggerQuestionFlow = useCallback(() => {
     setQuestionFlow(INITIAL_QUESTION_FLOW);
-    notify("Opened guided Q&A spec dock above prompt.");
-  }, [notify]);
+    saveQuestionFlowSync(questionFlowStorageKey, INITIAL_QUESTION_FLOW);
+  }, [questionFlowStorageKey]);
 
   const handleRestoreCheckpoint = useCallback(
     (checkpointId: string) => {
+      // Real Git-tree checkpoint IDs (`cp-<ts>-<hex>`) use the safe selective restore API
+      // that preserves binary files, >260KB files, and unrelated user edits!
+      if (/^cp-\d+-[a-f0-9]+$/i.test(checkpointId)) {
+        void (async () => {
+          try {
+            const res = await fetch("/api/coding/live/checkpoints", {
+              method: "POST",
+              headers: workspaceClientHeaders(),
+              body: JSON.stringify({
+                project: activeProject.slug,
+                action: "restore",
+                checkpointId,
+                preserveUnrelatedUserEdits: true,
+                conversationId: activeConversationId,
+              }),
+            });
+            const data = (await res.json()) as {
+              ok?: boolean;
+              error?: string;
+              result?: {
+                restoredFiles?: string[];
+                removedFiles?: string[];
+                preservedUserFiles?: string[];
+              };
+            };
+            if (!res.ok || !data.ok) {
+              notify(data.error || "Failed to restore checkpoint.");
+              return;
+            }
+            await hydrateProjectFilesOnly(activeProject.slug, activeConversationId);
+            const rCount = data.result?.restoredFiles?.length ?? 0;
+            const dCount = data.result?.removedFiles?.length ?? 0;
+            const pCount = data.result?.preservedUserFiles?.length ?? 0;
+            notify(
+              `Restored ${rCount} file(s)${dCount ? `, removed ${dCount}` : ""}${
+                pCount ? ` (${pCount} unrelated edit(s) preserved)` : ""
+              }.`,
+            );
+          } catch (err) {
+            notify(err instanceof Error ? err.message : "Checkpoint restore failed.");
+          }
+        })();
+        return;
+      }
+
       const cp = checkpoints.find((c) => c.id === checkpointId);
       if (!cp) return;
       setProjectBuckets((prev) => {
@@ -3460,7 +3884,7 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
       }
       notify(`Restored ${activeProject.slug} to ${cp.label}`);
     },
-    [activeProject.slug, activeProjectId, checkpoints, notify, persistFileToVps],
+    [activeConversationId, activeProject.slug, activeProjectId, checkpoints, hydrateProjectFilesOnly, notify, persistFileToVps],
   );
 
   const handleSaveCrawledFile = useCallback(
@@ -3531,9 +3955,11 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
     activeFilePath,
     onSelectFile: handleSelectFile,
     onUpdateFile: handleUpdateFile,
+    onSaveFile: handleSaveFile,
     onCreateFile: handleCreateFile,
     onCreateFolder: handleCreateFolder,
     onRenamePath: handleRenamePath,
+    onDuplicatePath: handleDuplicatePath,
     onDeletePath: handleDeletePath,
     onSaveCrawledFile: handleSaveCrawledFile,
     onRevertFile: handleRevertFile,
@@ -3574,7 +4000,12 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
     onNavigateBrowser: setBrowserUrl,
     terminalEntries,
     onRunTerminalCommand: handleRunTerminalCommand,
-    onClearTerminal: () => setTerminalEntries([]),
+    onStopTerminalJob: handleStopTerminalJob,
+    onClearTerminal: (sessionId?: string) =>
+      updateConvTerminal(activeTerminalKey, (prev) =>
+        sessionId ? prev.filter((e) => !e.id.includes(`::tab:${sessionId}::`)) : [],
+      ),
+    onRestartSandbox: handleRestartSandboxReal,
     connectors,
     onToggleConnector: handleToggleConnector,
     onOpenConnectors: (view: "overview" | "browse" = "overview") =>
@@ -3588,11 +4019,15 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
       const found = models.find((m) => m.id === id);
       if (found) notify(`Switched model to ${found.label}`);
     },
+    onUpdateModelEffort: handleUpdateModelEffort,
+    onRemoveModel: handleRemoveModel,
     onOpenModelManager: () => setModelModalOpen(true),
     questionFlow,
+    onUpdateQuestionFlow: handleUpdateQuestionFlow,
+    onSubmitQuestionFlow: handleSubmitQuestionFlow,
     onAnswerQuestion: handleAnswerQuestion,
     onChangeQuestionPage: handleChangeQuestionPage,
-    onDismissQuestionFlow: () => setQuestionFlow(null),
+    onDismissQuestionFlow: handleDismissQuestionFlow,
     onTriggerQuestionFlow: handleTriggerQuestionFlow,
     checkpoints,
     activeCheckpointId,
@@ -3609,14 +4044,14 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
       <GyraPreBootScreen
         label={
           authPhase === "unauthenticated"
-            ? "Redirecting to Gyra sign-in…"
+            ? "Redirecting to Vinsin sign-in…"
             : authPhase === "checking"
-              ? "Syncing your Gyra account…"
+              ? "Syncing your Vinsin account…"
               : "Booting your workspace…"
         }
         sublabel={
           authPhase === "unauthenticated"
-            ? "Sign in with your Gyra account to access isolated coding sandboxes and live previews."
+            ? "Sign in with your Vinsin account to access isolated coding sandboxes and live previews."
             : "Loading isolated project files, saved chat history, and runtime status"
         }
       />
@@ -3696,7 +4131,7 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
         </div>
       )}
 
-      {/* Full-Viewport Production Gyra Coding Workspace */}
+      {/* Full-Viewport Production Vinsin Coding Workspace */}
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <ForgeDirection {...sharedProps} />
       </div>

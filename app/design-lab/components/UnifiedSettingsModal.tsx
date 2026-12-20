@@ -203,7 +203,7 @@ export function UnifiedSettingsModal({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Gyra Studio Settings"
+      aria-label="Vinsin Studio Settings"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-2.5 sm:p-6 backdrop-blur-[2px]"
       onClick={onClose}
     >
@@ -405,22 +405,96 @@ export function UnifiedSettingsModal({
 
                   <div className="flex items-center justify-between gap-4 p-4">
                     <div>
-                      <div className="text-[13px] font-medium">Auto-save code edits &amp; auto-scroll chat</div>
+                      <div className="text-[13px] font-medium">Auto-save code edits</div>
                       <div className={`text-[11.5px] ${muted}`}>
-                        Save manual edits immediately and keep the newest agent response in view
+                        Automatically write editor changes to disk (you can always press ⌘S / Save manually)
                       </div>
                     </div>
                     <SettingSwitch
-                      checked={settings.autoSaveEditor && autoScroll}
-                      onToggle={() =>
+                      checked={settings.autoSaveEditor}
+                      onToggle={() => onChange({ autoSaveEditor: !settings.autoSaveEditor })}
+                      dark={dark}
+                      label="Toggle auto-save code edits"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between gap-4 p-4">
+                    <div>
+                      <div className="text-[13px] font-medium">Auto-scroll chat responses</div>
+                      <div className={`text-[11.5px] ${muted}`}>
+                        Follow incoming agent output smoothly unless you scroll up manually
+                      </div>
+                    </div>
+                    <SettingSwitch
+                      checked={autoScroll}
+                      onToggle={() => onChange({ autoScrollChat: !autoScroll })}
+                      dark={dark}
+                      label="Toggle auto-scroll chat"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-4 p-4">
+                    <div>
+                      <div className="text-[13px] font-medium">Default execution mode</div>
+                      <div className={`text-[11.5px] ${muted}`}>
+                        Controls how Vinsin behaves at the start of each session
+                      </div>
+                    </div>
+                    <select
+                      aria-label="Default execution mode"
+                      value={settings.defaultExecutionMode ?? "build"}
+                      onChange={(e) =>
                         onChange({
-                          autoSaveEditor: !(settings.autoSaveEditor && autoScroll),
-                          autoScrollChat: !(settings.autoSaveEditor && autoScroll),
+                          defaultExecutionMode: e.target.value as PrototypeSettingsState["defaultExecutionMode"],
                         })
                       }
-                      dark={dark}
-                      label="Toggle auto-save and auto-scroll"
-                    />
+                      className={`rounded-lg border px-2.5 py-1.5 text-[12px] outline-none cursor-pointer ${
+                        dark
+                          ? "border-white/[0.12] bg-[#161820] text-zinc-100"
+                          : "border-zinc-300 bg-white text-zinc-900"
+                      }`}
+                    >
+                      <option value="build">Agent (Autonomous)</option>
+                      <option value="plan">Plan (Read-only)</option>
+                      <option value="ask">Ask (Q&amp;A Read-only)</option>
+                      <option value="debug">Debug (Root-cause &amp; Fix)</option>
+                      <option value="review">Review (Code &amp; Security Audit)</option>
+                    </select>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-4 p-4">
+                    <div>
+                      <div className="text-[13px] font-medium">Default workspace environment</div>
+                      <div className={`text-[11.5px] ${muted}`}>
+                        New conversations automatically provision an isolated sandbox unless you explicitly choose a connected VPS
+                      </div>
+                    </div>
+                    <div className="inline-flex rounded-lg border border-white/[0.1] p-0.5 text-[11.5px]">
+                      {(
+                        [
+                          ["sandbox", "Isolated Sandbox"],
+                          ["vps", "Connected VPS"],
+                        ] as const
+                      ).map(([envId, envLabel]) => {
+                        const active = (settings.environmentMode ?? "sandbox") === envId;
+                        return (
+                          <button
+                            key={envId}
+                            type="button"
+                            onClick={() => onChange({ environmentMode: envId })}
+                            className={`rounded-md px-2.5 py-1 font-medium cursor-pointer transition-colors ${
+                              active
+                                ? dark
+                                  ? "bg-white/[0.12] text-white"
+                                  : "bg-zinc-900 text-white"
+                                : muted
+                            }`}
+                          >
+                            {envLabel}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 </div>
               </>
@@ -442,7 +516,7 @@ export function UnifiedSettingsModal({
                     <div>
                       <div className="text-[13px] font-semibold">Active Context Window</div>
                       <div className={`text-[11.5px] ${muted}`}>
-                        {activeModel?.label ?? "Gyra Max"} · {activeModel?.provider ?? "Gyra"} ({tokenUsage.estCostLabel})
+                        {activeModel?.label ?? "Vinsin Max"} · {activeModel?.provider ?? "Vinsin"} ({tokenUsage.estCostLabel})
                       </div>
                     </div>
                     <div className="text-right font-mono text-[12px] font-semibold tabular-nums">
@@ -520,7 +594,7 @@ export function UnifiedSettingsModal({
                         <div className="min-w-0">
                           <div className="truncate font-medium">{r.prompt}</div>
                           <div className={`mt-0.5 flex items-center gap-1.5 text-[11px] ${muted}`}>
-                            <span>{r.modelUsed ?? "Gyra Pro"}</span>
+                            <span>{r.modelUsed ?? "Vinsin Pro"}</span>
                             <span aria-hidden="true">·</span>
                             <span className="font-mono tabular-nums">
                               {r.steps.filter((s) => s.status === "done").length}/{r.steps.length} steps
@@ -625,7 +699,7 @@ export function UnifiedSettingsModal({
                     <div>
                       <div className="text-[13px] font-medium">Project Memory</div>
                       <div className={`text-[11.5px] ${muted}`}>
-                        Remember architecture decisions and preferred UI patterns within each project
+                        Remember architecture decisions and preferred UI patterns within each project (GYRA.md / AGENTS.md)
                       </div>
                     </div>
                     <SettingSwitch
@@ -635,19 +709,68 @@ export function UnifiedSettingsModal({
                       label="Toggle project memory"
                     />
                   </div>
-                  <div className="flex items-center justify-between gap-4 p-4">
-                    <div>
-                      <div className="text-[13px] font-medium">Automatic Connector Discovery</div>
-                      <div className={`text-[11.5px] ${muted}`}>
-                        Let the AI Brain suggest and activate verified tools like Supabase, Stripe, or GitHub from chat
-                      </div>
+                </div>
+
+                {/* Real Per-Task Execution Budget Limits */}
+                <div className={`rounded-xl border p-4 space-y-3 ${rowBorder} ${surfaceBg}`}>
+                  <div>
+                    <div className="text-[13px] font-semibold">Execution Budget Limits</div>
+                    <div className={`text-[11.5px] ${muted}`}>
+                      Optional per-task hard stop limits. Leave blank for unlimited advisory tracking (recommended for Vinsin Cloud).
                     </div>
-                    <SettingSwitch
-                      checked={settings.connectorDiscovery}
-                      onToggle={() => onChange({ connectorDiscovery: !settings.connectorDiscovery })}
-                      dark={dark}
-                      label="Toggle connector discovery"
-                    />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <label className="space-y-1 text-[11.5px]">
+                      <span className={`font-medium ${muted}`}>Max Tokens</span>
+                      <input
+                        type="number"
+                        min={0}
+                        step={10000}
+                        value={settings.budgetMaxTokens ?? ""}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          onChange({ budgetMaxTokens: v > 0 ? Math.floor(v) : undefined });
+                        }}
+                        placeholder="Unlimited"
+                        className={`w-full rounded-lg border px-2.5 py-1.5 font-mono text-[12px] outline-none ${rowBorder} ${
+                          dark ? "bg-[#0D0F13] text-zinc-100" : "bg-white text-zinc-900"
+                        }`}
+                      />
+                    </label>
+                    <label className="space-y-1 text-[11.5px]">
+                      <span className={`font-medium ${muted}`}>Max Spend (USD)</span>
+                      <input
+                        type="number"
+                        min={0}
+                        step={0.25}
+                        value={settings.budgetMaxCostUsd ?? ""}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          onChange({ budgetMaxCostUsd: v > 0 ? v : undefined });
+                        }}
+                        placeholder="Unlimited"
+                        className={`w-full rounded-lg border px-2.5 py-1.5 font-mono text-[12px] outline-none ${rowBorder} ${
+                          dark ? "bg-[#0D0F13] text-zinc-100" : "bg-white text-zinc-900"
+                        }`}
+                      />
+                    </label>
+                    <label className="space-y-1 text-[11.5px]">
+                      <span className={`font-medium ${muted}`}>Max Steps</span>
+                      <input
+                        type="number"
+                        min={4}
+                        max={200}
+                        value={settings.budgetMaxSteps ?? ""}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          onChange({ budgetMaxSteps: v >= 4 ? Math.min(200, Math.floor(v)) : undefined });
+                        }}
+                        placeholder="120 (default)"
+                        className={`w-full rounded-lg border px-2.5 py-1.5 font-mono text-[12px] outline-none ${rowBorder} ${
+                          dark ? "bg-[#0D0F13] text-zinc-100" : "bg-white text-zinc-900"
+                        }`}
+                      />
+                    </label>
                   </div>
                 </div>
               </>
@@ -781,27 +904,24 @@ export function UnifiedSettingsModal({
                   </div>
                 </div>
 
-                <div className={`divide-y rounded-xl border ${rowBorder} ${surfaceBg}`}>
-                  {connectors.slice(0, 6).map((c) => (
-                    <div key={c.id} className="flex items-center justify-between gap-3 px-4 py-3">
-                      <div className="min-w-0">
-                        <div className="text-[13px] font-medium truncate">{c.name}</div>
-                        <div className={`truncate text-[11.5px] ${muted}`}>{c.description}</div>
-                      </div>
-                      {onToggleConnector ? (
-                        <SettingSwitch
-                          checked={c.connected}
-                          onToggle={() => onToggleConnector(c.id)}
-                          dark={dark}
-                          label={`Toggle ${c.name} connector`}
-                        />
-                      ) : (
-                        <span className={`font-mono text-[11px] ${c.connected ? "text-emerald-400" : muted}`}>
-                          {c.connected ? "Connected" : "Off"}
-                        </span>
-                      )}
-                    </div>
-                  ))}
+                <div className={`rounded-xl border p-4 space-y-2.5 ${rowBorder} ${surfaceBg}`}>
+                  <div className="text-[13px] font-semibold">Live MCP Servers &amp; Dev Pack</div>
+                  <p className={`text-[12px] leading-relaxed ${muted}`}>
+                    Manage real HTTPS/SSE endpoints and workspace stdio MCP servers (`.gyra/mcp.json`), npm packages, and AES-256-GCM encrypted secrets from one unified manager.
+                  </p>
+                  {onOpenConnectors && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenConnectors("overview");
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#2563EB] px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-[#1D4ED8] cursor-pointer"
+                    >
+                      <span>Open MCP &amp; Secrets Manager</span>
+                      <ArrowUpRight className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                 </div>
               </>
             )}
@@ -843,7 +963,7 @@ export function UnifiedSettingsModal({
                       <User className="h-4 w-4" />
                     </div>
                     <div>
-                      <div className="text-[13px] font-semibold">Gyra Studio Session</div>
+                      <div className="text-[13px] font-semibold">Vinsin Studio Session</div>
                       <div className={`flex items-center gap-1.5 text-[11.5px] ${muted}`}>
                         <Activity className="h-3 w-3 text-emerald-400" />
                         <span>Isolated Sandbox · Preferences synced live</span>

@@ -23,12 +23,12 @@ export const HERO_COPY_PRESETS: Record<
   executive: {
     id: "executive",
     label: "01 · Executive Minimal",
-    eyebrow: "GENVIA AI · UNIFIED INTELLIGENCE",
+    eyebrow: "VINSIN AI · UNIFIED INTELLIGENCE",
     line1: "One intelligence.",
     line2: "Every medium.",
     description:
       "Reason, design, direct video, and ship production APIs from a single engineered core.",
-    primaryCta: "Start with Gyra",
+    primaryCta: "Start with Vinsin",
     secondaryCta: "Explore API",
   },
   developer: {
@@ -50,7 +50,7 @@ export const HERO_COPY_PRESETS: Record<
     line2: "Create anything.",
     description:
       "Autonomous reasoning paired with studio-grade image and video synthesis at edge latency.",
-    primaryCta: "Open Gyra",
+    primaryCta: "Open Vinsin",
     secondaryCta: "API Platform",
   },
 };
@@ -179,7 +179,7 @@ export function MiddleBridgeConnector({
             type="text"
             value={inputVal}
             onChange={(e) => setInputVal(e.target.value)}
-            placeholder="Drop a live prompt into Gyra Core..."
+            placeholder="Drop a live prompt into Vinsin Core..."
             aria-label="Send a prompt into the live intelligence flow below"
             className="min-w-0 flex-1 bg-transparent font-mono-tech text-[12px] text-white placeholder:text-[#66798A] focus:outline-none sm:text-[12.5px]"
           />
@@ -234,7 +234,7 @@ export function MiddleBridgeConnector({
         <div className="flex items-center gap-4">
           <span className="inline-flex items-center gap-1.5 text-[#34D399]">
             <span className="h-1.5 w-1.5 rounded-full bg-[#34D399]" />
-            SUPERGYRA 2.0 ONLINE
+            SUPERVINSIN 2.0 ONLINE
           </span>
           <button
             type="button"

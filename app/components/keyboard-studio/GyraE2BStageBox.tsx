@@ -27,7 +27,7 @@ export const E2B_SCENES: Record<LiveModalityId, E2BSceneSpec> = {
     region: "edge-01",
     dropLabel: "Tokyo vs Lisbon",
     terminalLines: [
-      { prefix: "$", text: "gyra run --core supergyra-2.0", tone: "cmd" },
+      { prefix: "$", text: "vinsin run --core supervinsin-2.0", tone: "cmd" },
       { prefix: "✓", text: "edge-warm g4k9x2p · 14ms TTFT", tone: "ok" },
       { prefix: "agent>", text: "parse: tokyo vs lisbon shoot", tone: "agent" },
       { prefix: "agent>", text: "ground climate + flight index", tone: "agent" },
@@ -45,7 +45,7 @@ export const E2B_SCENES: Record<LiveModalityId, E2BSceneSpec> = {
     region: "lhr-01",
     dropLabel: "2700K Relight",
     terminalLines: [
-      { prefix: "$", text: "gyra image edit --pro-ultra", tone: "cmd" },
+      { prefix: "$", text: "vinsin image edit --pro-ultra", tone: "cmd" },
       { prefix: "✓", text: "edge-warm i2i-9c1 · proxy locked", tone: "ok" },
       { prefix: "proxy>", text: "lock 16-bit depth normals", tone: "agent" },
       { prefix: "relight>", text: "window 5200K -> blue dusk", tone: "accent" },
@@ -62,7 +62,7 @@ export const E2B_SCENES: Record<LiveModalityId, E2BSceneSpec> = {
     region: "jfk-01",
     dropLabel: "Studio Headset",
     terminalLines: [
-      { prefix: "$", text: "gyra video queue --ltx-13b", tone: "cmd" },
+      { prefix: "$", text: "vinsin video queue --ltx-13b", tone: "cmd" },
       { prefix: "✓", text: "edge-warm ltx-13b · 720p worker", tone: "ok" },
       { prefix: "anchor>", text: "lock frame-001 obsidian earcup", tone: "agent" },
       { prefix: "motion>", text: "18° macro studio orbit", tone: "accent" },
@@ -77,7 +77,7 @@ export const E2B_SCENES: Record<LiveModalityId, E2BSceneSpec> = {
     region: "fra-01",
     dropLabel: "48kHz Voice",
     terminalLines: [
-      { prefix: "$", text: "gyra voice synth --nova-48k", tone: "cmd" },
+      { prefix: "$", text: "vinsin voice synth --nova-48k", tone: "cmd" },
       { prefix: "✓", text: "edge-warm nova-48k · 48kHz DSP", tone: "ok" },
       { prefix: "whisper>", text: "align q4 launch brief", tone: "agent" },
       { prefix: "dsp>", text: "master 48kHz · -14 LUFS", tone: "accent" },
@@ -438,7 +438,7 @@ export function GyraE2BStageBox({
       window.speechSynthesis.cancel();
       if (next) {
         const u = new SpeechSynthesisUtterance(
-          "Gyra Nova 48 kilohertz neural voice online across 195 countries.",
+          "Vinsin Nova 48 kilohertz neural voice online across 195 countries.",
         );
         u.rate = 1.04;
         u.onend = () => setAudioPlaying(false);
@@ -826,7 +826,7 @@ export function GyraE2BStageBox({
 
       {/* 4. EXACT E2B BOTTOM STATUS TELEMETRY BAR (BOOTED FROM SNAPSHOT · • UPTIME 04:37:xx) */}
       <div className="flex shrink-0 items-center justify-between gap-2 border-t border-white/12 bg-black px-3.5 py-2.5 font-mono-tech text-[10px] tracking-[0.1em] uppercase sm:px-4">
-        <span className="text-[#CCCCCC]">GYRA CORE · EDGE MESH ACTIVE</span>
+        <span className="text-[#CCCCCC]">VINSIN CORE · EDGE MESH ACTIVE</span>
         <span className="inline-flex shrink-0 items-center gap-1.5">
           <span className="h-1.5 w-1.5 rounded-full bg-[#5B9EC2]" />
           <span className="text-[#666666]">SESSION TRACE</span>

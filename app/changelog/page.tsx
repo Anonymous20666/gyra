@@ -38,25 +38,25 @@ const CHANGELOG: YearBlock[] = [
     year: "2026",
     entries: [
       {
-        version: "Gyra 2.0",
+        version: "Vinsin 2.0",
         date: "November 14, 2026",
-        highlight: "The SuperGyra & Mobile Era",
+        highlight: "The SuperVinsin & Mobile Era",
         isLatest: true,
         groups: [
           {
-            title: "SuperGyra 2.0 Model",
+            title: "SuperVinsin 2.0 Model",
             bullets: [
               {
-                text: "Introduced the exclusive SuperGyra 2.0 model for premium subscribers.",
-                bold: ["SuperGyra 2.0"],
+                text: "Introduced the exclusive SuperVinsin 2.0 model for premium subscribers.",
+                bold: ["SuperVinsin 2.0"],
               },
               {
-                text: "Routed SuperGyra 2.0 to Gyra Reasoner for elite logic, deep reasoning, and unlimited streaming.",
-                bold: ["Gyra Reasoner"],
+                text: "Routed SuperVinsin 2.0 to Vinsin Reasoner for elite logic, deep reasoning, and unlimited streaming.",
+                bold: ["Vinsin Reasoner"],
               },
               {
-                text: "Unlocked advanced Image-to-Image editing using Gyra Pro Ultra, allowing users to edit specific elements in screenshots and UI designs.",
-                bold: ["Image-to-Image editing", "Gyra Pro Ultra"],
+                text: "Unlocked advanced Image-to-Image editing using Vinsin Pro Ultra, allowing users to edit specific elements in screenshots and UI designs.",
+                bold: ["Image-to-Image editing", "Vinsin Pro Ultra"],
               },
             ],
           },
@@ -82,15 +82,15 @@ const CHANGELOG: YearBlock[] = [
             title: "Developer Platform & API",
             bullets: [
               {
-                text: "The Gyra Developer API now accepts `gyra-super2.0` for external integrations.",
+                text: "The Vinsin Developer API now accepts `gyra-super2.0` for external integrations.",
                 codeRefs: ["gyra-super2.0"],
               },
               {
                 text: "Unlimited streaming and context windows for premium API keys.",
               },
               {
-                text: "Launched the Gyra Telegram Bot with real-time SSE streaming and full 6-agent support.",
-                bold: ["Gyra Telegram Bot"],
+                text: "Launched the Vinsin Telegram Bot with real-time SSE streaming and full 6-agent support.",
+                bold: ["Vinsin Telegram Bot"],
               },
             ],
           },
@@ -109,16 +109,16 @@ const CHANGELOG: YearBlock[] = [
         ],
       },
       {
-        version: "Gyra 1.5",
+        version: "Vinsin 1.5",
         date: "November 10, 2026",
         highlight: "The Journal & UI Update",
         groups: [
           {
-            title: "Gyra Journal",
+            title: "Vinsin Journal",
             bullets: [
               {
-                text: "Launched Gyra Journal — a completely reimagined, premium journaling app.",
-                bold: ["Gyra Journal"],
+                text: "Launched Vinsin Journal — a completely reimagined, premium journaling app.",
+                bold: ["Vinsin Journal"],
               },
               {
                 text: "Added rich-text editing (Tiptap), markdown support, and dark-mode typography.",
@@ -145,7 +145,7 @@ const CHANGELOG: YearBlock[] = [
         ],
       },
       {
-        version: "Gyra 1.3",
+        version: "Vinsin 1.3",
         date: "October 28, 2026",
         highlight: "The Omni-Intelligence Update",
         groups: [
@@ -153,8 +153,8 @@ const CHANGELOG: YearBlock[] = [
             title: "The 6-Agent Orchestrator",
             bullets: [
               {
-                text: "Introduced the Gyra Agent Orchestrator — a multi-agent pipeline that breaks down complex coding tasks into distinct steps.",
-                bold: ["Gyra Agent Orchestrator"],
+                text: "Introduced the Vinsin Agent Orchestrator — a multi-agent pipeline that breaks down complex coding tasks into distinct steps.",
+                bold: ["Vinsin Agent Orchestrator"],
               },
               {
                 text: "Added Orion (Intent Analysis), Atlas (Web Scraping), Architect (Design), Forge (Coding), Sentinel (Security), and Mentor (Education).",
@@ -166,8 +166,8 @@ const CHANGELOG: YearBlock[] = [
             title: "Internal Search & Real-Time UI",
             bullets: [
               {
-                text: "Built the Gyra Internal Search Engine using DuckDuckGo and Cheerio for autonomous web research.",
-                bold: ["Gyra Internal Search Engine"],
+                text: "Built the Vinsin Internal Search Engine using DuckDuckGo and Cheerio for autonomous web research.",
+                bold: ["Vinsin Internal Search Engine"],
               },
               {
                 text: "Redesigned the Thinking UI to show live timers, animated mini-orbs, and real-time page counts.",
@@ -177,7 +177,7 @@ const CHANGELOG: YearBlock[] = [
         ],
       },
       {
-        version: "Gyra 1.2",
+        version: "Vinsin 1.2",
         date: "October 14, 2026",
         highlight: "The developer platform release",
         groups: [
@@ -185,8 +185,8 @@ const CHANGELOG: YearBlock[] = [
             title: "New Features",
             bullets: [
               {
-                text: "Added the Gyra Developer API platform — four API categories under one brand.",
-                bold: ["Gyra Developer API platform"],
+                text: "Added the Vinsin Developer API platform — four API categories under one brand.",
+                bold: ["Vinsin Developer API platform"],
               },
               {
                 text: "Added per-category API key prefixes: gyra_ for AI, gyramedia_ for Media.",
@@ -201,7 +201,7 @@ const CHANGELOG: YearBlock[] = [
         ],
       },
       {
-        version: "Gyra 1.0",
+        version: "Vinsin 1.0",
         date: "September 1, 2026",
         highlight: "The first release",
         groups: [
@@ -209,7 +209,7 @@ const CHANGELOG: YearBlock[] = [
             title: "First public release",
             bullets: [
               {
-                text: "Launched the Gyra platform — an intelligent, simplified AI assistant.",
+                text: "Launched the Vinsin platform — an intelligent, simplified AI assistant.",
                 bold: ["intelligent, simplified AI assistant"],
               },
               { text: "Added Vision — image, screenshot, and diagram understanding.", bold: ["Vision"] },
@@ -312,14 +312,14 @@ export default function ChangelogPage() {
   <div className="w-9 h-9 relative flex items-center justify-center">
     {/* Glow effect behind the image */}
     <div className="absolute inset-0 bg-blue-500/30 blur-md rounded-full group-hover:bg-blue-500/50 transition-all" />
-    {/* The real Gyra Logo */}
+    {/* The real Vinsin Logo */}
     <img 
       src="/gyra-logo.png" 
-      alt="Gyra" 
+      alt="Vinsin" 
       className="w-full h-full object-contain relative z-10 rounded-lg" 
     />
   </div>
-  <span className="font-bold tracking-widest text-sm">GYRA</span>
+  <span className="font-bold tracking-widest text-sm">VINSIN</span>
             <span className="bg-blue-500/10 text-blue-400 border border-blue-500/20 px-2 py-0.5 rounded-full text-[10px] font-semibold tracking-wider ml-2">CHANGELOG</span>
           </Link>
           <div className="hidden md:flex items-center gap-8 text-sm font-medium text-zinc-400">
@@ -337,7 +337,7 @@ export default function ChangelogPage() {
         {/* 🚨 HEADER 🚨 */}
         <div className="text-center mb-24">
           <h1 className="text-5xl md:text-7xl font-bold tracking-tighter mb-6 bg-clip-text text-transparent bg-gradient-to-b from-white to-zinc-500">
-            What's new in Gyra
+            What's new in Vinsin
           </h1>
           <p className="text-lg text-zinc-400 max-w-2xl mx-auto leading-relaxed">
             Every update, feature, and architectural shift we ship. Newest first.
@@ -429,7 +429,7 @@ export default function ChangelogPage() {
 
         {/* Bottom Footer */}
         <div className="mt-16 text-center text-xs text-zinc-600">
-          <p>© 2026 Gyra · Genvia AI Company. All rights reserved.</p>
+          <p>© 2026 Vinsin · Vinsin. All rights reserved.</p>
         </div>
 
       </div>

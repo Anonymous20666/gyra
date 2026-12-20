@@ -2,9 +2,12 @@ import { streamText, tool, type CoreMessage, type CoreTool } from "ai";
 import { EventType } from "@ag-ui/core";
 import { z } from "zod";
 import {
+  appendAuditEvent,
   appendConversationDigestEntry,
+  findCompletedToolOp,
   recordDurableToolOpFinish,
   recordDurableToolOpStart,
+  upsertTaskUsageRecord,
 } from "@/app/lib/coding/runtimeDb";
 import {
   buildConversationAwarenessLedger,
@@ -52,10 +55,66 @@ import {
 } from "@/app/lib/coding/gitSafety";
 import { performLiveWebResearch } from "@/app/lib/coding/liveWebSearch";
 import { requiresLiveFactOrVersionVerification } from "@/app/lib/coding/messageFormatting";
-import { findSymbolReferences, getSymbolHoverInfo } from "@/app/lib/coding/lspIntel";
+import {
+  inspectPageWithDevTools,
+  verifyUserFlowWithPlaywright,
+  type PlaywrightFlowStep,
+} from "@/app/lib/coding/adapters/browserMcpBridge";
+import {
+  cloudflareListResources,
+  figmaInspectFile,
+  linearCreateIssue,
+  linearListIssues,
+  neonListBranches,
+  neonListProjects,
+  sentryGetIssueLatestEvent,
+  sentryListIssues,
+  supabaseListProjects,
+  vercelGetDeploymentLogs,
+  vercelListDeployments,
+  vercelListProjects,
+} from "@/app/lib/coding/adapters/cloudAndOpsAdapters";
+import { queryContext7VersionedDocs } from "@/app/lib/coding/adapters/context7Docs";
+import {
+  cloneAnyHttpsGitRepo,
+  getGitHubActionRunJobsAndErrors,
+  listBitbucketPullRequests,
+  listBitbucketRepositories,
+  listGitHubWorkflowRuns,
+  listGitLabMergeRequests,
+  listGitLabPipelines,
+  listGitLabProjects,
+  rerunGitHubWorkflow,
+} from "@/app/lib/coding/adapters/gitProviders";
+import { runWorkspaceSecurityScan } from "@/app/lib/coding/adapters/securityScanners";
+import {
+  getPublicIntegrationState,
+  listAllPublicIntegrations,
+} from "@/app/lib/coding/integrationRegistry";
+import { getSandboxInfrastructureOverview } from "@/app/lib/coding/sandboxProvider";
+import {
+  checkIntegrationToolPermission,
+  executeWithIntegrationGuard,
+  routeIntegrationsForTask,
+} from "@/app/lib/coding/toolRouter";
+import { dispatchSlashCommand } from "@/app/lib/coding/commandDispatcher";
+import { runWorkspaceHooks } from "@/app/lib/coding/hooksEngine";
+import { findSymbolReferences, getSymbolHoverInfo, invalidateWorkspaceLspCache } from "@/app/lib/coding/lspIntel";
+import {
+  formatRelevantContextBriefing,
+  invalidateIndexedFile,
+} from "@/app/lib/coding/repoIndex";
+import { loadRepositoryInstructions } from "@/app/lib/coding/repoInstructions";
+import {
+  TaskUsageBudgetTracker,
+  type TaskBudgetLimits,
+} from "@/app/lib/coding/usageBudget";
+import { VerificationLoopController } from "@/app/lib/coding/verificationLoop";
 import {
   discoverAllWorkspaceMcpTools,
+  getWorkspaceMcpPrompt,
   invokeWorkspaceMcpTool,
+  readWorkspaceMcpResource,
   removeWorkspaceMcpServer,
   upsertWorkspaceMcpServer,
 } from "@/app/lib/coding/mcpWorkspaceClient";
@@ -68,8 +127,15 @@ import {
 } from "@/app/lib/coding/secretsVault";
 import { executeWorkspaceSqlite } from "@/app/lib/coding/sqliteBridge";
 import {
+  createTurnCheckpoint,
+  recordCheckpointTouchedFile,
+} from "@/app/lib/coding/checkpointEngine";
+import { scanTextForSecrets } from "@/app/lib/coding/secretScanner";
+import {
   compactConversationContext,
   runIsolatedSubagent,
+  runParallelSubagents,
+  type ParallelSubagentTaskSpec,
   type SubagentMode,
 } from "@/app/lib/coding/subagentRunner";
 import { deployWorkspaceProject, exposeWorkspaceTunnel } from "@/app/lib/coding/tunnelAndDeploy";
@@ -99,6 +165,7 @@ import {
   editWorkspaceFileOnDisk,
   formatSandboxAssetBriefing,
   getUserDefaultProjectSlug,
+  isProjectOwnedByOtherUser,
   listConversationProjectsOnDisk,
   listSandboxAssetsOnDisk,
   listWorkspaceDirectoriesOnDisk,
@@ -162,6 +229,9 @@ export interface DurableAgentExecutionInput {
   modelId?: string;
   messages: IncomingAgentMessage[];
   forwardedHeaders?: Record<string, string>;
+  budget?: TaskBudgetLimits;
+  webSearchEnabled?: boolean;
+  memoryEnabled?: boolean;
   taskSignal: AbortSignal;
   emitEvent: (ev: Record<string, unknown>) => void;
   consumePendingSteers?: () => Array<{ id: string; text: string }>;
@@ -329,12 +399,12 @@ function classifyTurnIntent(
     return "conceptual";
   }
 
-  // 2. Any slash command, @file mention, file extension, path, URL, workspace mutation/inspection verb, or prior-turn work reference -> agentic
+  // 2. Any slash command, @file mention, file extension, path, URL, GenUI/demo/capability request, workspace mutation/inspection verb, or prior-turn work reference -> agentic
   if (
     /^[/!@]/.test(trimmed) ||
     /https?:\/\//i.test(trimmed) ||
     /\b[a-zA-Z0-9_-]+\.(tsx?|jsx?|py|json|css|html|htm|svg|png|jpg|jpeg|webp|mp4|webm|md|sql|sh|ya?ml)\b/i.test(trimmed) ||
-    /\b(build|create|make|write|edit|update|fix|debug|run|start|stop|restart|test|install|search|find|read|list|show\s+me\s+the\s+(files|code|chart|table|preview)|inspect|check|open|browse|crawl|deploy|commit|push|plan|refactor|delete|remove|chart|table|audit|project\s+files|this\s+repo|this\s+project|my\s+app|research|continue|proceed)\b/i.test(
+    /\b(build|create|make|write|edit|update|fix|debug|run|start|stop|restart|test|install|search|find|read|list|show\s+me|gen\s*ui|genui|diagram|graph|visual|demo|demonstrate|compare|comparison|render|integrations?|tools?|capabilit\w*|metrics|dashboard|q\s*&\s*a|suggest|inspect|check|open|browse|crawl|deploy|commit|push|plan|refactor|delete|remove|chart|table|audit|project\s+files|this\s+repo|this\s+project|my\s+app|research|continue|proceed)\b/i.test(
       trimmed,
     )
   ) {
@@ -368,11 +438,14 @@ export async function runDurableAgentExecution(
     conversationId,
     allowCrossProject = false,
     folderPrefix = "",
-    mode: execMode,
+    mode: requestedExecMode,
     autonomy,
     modelId,
-    messages: rawMessages,
+    messages: incomingMessages,
     forwardedHeaders = {},
+    budget,
+    webSearchEnabled = true,
+    memoryEnabled = true,
     taskSignal,
     emitEvent,
     consumePendingSteers,
@@ -423,7 +496,38 @@ export async function runDurableAgentExecution(
     return { status: "failed", activeProject: slug, errorMessage: errMsg };
   }
 
-  const { token: githubToken } = resolveGitHubToken(req);
+  const rawMessages: IncomingAgentMessage[] = incomingMessages.map((m) => ({ ...m }));
+  let execMode: ExecutionModeKind = requestedExecMode;
+  const lastUserIdxForSlash = (() => {
+    for (let i = rawMessages.length - 1; i >= 0; i--) {
+      if (rawMessages[i].role !== "assistant") return i;
+    }
+    return -1;
+  })();
+  if (lastUserIdxForSlash >= 0) {
+    const dispatched = dispatchSlashCommand(slug, rawMessages[lastUserIdxForSlash].content);
+    if (dispatched.matched && dispatched.command) {
+      rawMessages[lastUserIdxForSlash] = {
+        ...rawMessages[lastUserIdxForSlash],
+        content: dispatched.expandedPrompt,
+      };
+      if (dispatched.modeOverride && requestedExecMode !== "plan") {
+        execMode = dispatched.modeOverride;
+      }
+      appendAuditEvent({
+        taskId,
+        conversationId,
+        projectSlug: slug,
+        userId: scopedUserId,
+        category: "command",
+        action: `slash:${dispatched.command.trigger}`,
+        status: "ok",
+        summary: `Dispatched ${dispatched.command.trigger} (${dispatched.command.source})${dispatched.rawArgs ? ` ${dispatched.rawArgs.slice(0, 120)}` : ""}`,
+      });
+    }
+  }
+
+  const { token: githubToken } = resolveGitHubToken(req, scopedUserId);
   const lastUserTurn = [...rawMessages].reverse().find((m) => m.role !== "assistant");
   const hasTurnImages = Boolean(lastUserTurn?.images && lastUserTurn.images.length > 0);
   const turnIntent = classifyTurnIntent(lastUserTurn?.content ?? "", hasTurnImages);
@@ -503,6 +607,68 @@ export async function runDurableAgentExecution(
           manifest,
         });
 
+        const verificationLoop = new VerificationLoopController({ maxRepairCycles: 3 });
+        const usageTracker = new TaskUsageBudgetTracker(budget);
+        let budgetStopReason: string | null = null;
+        const turnCheckpointsByProject = new Map<string, string>();
+
+        const ensureAutoTurnCheckpoint = async (targetProj: string): Promise<string | null> => {
+          const existingId = turnCheckpointsByProject.get(targetProj);
+          if (existingId) return existingId;
+          try {
+            const label = `Before: ${(lastUserTurn?.content ?? "turn edits").replace(/\s+/g, " ").trim().slice(0, 64)}`;
+            const cp = await createTurnCheckpoint(targetProj, {
+              taskId,
+              label,
+              conversationId,
+              userId: scopedUserId,
+            });
+            turnCheckpointsByProject.set(targetProj, cp.id);
+            send({
+              type: EventType.CUSTOM,
+              name: "gyra:checkpoint_created",
+              value: {
+                id: cp.id,
+                project: targetProj,
+                label: cp.label,
+                createdAt: cp.createdAt,
+                fileCount: cp.fileCount,
+                taskId,
+              },
+            });
+            return cp.id;
+          } catch {
+            return null;
+          }
+        };
+
+        const emitUsageSnapshot = () => {
+          const snap = usageTracker.snapshot();
+          telemetry.recordUsage(snap);
+          send({
+            type: EventType.CUSTOM,
+            name: "gyra:usage_update",
+            value: snap,
+          });
+          upsertTaskUsageRecord({
+            taskId,
+            conversationId,
+            projectSlug: currentActiveSlug,
+            userId: scopedUserId,
+            promptTokens: snap.promptTokens,
+            completionTokens: snap.completionTokens,
+            totalTokens: snap.totalTokens,
+            source: snap.source,
+            estimatedCostUsd: snap.estimatedCostUsd,
+            toolCalls: snap.toolCalls,
+            stepsUsed: snap.stepsUsed,
+            budgetExhausted: snap.budgetExhausted,
+            budgetReason: snap.budgetReason,
+            byModel: snap.byModel,
+          });
+          return snap;
+        };
+
         let emittedTtftMetric = false;
         const emitPhase = (
           phase:
@@ -560,6 +726,11 @@ export async function runDurableAgentExecution(
         const resolveTargetSlug = (rawProjectArg?: unknown): string => {
           if (typeof rawProjectArg === "string" && rawProjectArg.trim()) {
             const candidate = sanitizeProjectSlug(rawProjectArg);
+            if (scopedUserId && !canUserAccessProject(scopedUserId, candidate)) {
+              throw new Error(
+                `Workspace isolation boundary: project "${candidate}" belongs to another account.`,
+              );
+            }
             if (conversationId) {
               assertConversationProjectAccess(conversationId, candidate, {
                 allowCrossProject,
@@ -616,6 +787,89 @@ export async function runDurableAgentExecution(
           ) {
             return `Blocked: Tool "${normalizedName}" is unavailable in ${execMode.toUpperCase()} mode (${effectiveCap.unavailableReason || "permission policy"}).`;
           }
+          // Hard server-side sub-action permission guard for read-only modes (Ask / Plan / Review)
+          if (execMode === "ask" || execMode === "plan" || execMode === "review") {
+            if (normalizedName === "github_workflow") {
+              const ghAction = String(args.action || "").toLowerCase();
+              if (!["status", "diff", "log", "branches", "list_prs", "list_issues", "pr_diff"].includes(ghAction)) {
+                return `Blocked: github_workflow action "${ghAction}" mutates repository state and is disabled in ${execMode.toUpperCase()} mode.`;
+              }
+            } else if (normalizedName === "manage_secrets") {
+              const secAction = String(args.action || "list").toLowerCase();
+              if (secAction !== "list") {
+                return `Blocked: manage_secrets action "${secAction}" is disabled in ${execMode.toUpperCase()} mode.`;
+              }
+            } else if (normalizedName === "mcp_tools") {
+              const mcpAction = String(args.action || "list").toLowerCase();
+              if (mcpAction !== "list") {
+                return `Blocked: mcp_tools action "${mcpAction}" is disabled in ${execMode.toUpperCase()} mode.`;
+              }
+            } else if (normalizedName === "integration_action") {
+              return `Blocked: integration_action is disabled in ${execMode.toUpperCase()} mode.`;
+            } else if (normalizedName === "run_command" && execMode === "review") {
+              const cmd = String(args.command || "").trim();
+              const isReadOnlyCheck =
+                /^(git\s+(status|diff|log|branch|show)|ls\b|cat\b|head\b|tail\b|wc\b|rg\b|grep\b|find\b|pwd\b|npx\s+(tsc\s+--noEmit|eslint)|npm\s+run\s+(lint|typecheck|check|test)|node\s+--check|pytest\b|pyright\b)/i.test(
+                  cmd,
+                ) && !/[>;]|&&\s*(rm|mv|cp|mkdir|touch|git\s+(commit|push|reset|checkout)|npm\s+i)/i.test(cmd);
+              if (!isReadOnlyCheck) {
+                return `Blocked: In REVIEW mode, run_command only permits read-only inspection or static check commands (git status/diff/log, tsc --noEmit, eslint, rg, node --check, tests). Switch to Agent or Debug mode to run mutating commands.`;
+              }
+            }
+          }
+          if (!webSearchEnabled && (normalizedName === "web_search" || normalizedName === "crawl_url")) {
+            return `Blocked: Web Search is disabled in workspace settings. Answer from local workspace files or ask the user to enable Web Search.`;
+          }
+          if (!memoryEnabled && (normalizedName === "read_project_memory" || normalizedName === "update_project_memory")) {
+            return `Blocked: Project Memory is disabled in workspace settings.`;
+          }
+
+          const budgetState = usageTracker.checkBudget();
+          if (budgetState.exceeded) {
+            budgetStopReason = budgetState.reason;
+            appendAuditEvent({
+              taskId,
+              conversationId,
+              projectSlug: currentActiveSlug,
+              userId: scopedUserId,
+              category: "budget",
+              action: normalizedName,
+              status: "blocked",
+              summary: budgetState.reason || "Execution budget exhausted",
+            });
+            return `Budget limit reached: ${budgetState.reason}. Stopping further tool calls cleanly with workspace preserved.`;
+          }
+
+          const repeatCheck = verificationLoop.checkBeforeTool(normalizedName, args);
+          if (repeatCheck.blocked) {
+            appendAuditEvent({
+              taskId,
+              conversationId,
+              projectSlug: currentActiveSlug,
+              userId: scopedUserId,
+              category: "recovery",
+              action: normalizedName,
+              status: "blocked",
+              summary: repeatCheck.reason || "Blocked identical failing retry",
+            });
+            return repeatCheck.reason || "Blocked repeated identical failing tool call.";
+          }
+
+          // Run configured `.gyra/hooks.json` preToolUse hooks (if any)
+          const preHook = await runWorkspaceHooks({
+            slug: currentActiveSlug,
+            event: "preToolUse",
+            toolName: normalizedName,
+            autonomy,
+            filePath: typeof args.path === "string" ? args.path : undefined,
+            taskId,
+            conversationId,
+            userId: scopedUserId,
+          });
+          if (preHook.blocked) {
+            return preHook.blockReason || `Blocked by preToolUse hook on ${normalizedName}.`;
+          }
+          usageTracker.recordToolCall();
 
           const callStartedEpoch = Date.now();
           let targetSlug = currentActiveSlug;
@@ -642,6 +896,14 @@ export async function runDurableAgentExecution(
               ? { ...args, value: "[ENCRYPTED_IN_VAULT]" }
               : args;
 
+          // Tool-level idempotency guard: prevent duplicate execution of already-completed mutating ops on retry/fallback
+          if (!IDEMPOTENT_TOOLS.has(normalizedName)) {
+            const priorCompleted = findCompletedToolOp(taskId, normalizedName, safePublicArgs);
+            if (priorCompleted) {
+              return `[Deduplicated — already completed earlier in this task]: ${priorCompleted.resultSummary || `${normalizedName} succeeded`}`;
+            }
+          }
+
           const callId = existingCallId || `tc-${normalizedName}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
           emittedAnyOutput = true;
           recordDurableToolOpStart({
@@ -661,10 +923,42 @@ export async function runDurableAgentExecution(
 
           const finishTool = (resultObj: Record<string, unknown>, textReturn: string) => {
             const ok = resultObj.ok !== false && resultObj.passed !== false;
+            verificationLoop.recordToolOutcome(normalizedName, args, ok, ok ? undefined : textReturn);
             recordDurableToolOpFinish({
               id: callId,
               ok,
               resultSummary: textReturn,
+            });
+            const auditCat =
+              normalizedName === "run_command"
+                ? "command"
+                : normalizedName === "write_file" ||
+                    normalizedName === "edit_file" ||
+                    normalizedName === "multi_edit_file" ||
+                    normalizedName === "delete_file" ||
+                    normalizedName === "move_file"
+                  ? "file"
+                  : normalizedName === "run_tests" || normalizedName === "run_diagnostics"
+                    ? "test"
+                    : normalizedName === "git_checkpoint" || normalizedName === "rollback_checkpoint"
+                      ? "checkpoint"
+                      : normalizedName === "spawn_subagent" || normalizedName === "spawn_parallel_subagents"
+                        ? "subagent"
+                        : "tool";
+            appendAuditEvent({
+              taskId,
+              conversationId,
+              projectSlug: targetSlug,
+              userId: scopedUserId,
+              category: auditCat,
+              action: normalizedName,
+              status: ok ? "ok" : "error",
+              summary: textReturn.slice(0, 320),
+              details: {
+                toolCallId: callId,
+                durationMs: Date.now() - callStartedEpoch,
+                args: safePublicArgs,
+              },
             });
             telemetry.recordToolExecution({
               toolName: normalizedName,
@@ -682,6 +976,19 @@ export async function runDurableAgentExecution(
               result: { project: targetSlug, ...resultObj },
             });
             send({ type: EventType.TOOL_CALL_END, toolCallId: callId });
+            // Fire non-blocking postEdit / postToolUse hooks when `.gyra/hooks.json` exists
+            if (ok && (normalizedName === "write_file" || normalizedName === "edit_file" || normalizedName === "multi_edit_file")) {
+              void runWorkspaceHooks({
+                slug: targetSlug,
+                event: "postEdit",
+                toolName: normalizedName,
+                autonomy,
+                filePath: typeof resultObj.path === "string" ? resultObj.path : undefined,
+                taskId,
+                conversationId,
+                userId: scopedUserId,
+              }).catch(() => null);
+            }
             const liveSteerNote = pullLiveSteeringNote();
             return liveSteerNote ? `${textReturn}\n${liveSteerNote}` : textReturn;
           };
@@ -710,7 +1017,11 @@ export async function runDurableAgentExecution(
                   | "python_service"
                   | "fullstack_monorepo";
                 const shouldActivate = args.setActive !== false;
-                const created = createVpsProjectOnDisk(rawName, tmpl);
+                let safeCreateName = rawName;
+                if (isProjectOwnedByOtherUser(scopedUserId, safeCreateName)) {
+                  safeCreateName = `${sanitizeProjectSlug(rawName)}-${(scopedUserId || "ws").slice(0, 6)}`;
+                }
+                const created = createVpsProjectOnDisk(safeCreateName, tmpl);
                 if (scopedUserId) {
                   assignProjectOwner(created.slug, scopedUserId);
                 }
@@ -1080,6 +1391,30 @@ export async function runDurableAgentExecution(
                   find: String(e.find ?? ""),
                   replace: String(e.replace ?? ""),
                 }));
+                for (const ed of cleanEdits) {
+                  const secScan = scanTextForSecrets(ed.replace, target);
+                  if (!secScan.clean) {
+                    const summary = secScan.findings
+                      .slice(0, 4)
+                      .map((f) => `${f.kind} (${f.preview}) at line ${f.line}`)
+                      .join("; ");
+                    appendAuditEvent({
+                      taskId,
+                      conversationId,
+                      projectSlug: targetSlug,
+                      userId: scopedUserId,
+                      category: "security",
+                      action: "secret_leak_blocked",
+                      status: "blocked",
+                      summary: `Blocked hardcoded secret in edit_file(${target}): ${summary}`,
+                    });
+                    return finishTool(
+                      { ok: false, path: target, securityBlocked: true, findings: secScan.findings },
+                      `Blocked: Hardcoded secret(s) detected in edit to ${target}: ${summary}. Never hardcode API keys, private keys, or credentials in source files—reference process.env.<KEY> and use request_env_var or manage_secrets instead.`,
+                    );
+                  }
+                }
+                const cpId = await ensureAutoTurnCheckpoint(targetSlug);
                 const existingCheck = readWorkspaceFileRange(targetSlug, target, 1, 5);
                 const info =
                   !existingCheck.exists && cleanEdits.length === 1 && cleanEdits[0].find === ""
@@ -1088,7 +1423,11 @@ export async function runDurableAgentExecution(
                         content: cleanEdits[0].replace,
                       }
                     : editWorkspaceFileOnDisk(targetSlug, target, cleanEdits);
+                if (cpId) recordCheckpointTouchedFile(targetSlug, cpId, info.path);
                 telemetry.recordFileChange(targetSlug, info.path, info.additions, info.deletions);
+                verificationLoop.recordCodeMutation(info.path);
+                invalidateIndexedFile(targetSlug, info.path);
+                invalidateWorkspaceLspCache(targetSlug);
                 send({
                   type: EventType.CUSTOM,
                   name: "gyra:file_updated",
@@ -1104,6 +1443,15 @@ export async function runDurableAgentExecution(
                 const postDiag = /\.(m?js|cjs|tsx?|json|py)$/i.test(info.path)
                   ? await runWorkspaceDiagnostics(targetSlug)
                   : null;
+                if (postDiag) {
+                  verificationLoop.recordDiagnosticsResult(
+                    postDiag.errorCount,
+                    postDiag.diagnostics
+                      .slice(0, 12)
+                      .map((d) => `${d.file}:${d.line} ${d.message}`)
+                      .join("\n"),
+                  );
+                }
                 const fileErrs = postDiag
                   ? postDiag.diagnostics.filter((d) => d.file === info.path && d.severity === "error")
                   : [];
@@ -1127,8 +1475,34 @@ export async function runDurableAgentExecution(
               case "write_file": {
                 const target = prefixPath(String(args.path ?? ""));
                 const content = String(args.content ?? "");
+                const secScan = scanTextForSecrets(content, target);
+                if (!secScan.clean) {
+                  const summary = secScan.findings
+                    .slice(0, 4)
+                    .map((f) => `${f.kind} (${f.preview}) at line ${f.line}`)
+                    .join("; ");
+                  appendAuditEvent({
+                    taskId,
+                    conversationId,
+                    projectSlug: targetSlug,
+                    userId: scopedUserId,
+                    category: "security",
+                    action: "secret_leak_blocked",
+                    status: "blocked",
+                    summary: `Blocked hardcoded secret in write_file(${target}): ${summary}`,
+                  });
+                  return finishTool(
+                    { ok: false, path: target, securityBlocked: true, findings: secScan.findings },
+                    `Blocked: Hardcoded secret(s) detected in ${target}: ${summary}. Reference process.env.<KEY> and use request_env_var or manage_secrets to store real values in the encrypted Secrets Vault.`,
+                  );
+                }
+                const cpId = await ensureAutoTurnCheckpoint(targetSlug);
                 const info = writeWorkspaceFileOnDisk(targetSlug, target, content);
+                if (cpId) recordCheckpointTouchedFile(targetSlug, cpId, info.path);
                 telemetry.recordFileChange(targetSlug, info.path, info.additions, info.deletions);
+                verificationLoop.recordCodeMutation(info.path);
+                invalidateIndexedFile(targetSlug, info.path);
+                invalidateWorkspaceLspCache(targetSlug);
                 send({
                   type: EventType.CUSTOM,
                   name: "gyra:file_updated",
@@ -1144,6 +1518,15 @@ export async function runDurableAgentExecution(
                 const postDiag = /\.(m?js|cjs|tsx?|json|py)$/i.test(info.path)
                   ? await runWorkspaceDiagnostics(targetSlug)
                   : null;
+                if (postDiag) {
+                  verificationLoop.recordDiagnosticsResult(
+                    postDiag.errorCount,
+                    postDiag.diagnostics
+                      .slice(0, 12)
+                      .map((d) => `${d.file}:${d.line} ${d.message}`)
+                      .join("\n"),
+                  );
+                }
                 const fileErrs = postDiag
                   ? postDiag.diagnostics.filter((d) => d.file === info.path && d.severity === "error")
                   : [];
@@ -1192,6 +1575,13 @@ export async function runDurableAgentExecution(
 
               case "run_diagnostics": {
                 const diag = await runWorkspaceDiagnostics(targetSlug);
+                const details =
+                  diag.diagnostics.length === 0
+                    ? `Diagnostics passed in ${targetSlug} (${diag.checkedTools.join(", ") || "clean"}): 0 errors.`
+                    : diag.diagnostics
+                        .map((d) => `[${d.source} ${d.severity}] ${d.file}:${d.line}:${d.column} — ${d.message}`)
+                        .join("\n");
+                verificationLoop.recordDiagnosticsResult(diag.errorCount, details);
                 const qaChecks = [
                   {
                     id: `qa-diag-${Date.now()}`,
@@ -1203,12 +1593,6 @@ export async function runDurableAgentExecution(
                   },
                 ];
                 send({ type: EventType.CUSTOM, name: "gyra:qa_checks", value: qaChecks });
-                const details =
-                  diag.diagnostics.length === 0
-                    ? `Diagnostics passed in ${targetSlug} (${diag.checkedTools.join(", ") || "clean"}): 0 errors.`
-                    : diag.diagnostics
-                        .map((d) => `[${d.source} ${d.severity}] ${d.file}:${d.line}:${d.column} — ${d.message}`)
-                        .join("\n");
                 return finishTool(
                   {
                     passed: diag.passed,
@@ -1223,11 +1607,17 @@ export async function runDurableAgentExecution(
               case "run_tests": {
                 const customCmd = typeof args.command === "string" ? args.command : undefined;
                 const suite = await runWorkspaceTests(targetSlug, customCmd);
+                verificationLoop.recordTestResult({
+                  passed: suite.passed,
+                  skipped: suite.skipped,
+                  failedCount: suite.failedCount,
+                  summary: suite.rawOutput,
+                });
                 telemetry.recordTestSuite({
                   projectSlug: targetSlug,
                   runner: suite.runner,
                   command: suite.command,
-                  passed: suite.passed,
+                  passed: suite.skipped ? true : suite.passed,
                   exitCode: suite.exitCode,
                   durationMs: suite.durationMs,
                 });
@@ -1238,22 +1628,28 @@ export async function runDurableAgentExecution(
                     {
                       id: `qa-test-${Date.now()}`,
                       label: `Tests (${targetSlug} · ${suite.runner})`,
-                      status: suite.passed ? "pass" : "warn",
-                      detail: suite.passed
-                        ? `Exit 0 (${suite.durationMs}ms)`
-                        : `${suite.failedCount} failed (Exit ${suite.exitCode})`,
+                      status: suite.skipped ? "info" : suite.passed ? "pass" : "warn",
+                      detail: suite.skipped
+                        ? "No test runner configured (skipped)"
+                        : suite.passed
+                          ? `Exit 0 (${suite.durationMs}ms)`
+                          : `${suite.failedCount} failed (Exit ${suite.exitCode})`,
                     },
                   ],
                 });
                 return finishTool(
                   {
+                    ok: suite.skipped ? true : suite.passed,
                     passed: suite.passed,
+                    skipped: Boolean(suite.skipped),
                     runner: suite.runner,
                     command: suite.command,
                     exitCode: suite.exitCode,
                     durationMs: suite.durationMs,
                   },
-                  `[${targetSlug}] Test Runner: ${suite.runner} (${suite.command || "none"})\nPassed: ${suite.passed} (Exit ${suite.exitCode} in ${suite.durationMs}ms)\n${suite.rawOutput.slice(0, 7_000)}`,
+                  `[${targetSlug}] Test Runner: ${suite.runner} (${suite.command || "none"})\nStatus: ${
+                    suite.skipped ? "SKIPPED (no test runner configured)" : suite.passed ? "PASSED" : "FAILED"
+                  } (Exit ${suite.exitCode} in ${suite.durationMs}ms)\n${suite.rawOutput.slice(0, 7_000)}`,
                 );
               }
 
@@ -1342,7 +1738,7 @@ export async function runDurableAgentExecution(
                   }
                   return finishTool(
                     { ...st, ok: true },
-                    `Preview server for "${targetSlug}" RUNNING on port ${st.port} (HTTP ${st.httpStatus})!\n- Local service/browser URL: ${st.localUrl}\n- User preview URL in Gyra Preview tab: ${st.proxyPath}\nLogs:\n${logTail}`,
+                    `Preview server for "${targetSlug}" RUNNING on port ${st.port} (HTTP ${st.httpStatus})!\n- Local service/browser URL: ${st.localUrl}\n- User preview URL in Vinsin Preview tab: ${st.proxyPath}\nLogs:\n${logTail}`,
                   );
                 }
                 const st = await getWorkspacePreviewStatus(targetSlug);
@@ -1580,7 +1976,14 @@ export async function runDurableAgentExecution(
                   | "pull"
                   | "clone"
                   | "commit_push"
-                  | "create_pr";
+                  | "create_pr"
+                  | "history"
+                  | "list_prs"
+                  | "pr_diff"
+                  | "review_pr"
+                  | "list_issues"
+                  | "create_issue"
+                  | "comment_issue";
                 const vaultSecrets = decryptWorkspaceSecretsMap(targetSlug);
                 const vaultGh = vaultSecrets.GITHUB_TOKEN || vaultSecrets.GH_TOKEN || githubToken;
                 const res = await executeWorkspaceGitWorkflow({
@@ -1596,6 +1999,14 @@ export async function runDurableAgentExecution(
                   body: typeof args.body === "string" ? args.body : undefined,
                   base: typeof args.base === "string" ? args.base : undefined,
                   pathSpec: typeof args.pathSpec === "string" ? args.pathSpec : undefined,
+                  pullNumber: typeof args.pullNumber === "number" ? args.pullNumber : undefined,
+                  issueNumber: typeof args.issueNumber === "number" ? args.issueNumber : undefined,
+                  reviewEvent:
+                    args.reviewEvent === "APPROVE" ||
+                    args.reviewEvent === "REQUEST_CHANGES" ||
+                    args.reviewEvent === "COMMENT"
+                      ? args.reviewEvent
+                      : undefined,
                 });
                 if (action === "create_pr" && res.ok) {
                   send({ type: EventType.CUSTOM, name: "gyra:pr_created", value: res });
@@ -1644,7 +2055,32 @@ export async function runDurableAgentExecution(
                     ? { expected_replacements: h.expected_replacements }
                     : {}),
                 }));
+                for (const h of hunks) {
+                  const secScan = scanTextForSecrets(h.new_text, relPath);
+                  if (!secScan.clean) {
+                    const summary = secScan.findings
+                      .slice(0, 4)
+                      .map((f) => `${f.kind} (${f.preview}) at line ${f.line}`)
+                      .join("; ");
+                    appendAuditEvent({
+                      taskId,
+                      conversationId,
+                      projectSlug: targetSlug,
+                      userId: scopedUserId,
+                      category: "security",
+                      action: "secret_leak_blocked",
+                      status: "blocked",
+                      summary: `Blocked hardcoded secret in multi_edit_file(${relPath}): ${summary}`,
+                    });
+                    return finishTool(
+                      { ok: false, path: relPath, securityBlocked: true, findings: secScan.findings },
+                      `Blocked: Hardcoded secret(s) detected in multi_edit_file(${relPath}): ${summary}. Use process.env.<KEY> and the Secrets Vault instead.`,
+                    );
+                  }
+                }
+                const cpId = await ensureAutoTurnCheckpoint(targetSlug);
                 const res = multiEditWorkspaceFileOnDisk(targetSlug, relPath, hunks);
+                if (res.ok && cpId) recordCheckpointTouchedFile(targetSlug, cpId, res.path);
                 if (!res.ok) {
                   return finishTool(
                     {
@@ -1657,6 +2093,9 @@ export async function runDurableAgentExecution(
                   );
                 }
                 telemetry.recordFileChange(targetSlug, res.path, res.additions, res.deletions);
+                verificationLoop.recordCodeMutation(res.path);
+                invalidateIndexedFile(targetSlug, res.path);
+                invalidateWorkspaceLspCache(targetSlug);
                 send({
                   type: EventType.CUSTOM,
                   name: "gyra:file_written",
@@ -1669,6 +2108,25 @@ export async function runDurableAgentExecution(
                     content: res.content,
                   },
                 });
+                const postMultiDiag = /\.(m?js|cjs|tsx?|json|py)$/i.test(res.path)
+                  ? await runWorkspaceDiagnostics(targetSlug)
+                  : null;
+                const multiFileErrs = postMultiDiag
+                  ? postMultiDiag.diagnostics.filter((d) => d.file === res.path && d.severity === "error")
+                  : [];
+                if (postMultiDiag) {
+                  verificationLoop.recordDiagnosticsResult(
+                    postMultiDiag.errorCount,
+                    postMultiDiag.diagnostics
+                      .slice(0, 12)
+                      .map((d) => `${d.file}:${d.line} ${d.message}`)
+                      .join("\n"),
+                  );
+                }
+                const multiDiagSuffix =
+                  multiFileErrs.length > 0
+                    ? `\n⚠️ SYNTAX DIAGNOSTIC IN ${res.path}: ${multiFileErrs.map((d) => `line ${d.line}: ${d.message}`).join("; ")} — fix immediately.`
+                    : "";
                 const tierSummary = res.appliedHunks
                   .map((h) => `#${h.hunkIndex + 1}:${h.tier}(L${h.startLine}-L${h.endLine})`)
                   .join(", ");
@@ -1680,8 +2138,9 @@ export async function runDurableAgentExecution(
                     deletions: res.deletions,
                     diff: res.diff,
                     appliedHunks: res.appliedHunks,
+                    syntaxClean: multiFileErrs.length === 0,
                   },
-                  `Edited /workspace/${targetSlug}/${res.path} (+${res.additions} -${res.deletions}) [${tierSummary}]\n${res.diff.slice(0, 4_000)}`,
+                  `Edited /workspace/${targetSlug}/${res.path} (+${res.additions} -${res.deletions}) [${tierSummary}]\n${res.diff.slice(0, 4_000)}${multiDiagSuffix}`,
                 );
               }
 
@@ -2094,6 +2553,29 @@ export async function runDurableAgentExecution(
                     JSON.stringify(discovered, null, 2).slice(0, 12_000),
                   );
                 }
+                if (action === "read_resource") {
+                  const srvName = String(args.server ?? args.connector ?? "").trim();
+                  const uri = String(args.uri ?? "").trim();
+                  const res = await readWorkspaceMcpResource(targetSlug, srvName, uri);
+                  return finishTool(
+                    { ok: res.ok, server: res.server, uri: res.uri },
+                    res.content.slice(0, 12_000),
+                  );
+                }
+                if (action === "get_prompt") {
+                  const srvName = String(args.server ?? args.connector ?? "").trim();
+                  const pName = String(args.promptName ?? args.toolName ?? "").trim();
+                  const res = await getWorkspaceMcpPrompt(
+                    targetSlug,
+                    srvName,
+                    pName,
+                    (args.arguments as Record<string, string>) ?? undefined,
+                  );
+                  return finishTool(
+                    { ok: res.ok, server: res.server, promptName: res.promptName },
+                    JSON.stringify(res.messages, null, 2).slice(0, 12_000),
+                  );
+                }
                 const connector = String(args.server ?? args.connector ?? "");
                 const mcpToolName = String(args.toolName ?? "");
                 const res = await invokeWorkspaceMcpTool(
@@ -2141,14 +2623,26 @@ export async function runDurableAgentExecution(
               }
 
               case "spawn_subagent": {
-                const subMode: SubagentMode =
-                  args.mode === "implement" || args.mode === "test" ? args.mode : "explore";
-                if (subMode === "implement" && (execMode === "plan" || execMode === "review")) {
+                const validModes = new Set<SubagentMode>([
+                  "explore",
+                  "implement",
+                  "frontend",
+                  "backend",
+                  "test",
+                  "security",
+                  "review",
+                ]);
+                const rawMode = String(args.mode ?? "explore") as SubagentMode;
+                const subMode: SubagentMode = validModes.has(rawMode) ? rawMode : "explore";
+                const isMutatingSub =
+                  subMode === "implement" || subMode === "frontend" || subMode === "backend";
+                if (isMutatingSub && (execMode === "plan" || execMode === "review")) {
                   return finishTool(
-                    { ok: false, error: "Subagent implement mode is disabled during Plan/Review mode." },
-                    "Blocked: spawn_subagent in 'implement' mode is disabled while parent run is in PLAN/REVIEW mode. Use mode='explore'.",
+                    { ok: false, error: `Subagent ${subMode} mode is disabled during Plan/Review mode.` },
+                    `Blocked: spawn_subagent in '${subMode}' mode is disabled while parent run is in PLAN/REVIEW mode. Use 'explore', 'security', or 'review'.`,
                   );
                 }
+                const cpId = isMutatingSub ? await ensureAutoTurnCheckpoint(targetSlug) : null;
                 const subRes = await runIsolatedSubagent({
                   slug: targetSlug,
                   task: String(args.task ?? ""),
@@ -2158,10 +2652,23 @@ export async function runDurableAgentExecution(
                   modelRoute: candidateModels.find((m) => Boolean(m.aiSdkModel)) ?? candidateModels[0] ?? resolvedModel,
                   fallbackRoutes: candidateModels,
                   abortSignal: taskSignal,
+                  taskId,
+                  conversationId,
                 });
+                if (subRes.usage) {
+                  usageTracker.mergeChildUsage({
+                    ...subRes.usage,
+                    toolCalls: subRes.toolsUsed.length,
+                  });
+                  emitUsageSnapshot();
+                }
                 for (const mf of subRes.modifiedFiles) {
                   telemetry.recordFileChange(targetSlug, mf, 1, 0);
+                  verificationLoop.recordCodeMutation(mf);
+                  invalidateIndexedFile(targetSlug, mf);
+                  if (cpId) recordCheckpointTouchedFile(targetSlug, cpId, mf);
                 }
+                if (subRes.modifiedFiles.length > 0) invalidateWorkspaceLspCache(targetSlug);
                 return finishTool(
                   {
                     ok: subRes.ok,
@@ -2171,6 +2678,349 @@ export async function runDurableAgentExecution(
                     modifiedFiles: subRes.modifiedFiles,
                   },
                   JSON.stringify(subRes, null, 2),
+                );
+              }
+
+              case "spawn_parallel_subagents": {
+                const rawTasks = Array.isArray(args.tasks) ? (args.tasks as Array<Record<string, unknown>>) : [];
+                if (rawTasks.length === 0) {
+                  return finishTool({ ok: false }, "Provide at least 1 task in tasks[].");
+                }
+                const validModes = new Set<SubagentMode>([
+                  "explore",
+                  "implement",
+                  "frontend",
+                  "backend",
+                  "test",
+                  "security",
+                  "review",
+                ]);
+                const specs: ParallelSubagentTaskSpec[] = rawTasks.slice(0, 6).map((t, i) => {
+                  const rawM = String(t.mode ?? "explore") as SubagentMode;
+                  let m: SubagentMode = validModes.has(rawM) ? rawM : "explore";
+                  if ((execMode === "plan" || execMode === "review") && (m === "implement" || m === "frontend" || m === "backend")) {
+                    m = "explore";
+                  }
+                  return {
+                    id: typeof t.id === "string" && t.id.trim() ? t.id.trim() : `sub-${i + 1}-${m}`,
+                    task: String(t.task ?? ""),
+                    mode: m,
+                    targetFiles: Array.isArray(t.target_files) ? t.target_files.map(String) : undefined,
+                    allowedTools: Array.isArray(t.allowed_tools) ? t.allowed_tools.map(String) : undefined,
+                  };
+                });
+                const hasMutating = specs.some((s) => s.mode === "implement" || s.mode === "frontend" || s.mode === "backend");
+                const cpId = hasMutating ? await ensureAutoTurnCheckpoint(targetSlug) : null;
+                const parRes = await runParallelSubagents({
+                  slug: targetSlug,
+                  tasks: specs,
+                  modelRoute: candidateModels.find((m) => Boolean(m.aiSdkModel)) ?? candidateModels[0] ?? resolvedModel,
+                  fallbackRoutes: candidateModels,
+                  abortSignal: taskSignal,
+                  taskId,
+                  conversationId,
+                });
+                for (const r of parRes.results) {
+                  if (r.result.usage) {
+                    usageTracker.mergeChildUsage({
+                      ...r.result.usage,
+                      toolCalls: r.result.toolsUsed.length,
+                    });
+                  }
+                }
+                emitUsageSnapshot();
+                for (const mf of parRes.allModifiedFiles) {
+                  telemetry.recordFileChange(targetSlug, mf, 1, 0);
+                  verificationLoop.recordCodeMutation(mf);
+                  invalidateIndexedFile(targetSlug, mf);
+                  if (cpId) recordCheckpointTouchedFile(targetSlug, cpId, mf);
+                }
+                if (parRes.allModifiedFiles.length > 0) invalidateWorkspaceLspCache(targetSlug);
+                if (parRes.postVerification.ran) {
+                  verificationLoop.recordDiagnosticsResult(
+                    parRes.postVerification.errorCount,
+                    parRes.postVerification.summary,
+                  );
+                }
+                const summaryLines = parRes.results.map(
+                  (r) =>
+                    `### ${r.id} (${r.result.mode}, ok=${r.result.ok}, modified=${r.result.modifiedFiles.join(", ") || "none"})\n${r.result.summary.slice(0, 1200)}`,
+                );
+                return finishTool(
+                  {
+                    ok: parRes.ok,
+                    count: parRes.results.length,
+                    allModifiedFiles: parRes.allModifiedFiles,
+                    writeScopeConflicts: parRes.writeScopeConflicts,
+                    postVerification: parRes.postVerification,
+                  },
+                  [
+                    `Parallel sub-agents finished (${parRes.results.length} worker(s)).`,
+                    parRes.writeScopeConflicts.length > 0
+                      ? `Write-scope conflict guard serialized overlapping tasks: ${parRes.writeScopeConflicts.join("; ")}`
+                      : "",
+                    `Post-verification: ${parRes.postVerification.summary}`,
+                    ...summaryLines,
+                  ]
+                    .filter(Boolean)
+                    .join("\n\n"),
+                );
+              }
+
+              case "query_library_docs": {
+                const library = String(args.library ?? "").trim();
+                const topic = String(args.topic ?? "overview").trim();
+                if (!library) return finishTool({ ok: false }, "library name is required.");
+                const docs = await executeWithIntegrationGuard({
+                  integrationId: "context7",
+                  action: "query_library_docs",
+                  projectSlug: targetSlug,
+                  taskId,
+                  conversationId,
+                  fn: () =>
+                    queryContext7VersionedDocs({
+                      slug: targetSlug,
+                      library,
+                      topic,
+                      tokens: typeof args.tokens === "number" ? args.tokens : undefined,
+                    }),
+                });
+                return finishTool(
+                  {
+                    ok: docs.ok,
+                    library: docs.library,
+                    detectedVersion: docs.detectedVersion,
+                    source: docs.source,
+                    resolvedLibraryId: docs.resolvedLibraryId,
+                  },
+                  `[Docs: ${docs.library}${docs.detectedVersion ? `@${docs.detectedVersion}` : ""} via ${docs.source}]\n${docs.content.slice(0, 10_000)}`,
+                );
+              }
+
+              case "run_security_scan": {
+                const scan = await executeWithIntegrationGuard({
+                  integrationId: "security_scanners",
+                  action: "run_security_scan",
+                  projectSlug: targetSlug,
+                  taskId,
+                  conversationId,
+                  timeoutMs: 45_000,
+                  fn: () => runWorkspaceSecurityScan(targetSlug),
+                });
+                send({
+                  type: EventType.CUSTOM,
+                  name: "gyra:qa_checks",
+                  value: [
+                    {
+                      id: `qa-sec-${Date.now()}`,
+                      label: `Security Scan (${scan.scannersRan.join(", ")})`,
+                      status: scan.ok ? "pass" : "warn",
+                      detail: scan.ok
+                        ? `0 critical/high (${scan.totalFindings} total)`
+                        : `${scan.bySeverity.critical} critical, ${scan.bySeverity.high} high`,
+                    },
+                  ],
+                });
+                return finishTool(
+                  {
+                    ok: scan.ok,
+                    scannersRan: scan.scannersRan,
+                    scannersUnavailable: scan.scannersUnavailable,
+                    totalFindings: scan.totalFindings,
+                    bySeverity: scan.bySeverity,
+                  },
+                  JSON.stringify(scan, null, 2).slice(0, 10_000),
+                );
+              }
+
+              case "devtools_inspect_page": {
+                const vp =
+                  args.viewport && typeof args.viewport === "object"
+                    ? (args.viewport as { width?: number; height?: number })
+                    : undefined;
+                const insp = await executeWithIntegrationGuard({
+                  integrationId: "chrome_devtools_mcp",
+                  action: "devtools_inspect_page",
+                  projectSlug: targetSlug,
+                  taskId,
+                  conversationId,
+                  timeoutMs: 35_000,
+                  fn: () =>
+                    inspectPageWithDevTools({
+                      slug: targetSlug,
+                      url: typeof args.url === "string" ? args.url : undefined,
+                      viewport:
+                        vp?.width && vp?.height ? { width: vp.width, height: vp.height } : undefined,
+                    }),
+                });
+                return finishTool(
+                  {
+                    ok: insp.ok && insp.pageErrors.length === 0,
+                    url: insp.url,
+                    httpStatus: insp.httpStatus,
+                    horizontalOverflowPx: insp.horizontalOverflowPx,
+                    consoleErrorsCount: insp.consoleErrors.length,
+                    failedRequestsCount: insp.failedRequests.length,
+                  },
+                  JSON.stringify(insp, null, 2).slice(0, 10_000),
+                );
+              }
+
+              case "playwright_verify_flow": {
+                const rawSteps = Array.isArray(args.steps) ? (args.steps as PlaywrightFlowStep[]) : [];
+                const vp =
+                  args.viewport && typeof args.viewport === "object"
+                    ? (args.viewport as { width?: number; height?: number })
+                    : undefined;
+                const flowRes = await executeWithIntegrationGuard({
+                  integrationId: "playwright_mcp",
+                  action: "playwright_verify_flow",
+                  projectSlug: targetSlug,
+                  taskId,
+                  conversationId,
+                  timeoutMs: 40_000,
+                  fn: () =>
+                    verifyUserFlowWithPlaywright({
+                      slug: targetSlug,
+                      url: typeof args.url === "string" ? args.url : undefined,
+                      steps: rawSteps,
+                      viewport:
+                        vp?.width && vp?.height ? { width: vp.width, height: vp.height } : undefined,
+                    }),
+                });
+                return finishTool(
+                  {
+                    ok: flowRes.ok && flowRes.pageErrors.length === 0,
+                    finalUrl: flowRes.finalUrl,
+                    stepsCount: flowRes.stepsExecuted.length,
+                    consoleErrorsCount: flowRes.consoleErrors.length,
+                    failedRequestsCount: flowRes.failedRequests.length,
+                  },
+                  JSON.stringify(flowRes, null, 2).slice(0, 10_000),
+                );
+              }
+
+              case "discover_integrations": {
+                const cat = typeof args.category === "string" ? args.category.trim() : "";
+                const all = listAllPublicIntegrations(targetSlug);
+                const filtered = cat ? all.filter((i) => i.spec.category === cat) : all;
+                const sandboxes = getSandboxInfrastructureOverview();
+                const summary = filtered.map((i) => ({
+                  id: i.spec.id,
+                  name: i.spec.name,
+                  category: i.spec.category,
+                  status: i.status,
+                  permissionLevel: i.permissionLevel,
+                  enabledToolsets: i.enabledToolsets,
+                  selectedScope: i.selectedScope,
+                  missingKeys: i.missingRequiredKeys,
+                }));
+                return finishTool(
+                  { ok: true, count: summary.length },
+                  JSON.stringify({ integrations: summary, sandboxes }, null, 2).slice(0, 10_000),
+                );
+              }
+
+              case "request_integration_auth": {
+                const intId = String(args.integrationId ?? "").trim();
+                const reason = String(args.reason ?? "Connect this provider to continue.").trim();
+                const state = getPublicIntegrationState(intId, targetSlug);
+                if (!state) {
+                  return finishTool({ ok: false }, `Unknown integrationId "${intId}".`);
+                }
+                const keys = state.spec.credentialFields.map((f) => ({
+                  key: f.envVar || f.key.toUpperCase(),
+                  label: `${state.spec.name} — ${f.label}`,
+                  placeholder: f.placeholder,
+                  required: f.required,
+                }));
+                if (keys.length > 0) {
+                  send({
+                    type: EventType.CUSTOM,
+                    name: "gyra:genui_block",
+                    value: {
+                      id: `genui-int-${intId}-${Date.now()}`,
+                      kind: "env_setup",
+                      title: `Connect ${state.spec.name}`,
+                      subtitle: `${reason} Credentials are encrypted with AES-256-GCM.`,
+                      keys,
+                    },
+                  });
+                }
+                return finishTool(
+                  { ok: true, integrationId: intId, status: state.status },
+                  `Prompted user to connect ${state.spec.name} (${reason}). Missing keys: ${state.missingRequiredKeys.join(", ") || "none"}.`,
+                );
+              }
+
+              case "integration_action": {
+                const provider = String(args.provider ?? "").trim();
+                const act = String(args.action ?? "").trim();
+                const p = (args.params && typeof args.params === "object"
+                  ? (args.params as Record<string, unknown>)
+                  : {}) as Record<string, unknown>;
+                const isMut = /^(create|rerun|clone|deploy|update|delete)/i.test(act);
+                const perm = checkIntegrationToolPermission(provider, `${provider}_${act}`, isMut);
+                if (!perm.allowed) {
+                  return finishTool({ ok: false, blocked: true }, perm.reason || "Integration permission denied.");
+                }
+                if (perm.requiresApproval && autonomy !== "autonomous") {
+                  emitPhase("waiting_approval");
+                  const reqItem = requestApproval({
+                    projectSlug: targetSlug,
+                    kind: "run_command",
+                    title: `Approve ${provider} · ${act}`,
+                    detail: `${provider} is configured as Ask Before Write.`,
+                    command: `${provider}.${act}(${JSON.stringify(p).slice(0, 140)})`,
+                  });
+                  send({ type: EventType.CUSTOM, name: "gyra:approval_requested", value: reqItem });
+                  const decision = await waitForApproval(reqItem.id, 120_000, taskSignal);
+                  emitPhase("active");
+                  send({ type: EventType.CUSTOM, name: "gyra:approval_resolved", value: decision });
+                  if (!decision || decision.status !== "approved") {
+                    return finishTool({ ok: false, denied: true }, `User declined ${provider}.${act}.`);
+                  }
+                }
+                const out = await executeWithIntegrationGuard({
+                  integrationId: provider,
+                  action: act,
+                  projectSlug: targetSlug,
+                  taskId,
+                  conversationId,
+                  fn: async () => {
+                    if (provider === "github" && act === "actions_runs") {
+                      return listGitHubWorkflowRuns({ slug: targetSlug, repo: p.repo as string | undefined, branch: p.branch as string | undefined, token: githubToken });
+                    }
+                    if (provider === "github" && act === "actions_logs") {
+                      return getGitHubActionRunJobsAndErrors({ slug: targetSlug, runId: Number(p.runId), repo: p.repo as string | undefined, token: githubToken });
+                    }
+                    if (provider === "github" && act === "actions_rerun") {
+                      return rerunGitHubWorkflow({ slug: targetSlug, runId: Number(p.runId), failedOnly: Boolean(p.failedOnly), repo: p.repo as string | undefined, token: githubToken });
+                    }
+                    if (provider === "gitlab" && act === "list_projects") return listGitLabProjects(p.query as string | undefined);
+                    if (provider === "gitlab" && act === "list_mrs") return listGitLabMergeRequests(String(p.projectId ?? ""));
+                    if (provider === "gitlab" && act === "pipelines") return listGitLabPipelines(String(p.projectId ?? ""));
+                    if (provider === "gitlab" && act === "clone") return cloneAnyHttpsGitRepo({ cloneUrl: String(p.cloneUrl ?? ""), targetSlug: p.targetSlug as string | undefined });
+                    if (provider === "bitbucket" && act === "list_repos") return listBitbucketRepositories();
+                    if (provider === "bitbucket" && act === "list_prs") return listBitbucketPullRequests(String(p.repo ?? ""));
+                    if (provider === "vercel" && act === "list_projects") return vercelListProjects();
+                    if (provider === "vercel" && act === "list_deployments") return vercelListDeployments(p.projectId as string | undefined);
+                    if (provider === "vercel" && act === "deployment_logs") return vercelGetDeploymentLogs(String(p.deploymentId ?? ""));
+                    if (provider === "cloudflare" && act === "list_resources") return cloudflareListResources();
+                    if (provider === "sentry" && act === "list_issues") return sentryListIssues(p.sentryProject as string | undefined);
+                    if (provider === "sentry" && act === "issue_detail") return sentryGetIssueLatestEvent(String(p.issueId ?? ""));
+                    if (provider === "linear" && act === "list_issues") return linearListIssues(p.teamKey as string | undefined);
+                    if (provider === "linear" && act === "create_issue") return linearCreateIssue({ title: String(p.title ?? ""), description: p.description as string | undefined, teamId: String(p.teamId ?? "") });
+                    if (provider === "figma" && act === "inspect_file") return figmaInspectFile(String(p.fileUrl ?? p.fileKey ?? ""));
+                    if (provider === "supabase" && act === "list_projects") return supabaseListProjects();
+                    if (provider === "neon" && act === "list_projects") return neonListProjects();
+                    if (provider === "neon" && act === "list_branches") return neonListBranches(String(p.projectId ?? ""));
+                    throw new Error(`Unsupported integration_action "${provider}.${act}".`);
+                  },
+                });
+                return finishTool(
+                  { ok: true, provider, action: act },
+                  JSON.stringify(out, null, 2).slice(0, 12_000),
                 );
               }
 
@@ -2230,36 +3080,48 @@ export async function runDurableAgentExecution(
               }
 
               case "ask_clarification": {
-                const title = String(args.title ?? "Quick Clarification");
+                const title = String(args.title ?? "Clarification");
+                const submitLabel = typeof args.submitLabel === "string" && args.submitLabel.trim() ? args.submitLabel.trim().slice(0, 32) : undefined;
                 const rawQuestions = Array.isArray(args.questions)
                   ? (args.questions as Array<{
                       question?: string;
+                      hint?: string;
+                      multiSelect?: boolean;
+                      allowCustom?: boolean;
+                      customPlaceholder?: string;
                       options?: Array<{ label?: string; description?: string; recommended?: boolean }>;
                     }>)
                   : [];
                 const questions = rawQuestions
-                  .filter((q) => q && typeof q.question === "string")
-                  .slice(0, 4)
+                  .filter((q) => q && typeof q.question === "string" && q.question.trim().length > 0)
+                  .slice(0, 8)
                   .map((q, qi) => ({
                     id: `q-${qi + 1}`,
-                    question: String(q.question),
-                    options: (q.options ?? []).slice(0, 4).map((o, oi) => ({
+                    question: String(q.question).trim(),
+                    hint: typeof q.hint === "string" && q.hint.trim() ? q.hint.trim() : undefined,
+                    multiSelect: Boolean(q.multiSelect),
+                    allowCustom: q.allowCustom !== false,
+                    customPlaceholder:
+                      typeof q.customPlaceholder === "string" && q.customPlaceholder.trim()
+                        ? q.customPlaceholder.trim()
+                        : undefined,
+                    options: (Array.isArray(q.options) ? q.options : []).slice(0, 8).map((o, oi) => ({
                       id: `opt-${qi + 1}-${oi + 1}`,
-                      label: String(o.label ?? `Option ${oi + 1}`),
-                      description: o.description ? String(o.description) : undefined,
-                      recommended: Boolean(o.recommended ?? oi === 0),
+                      label: String(o.label ?? `Option ${oi + 1}`).trim(),
+                      description: o.description ? String(o.description).trim() : undefined,
+                      recommended: Boolean(o.recommended),
                     })),
                   }));
                 if (questions.length > 0) {
                   send({
                     type: EventType.CUSTOM,
                     name: "gyra:question_asked",
-                    value: { id: `qflow-${Date.now()}`, title, questions },
+                    value: { id: `qflow-${Date.now()}`, title, submitLabel, questions },
                   });
                   pauseRunAfterStep = true;
                   pausedForClarification = true;
                   onProseChunk(
-                    `Pick your preferred direction in the quick Q&A box below (or type a custom answer) and I will build it right away.`,
+                    `Select your preference in the panel below (or enter a custom answer) to proceed.`,
                   );
                 }
                 return finishTool(
@@ -2376,8 +3238,8 @@ export async function runDurableAgentExecution(
         const awarenessLedgerBlock = formatAwarenessLedgerForPrompt(awarenessLedger);
 
         const conversationalSystemPrompt = [
-          `You are Gyra, a senior software engineering agent working inside isolated workspace /workspace/${slug} (${manifest.project.frameworkLabel}, ${manifest.project.totalFiles} files).`,
-          `You have complete self-awareness of this conversation's projects, running previews/daemons, recent jobs, and persistent turn history below (including turns executed by other Gyra model tiers). Use this exact live ledger whenever the user asks to summarize chat history, check what is running, or recall prior work.`,
+          `You are Vinsin, a senior software engineering agent working inside isolated workspace /workspace/${slug} (${manifest.project.frameworkLabel}, ${manifest.project.totalFiles} files).`,
+          `You have complete self-awareness of this conversation's projects, running previews/daemons, recent jobs, and persistent turn history below (including turns executed by other Vinsin model tiers). Use this exact live ledger whenever the user asks to summarize chat history, check what is running, or recall prior work.`,
           awarenessLedgerBlock,
           `When asked to build, debug, or inspect software, you directly edit workspace files, run terminal commands, launch live preview servers, automate the Cloud Browser, and render interactive charts/tables.`,
           `Tone rules: Write like a calm, senior software engineer. Never use emoji section headers (e.g., 1️⃣, 🚀, ✨), filler buzzwords, or fake steps. Never invent files, commands, or running services that are not in the live ledger above, and never mention internal host paths outside /workspace/${slug} or internal provider names.`,
@@ -2411,26 +3273,49 @@ export async function runDurableAgentExecution(
           : "";
 
         const sandboxAssetBriefing = formatSandboxAssetBriefing(slug);
+        const repoInstructionsBundle = loadRepositoryInstructions(slug, { maxTotalChars: 6_500 });
+        const repoRelevantContextBriefing =
+          turnIntent === "agentic"
+            ? formatRelevantContextBriefing(slug, lastUserTurn?.content ?? "")
+            : "";
+        const routedEcosystem =
+          turnIntent === "agentic"
+            ? routeIntegrationsForTask({
+                prompt: lastUserTurn?.content ?? "",
+                projectSlug: slug,
+                framework: manifest.project.framework,
+                dependencies: manifest.project.dependencies,
+              })
+            : null;
         const compactFilesList = manifest.project.topFiles.slice(0, 14).join(", ") || "(empty)";
         const compactNativeSystemPrompt = [
-          `You are Gyra, autonomous software engineer in /workspace/${slug} (${manifest.project.frameworkLabel}, files: ${compactFilesList}).`,
+          `You are Vinsin, autonomous software engineer in /workspace/${slug} (${manifest.project.frameworkLabel}, files: ${compactFilesList}).`,
           awarenessLedgerBlock,
+          repoInstructionsBundle.mergedPromptBlock,
+          repoRelevantContextBriefing,
+          routedEcosystem?.promptBriefing || "",
           sandboxAssetBriefing,
           `Mode: ${execMode.toUpperCase()} (${autonomy}). Preview: ${previewStatus.running ? `RUNNING ${previewStatus.localUrl}` : "STOPPED"}. Browser: ${manifest.services.cloudBrowser.online ? "ONLINE" : "OFFLINE"}.`,
-          execMode === "plan"
-            ? `In PLAN mode, inspect files first then call propose_plan({title,steps:[{title,detail}]}) — never edit files or run mutating commands.`
-            : `Workspace files are already listed above—jump directly to read_file/write_file/edit_file/create_project/list_sandbox_assets/copy_file/query_database/web_search! Use complete self-contained blocks in edit_file, start previews with manage_preview({"action":"start"}) for web apps/APIs/bots, write concise 1-sentence phase updates between major milestones, call publish_walkthrough on major multi-file builds, and never claim unverified results or mention paths outside /workspace/. When building bots or external API apps (e.g. Telegram bots), ALWAYS include an HTTP web dashboard + interactive simulator on process.env.PORT || 4100 (and clearly label mock transports when live tokens are unset), and call render_genui({"kind":"env_setup",...}) for optional tokens!`,
+          execMode === "ask"
+            ? `In ASK mode (READ-ONLY Q&A), answer questions, explain code, and inspect files if helpful — NEVER edit files, create projects, or run mutating commands.`
+            : execMode === "plan"
+              ? `In PLAN mode (READ-ONLY), inspect relevant files first then call propose_plan({title,steps:[{title,detail}]}) — never edit files or run mutating commands.`
+              : execMode === "review"
+                ? `In REVIEW mode (READ-ONLY AUDIT), inspect code quality, architecture, security, performance, and regressions with exact file:line citations (and run_diagnostics/security_scan) — NEVER modify files.`
+                : execMode === "debug"
+                  ? `In DEBUG mode (ROOT-CAUSE & REPAIR), reproduce errors, inspect logs/diagnostics/tests/browser console, trace root causes before editing, apply minimal surgical fixes, and re-verify until clean.`
+                  : `Workspace files are already listed above—jump directly to read_file/write_file/edit_file/create_project/list_sandbox_assets/copy_file/query_database/web_search! Use complete self-contained blocks in edit_file, start previews with manage_preview({"action":"start"}) for web apps/APIs/bots, write concise 1-sentence phase updates between major milestones, call publish_walkthrough on major multi-file builds, and never claim unverified results or mention paths outside /workspace/. When building bots or external API apps (e.g. Telegram bots), ALWAYS include an HTTP web dashboard + interactive simulator on process.env.PORT || 4100 (and clearly label mock transports when live tokens are unset), and call render_genui({"kind":"env_setup",...}) for optional tokens!`,
           `LIVE FACT & VERSION VERIFICATION RULE: Whenever a user asks about or challenges library/API versions, releases, changelogs, or current docs (e.g. "But it's on 10.5"), NEVER assume your training cutoff is current—ALWAYS verify via web_search / crawl_url BEFORE answering and include clickable source URLs!`,
           liveVerificationTurnAlert,
           `Invoke tools ONLY via plain XML JSON in your assistant message (native tool channels are disabled):`,
           `<gyra_call>{"tool":"NAME","args":{...}}</gyra_call> (valid JSON, escape \\n and \\"; output ONLY <gyra_call> blocks when calling tools, then wait for <gyra_observation>).`,
-          `Tools: create_project({name,template?,setActive?}) | list_workspace_projects({}) | inspect_project({project?}) | read_file({path,startLine?,endLine?,project?}) | list_files({prefix?,project?}) | list_sandbox_assets({folder?,kind?,mediaOnly?,project?}) | search_code({query,project?}) | find_symbol({query?,project?}) | find_references({symbol_name?,file?,line?,column?,project?}) | get_hover_info({file,line,column?,symbol_name?,project?}) | read_project_memory({section?,project?}) | list_daemons({project?}) | read_daemon_logs({daemon_id,tail_lines?,stream?,project?}) | request_env_var({keys:[{name,description,required?}],title?,project?}) | manage_secrets({action:"list"|"set"|"delete",name?,value?,description?,project?}) | mcp_tools({action:"list"|"call"|"configure"|"remove",server?,toolName?,arguments?,transport?,command?,args?,url?,project?}) | spawn_subagent({task,mode:"explore"|"implement"|"test",allowed_tools?,target_files?,project?}) | web_search({query,mode?:"general"|"npm"|"docs"}) | publish_walkthrough({title?,summary,highlights?})` +
-            (execMode === "plan" || execMode === "review"
+          `Tools: list_workspace_projects({}) | inspect_project({project?}) | read_file({path,startLine?,endLine?,project?}) | list_files({prefix?,project?}) | list_sandbox_assets({folder?,kind?,mediaOnly?,project?}) | search_code({query,project?}) | find_symbol({query?,project?}) | find_references({symbol_name?,file?,line?,column?,project?}) | get_hover_info({file,line,column?,symbol_name?,project?}) | read_project_memory({section?,project?}) | list_daemons({project?}) | read_daemon_logs({daemon_id,tail_lines?,stream?,project?}) | request_env_var({keys:[{name,description,required?}],title?,project?}) | spawn_subagent({task,mode:"architect"|"explore"|"researcher"|"implement"|"frontend"|"backend"|"debugger"|"test"|"security"|"ui_reviewer"|"review",allowed_tools?,target_files?,project?}) | spawn_parallel_subagents({tasks:[{id?,task,mode,target_files?}],project?}) | web_search({query,mode?:"general"|"npm"|"docs"}) | publish_walkthrough({title?,summary,highlights?})` +
+            (execMode === "ask" || execMode === "plan" || execMode === "review"
               ? ""
-              : ` | multi_edit_file({path,edits:[{old_text,new_text,expected_replacements?}],project?}) | edit_file({path,edits:[{find,replace}],project?}) | write_file({path,content,project?}) | delete_file({path,project?}) | create_directory({path,project?}) | move_file({from,to,project?}) | copy_file({from,to,fromProject?,project?}) | update_project_memory({content,section?,mode?,project?}) | query_database({sql,dbPath?,params?,project?}) | run_command({command,summary?,project?}) | start_daemon({command,name?,summary?,project?}) | stop_daemon({daemon_id,project?}) | manage_preview({action:"start"|"stop"|"restart"|"status",command?,project?}) | manage_packages({action:"list"|"install"|"remove",packages?,project?}) | github_workflow({action:"init"|"status"|"diff"|"branch"|"commit"|"push"|"pull"|"clone"|"commit_push"|"create_pr",branch?,message?,remoteUrl?,title?,body?,base?,project?}) | git_checkpoint({label?,project?}) | rollback_checkpoint({checkpoint_id,project?}) | expose_tunnel({port,action?:"start"|"stop"|"status",project?}) | deploy_project({provider:"vercel"|"cloudflare"|"docker_export",prod?,project?})`) +
+              : ` | create_project({name,template?,setActive?}) | manage_secrets({action:"list"|"set"|"delete",name?,value?,description?,project?}) | mcp_tools({action:"list"|"call"|"configure"|"remove",server?,toolName?,arguments?,transport?,command?,args?,url?,project?}) | multi_edit_file({path,edits:[{old_text,new_text,expected_replacements?}],project?}) | edit_file({path,edits:[{find,replace}],project?}) | write_file({path,content,project?}) | delete_file({path,project?}) | create_directory({path,project?}) | move_file({from,to,project?}) | copy_file({from,to,fromProject?,project?}) | update_project_memory({content,section?,mode?,project?}) | query_database({sql,dbPath?,params?,project?}) | run_command({command,summary?,project?}) | start_daemon({command,name?,summary?,project?}) | stop_daemon({daemon_id,project?}) | manage_preview({action:"start"|"stop"|"restart"|"status",command?,project?}) | manage_packages({action:"list"|"install"|"remove",packages?,project?}) | github_workflow({action:"init"|"status"|"diff"|"branch"|"commit"|"push"|"pull"|"clone"|"commit_push"|"create_pr",branch?,message?,remoteUrl?,title?,body?,base?,project?}) | git_checkpoint({label?,project?}) | rollback_checkpoint({checkpoint_id,project?}) | expose_tunnel({port,action?:"start"|"stop"|"status",project?}) | deploy_project({provider:"vercel"|"cloudflare"|"docker_export",prod?,project?})`) +
             (manifest.services.cloudBrowser.online
               ? ` | browser_navigate({url,project?}) | browser_inspect({project?}) | browser_screenshot({url?,selector?,full_page?,viewport?,question?,project?}) | browser_record({url?,duration_sec?,actions?,watch_after?,question?,project?})` +
-                (execMode === "plan" || execMode === "review"
+                (execMode === "ask" || execMode === "plan" || execMode === "review"
                   ? ""
                   : ` | browser_interact({action:"click"|"fill"|"scroll",elementIndex?,selector?,value?,project?})`)
               : "") +
@@ -2447,17 +3332,26 @@ export async function runDurableAgentExecution(
           : `CLOUD BROWSER DAEMON: OFFLINE`;
 
         const modeDirective =
-          execMode === "plan"
-            ? `ACTIVE MODE: PLAN (READ-ONLY). Inspect relevant files first, then call propose_plan({ title, steps }) so the user can review and click Proceed. Do NOT attempt file edits or shell mutations in Plan mode.`
-            : `ACTIVE MODE: ${execMode.toUpperCase()} (Autonomy: ${autonomy}). Inspect the existing project before editing, prefer surgical edit_file on existing files to preserve conventions, use create_project when asked to build multiple independent projects inside one conversation, use query_database for real SQLite persistence, use web_search to verify current 2026/2027 docs/versions when needed, start/verify previews with manage_preview, verify rendered UI flows with browser_navigate + browser_interact + browser_inspect, and run_diagnostics / run_tests to confirm every change.`;
+          execMode === "ask"
+            ? `ACTIVE MODE: ASK (READ-ONLY EXPLANATION & GUIDANCE). Answer questions directly, explain architecture or code with exact file:line references when helpful, and DO NOT modify files, run mutating shell commands, or start unsolicited edits.`
+            : execMode === "plan"
+              ? `ACTIVE MODE: PLAN (READ-ONLY). Inspect relevant files first, then call propose_plan({ title, steps }) so the user can review and click Proceed. Do NOT attempt file edits or shell mutations in Plan mode.`
+              : execMode === "review"
+                ? `ACTIVE MODE: REVIEW (READ-ONLY CODE & SECURITY AUDIT). Inspect diffs, architecture, type safety, performance, security boundaries, and potential regressions using read-only inspection and diagnostics/security_scan. Report structured findings with file:line citations and concrete fixes. Do NOT modify files.`
+                : execMode === "debug"
+                  ? `ACTIVE MODE: DEBUG (ROOT-CAUSE INVESTIGATION & TARGETED REPAIR, Autonomy: ${autonomy}). Reproduce or inspect the exact error first using run_diagnostics, run_tests, logs, or browser_inspect/browser_screenshot. Trace root causes carefully before editing, apply minimal surgical fixes, and re-verify until every failing check passes.`
+                  : `ACTIVE MODE: AGENT (FULL AUTONOMOUS ENGINEERING, Autonomy: ${autonomy}). Inspect the existing project before editing, prefer surgical edit_file on existing files to preserve conventions, use create_project when asked to build multiple independent projects inside one conversation, use query_database for real SQLite persistence, use web_search to verify current 2026/2027 docs/versions when needed, start/verify previews with manage_preview, verify rendered UI flows with browser_navigate + browser_interact + browser_inspect, and run_diagnostics / run_tests to confirm every change.`;
 
         const baseSystemPrompt = [
-          `You are Gyra, an autonomous software engineering agent operating inside an isolated Linux multi-project development environment.`,
+          `You are Vinsin, an autonomous software engineering agent operating inside an isolated Linux multi-project development environment.`,
           modeDirective,
           `\n--- ENVIRONMENT, LIVE SELF-AWARENESS & MULTI-PROJECT INTELLIGENCE ---`,
           awarenessLedgerBlock,
           multiProjectBriefing,
           formatProjectIntelBriefing(manifest.project),
+          repoInstructionsBundle.mergedPromptBlock,
+          repoRelevantContextBriefing,
+          routedEcosystem?.promptBriefing || "",
           sandboxAssetBriefing,
           previewLine,
           browserLine,
@@ -2468,13 +3362,13 @@ export async function runDurableAgentExecution(
           `1. Never guess project structure or claim a build, server, database query, test, or browser check succeeded unless you actually invoked the tool and observed its output.`,
           `2. CALM MILESTONE COMMENTARY (NO MICRO-NARRATION): During multi-step work, write one brief, plain-English milestone update before a major phase (e.g., "Inspecting the project setup and wiring the API routes next.")—NEVER narrate every individual read_file or run_command step one by one. Always pass a crisp 2–5 word plain-English \`summary\` to \`run_command\` / \`start_daemon\` (e.g. "Inspect project files", "Run build check") and run relative commands directly without \`cd /workspace/...\`. Never dump raw logs into prose, never use emoji section headers (1️⃣, 🚀, ✨), and never use marketing buzzwords (seamless, elevate, supercharge, cutting-edge, revolutionize).`,
           `3. MULTI-PROJECT NAMING & ISOLATION RULE: NEVER overwrite an unrelated existing build in the same folder! Before editing files, check the active project's files and the Conversation Awareness Ledger. Whenever the user asks to build a NEW distinct website, app, bot, or service that is unrelated to what currently lives in the active folder (for example, building a Dodge Charger site when the active folder already holds a fashion store or YouTube tool), you MUST FIRST call create_project({ name: "<descriptive-kebab-slug>", template, setActive: true }) with a clear descriptive name (such as "dodge-charger-concept", "youtube-automation", "velvet-storefront") so every build lives in its own clearly named isolated folder.`,
-          `4. LIVE STEP CHECKLIST & INTERACTIVE Q&A SUGGESTION BOX: For any multi-step build (>= 3 steps), call update_task_checklist({ steps }) right at the start and update each step's status ("in_progress" -> "done") as you advance so the user sees live progress above Working. Whenever the user asks for suggestions/ideas first, uses /ask, or sends an open-ended/broad build request with genuine design or scope forks (e.g. "build me an online store", "make a YouTube automation app"), call ask_clarification({ title, questions }) with 2-3 crisp multiple-choice questions (3-4 options each, marking the best default recommended: true) and stop to let them choose before building.`,
+          `4. LIVE STEP CHECKLIST & FLEXIBLE INTERACTIVE Q&A DOCK: For any multi-step build (>= 3 steps), call update_task_checklist({ steps }) right at the start and update each step's status ("in_progress" -> "done") as you advance. Whenever a request has genuine scope, design, or architecture decisions—or the user uses /ask—flex ask_clarification({ title, submitLabel?, questions }) freely to fit the exact situation: ask 1 quick binary choice, a multi-select feature picker (multiSelect: true), an open-ended text prompt (options: []), or a multi-step 2–8 question interview with 2–8 options per question. Never pad unnecessary questions—only ask what genuinely shapes the build, mark recommended: true only when one option is clearly best, and pause cleanly until the user submits.`,
           `5. When building UI/websites/dashboards, enforce 2026/2027 editorial & industrial craft: zero generic purple/neon AI gradients, zero emoji-as-icons in chrome, zero dead buttons, crisp typography, tabular numerals for metrics, accessible dark/light contrast, and genuine responsive mobile + desktop layouts.`,
           `6. When editing existing files, always read_file first and prefer edit_file / multi_edit_file with exact snippets so unrelated code and styling are preserved.`,
           `7. Use render_genui ONLY when structured visual output (chart, data_table, comparison, qa_report, artifact_bundle, env_setup, diagram, api_reference) adds genuine value—never invent unsupported GenUI kinds. For substantial multi-file or multi-project builds, call publish_walkthrough({ title, summary, highlights }) before your concise final delivery message.`,
           `8. Whenever building bots or external API integrations (e.g. Telegram bots, webhooks, background workers), ALWAYS include a real configurable integration + clearly labeled mock transport when live credentials are absent, PLUS an HTTP status/simulator server on process.env.PORT || 4100 so manage_preview({"action":"start"}) delivers an inspectable live service immediately, and call render_genui({"kind":"env_setup",...}) for optional tokens.`,
           `9. LIVE FACT & VERSION VERIFICATION RULE: Whenever a user asks about or challenges library versions, API releases, changelogs, deprecations, or current docs (e.g., "But it's on 10.5", "what is the latest version?"), you MUST verify live via web_search and/or crawl_url BEFORE answering rather than assuming your training cutoff is current, and cite the verified URLs.`,
-          `10. MANDATORY VISUAL E2E VERIFICATION & MEDIA VISION RULE: Whenever you build or edit ANY visual UI, 3D scene, canvas, animation, website, or dashboard, NEVER finish without visually verifying it! Start the preview (manage_preview), capture a screenshot via browser_screenshot (or record a motion clip via browser_record for animations/3D/interactions), read the LIVE PIXEL VISION QA critique carefully, FIX every contrast/lighting/overlap/layout bug it reports (especially dark-on-dark 3D models or clipped mobile layouts), and re-screenshot until it passes cleanly. Whenever the user uploads an image or video (e.g. @uploads/...), immediately call inspect_media or watch_video so you genuinely see what they sent or annotated! Remember the Cloud Browser has persistent logged-in profiles (WhatsApp Web, Telegram Web, Discord, etc.), so you can inspect, screenshot, record, or continue from any browser session the user signed into. When sharing a screenshot or recording with the user, embed it as [Image: name at @path] or [Video: name (Xs) at @path] so Gyra renders a visual preview box directly in chat.`,
+          `10. MANDATORY VISUAL E2E VERIFICATION & MEDIA VISION RULE: Whenever you build or edit ANY visual UI, 3D scene, canvas, animation, website, or dashboard, NEVER finish without visually verifying it! Start the preview (manage_preview), capture a screenshot via browser_screenshot (or record a motion clip via browser_record for animations/3D/interactions), read the LIVE PIXEL VISION QA critique carefully, FIX every contrast/lighting/overlap/layout bug it reports (especially dark-on-dark 3D models or clipped mobile layouts), and re-screenshot until it passes cleanly. Whenever the user uploads an image or video (e.g. @uploads/...), immediately call inspect_media or watch_video so you genuinely see what they sent or annotated! Remember the Cloud Browser has persistent logged-in profiles (WhatsApp Web, Telegram Web, Discord, etc.), so you can inspect, screenshot, record, or continue from any browser session the user signed into. When sharing a screenshot or recording with the user, embed it as [Image: name at @path] or [Video: name (Xs) at @path] so Vinsin renders a visual preview box directly in chat.`,
           `11. Never mention internal server paths outside /workspace/<project> or internal provider/engine implementation details.`,
           liveVerificationTurnAlert,
         ].join("\n");
@@ -2497,7 +3391,7 @@ export async function runDurableAgentExecution(
                       content: m.content.slice(0, 4_000),
                     })),
                   ];
-                  await streamGyraNativeChatCompletion({
+                  const convNativeRes = await streamGyraNativeChatCompletion({
                     apiUrl: activeModel.apiUrl,
                     apiKey: activeModel.apiKey,
                     model: activeModel.upstreamModelId,
@@ -2508,6 +3402,16 @@ export async function runDurableAgentExecution(
                       onContentDelta: onProseChunk,
                     },
                   });
+                  usageTracker.recordModelStep({
+                    model: activeModel.upstreamModelId,
+                    provider: activeModel.providerId,
+                    promptTokens: convNativeRes.usage?.promptTokens,
+                    completionTokens: convNativeRes.usage?.completionTokens,
+                    fallbackInputChars: convMessages.reduce((s, m) => s + m.content.length, 0),
+                    fallbackOutputChars:
+                      convNativeRes.fullContent.length + convNativeRes.fullReasoning.length,
+                  });
+                  emitUsageSnapshot();
                 } else if (activeModel.aiSdkModel) {
                   const convCore: CoreMessage[] = rawMessages.slice(-24).map((m) => ({
                     role: m.role === "assistant" ? "assistant" : "user",
@@ -2528,19 +3432,39 @@ export async function runDurableAgentExecution(
                     model: modelWithThought,
                     system: conversationalSystemPrompt,
                     messages: convCore,
-                    maxTokens: turnIntent === "greeting" ? 240 : 2048,
+                    maxTokens: turnIntent === "greeting" ? 512 : 12_000,
                     maxRetries: routeIdx + 1 < candidateModels.length ? 0 : 1,
                     abortSignal: taskSignal,
                   });
+                  let convOutputChars = 0;
+                  let convReportedUsage: { promptTokens?: number; completionTokens?: number } | null = null;
                   for await (const part of convResult.fullStream) {
                     if (part.type === "reasoning" && streamThoughtOnTurn && !interceptedConvReasoning) {
+                      convOutputChars += part.textDelta.length;
                       onReasoningChunk(part.textDelta);
                     } else if (part.type === "text-delta" && part.textDelta) {
+                      convOutputChars += part.textDelta.length;
                       onProseChunk(part.textDelta);
+                    } else if (part.type === "finish" && "usage" in part && part.usage) {
+                      const u = part.usage as { promptTokens?: number; completionTokens?: number };
+                      if (typeof u.promptTokens === "number" || typeof u.completionTokens === "number") {
+                        convReportedUsage = u;
+                      }
                     } else if (part.type === "error") {
                       throw part.error instanceof Error ? part.error : new Error(String(part.error));
                     }
                   }
+                  usageTracker.recordModelStep({
+                    model: activeModel.upstreamModelId,
+                    provider: activeModel.providerId,
+                    promptTokens: convReportedUsage?.promptTokens,
+                    completionTokens: convReportedUsage?.completionTokens,
+                    fallbackInputChars:
+                      conversationalSystemPrompt.length +
+                      convCore.reduce((s, m) => s + (typeof m.content === "string" ? m.content.length : 0), 0),
+                    fallbackOutputChars: convOutputChars,
+                  });
+                  emitUsageSnapshot();
                 }
                 lastRouteError = null;
                 break;
@@ -2561,9 +3485,43 @@ export async function runDurableAgentExecution(
                   })),
                 ];
 
-                const MAX_STEPS = 28;
+                const MAX_STEPS = Math.min(28, usageTracker.limits.maxSteps ?? 28);
                 for (let step = 0; step < MAX_STEPS; step++) {
                   if (taskSignal.aborted) break;
+                  const preStepBudget = usageTracker.checkBudget();
+                  if (preStepBudget.exceeded) {
+                    budgetStopReason = preStepBudget.reason;
+                    onProseChunk(
+                      `\n\n**Paused at execution budget:** ${preStepBudget.reason}. All completed changes are preserved in \`/workspace/${currentActiveSlug}\`.`,
+                    );
+                    break;
+                  }
+                  // Mid-turn compaction if native loop grows past 70% of 64k window
+                  if (step > 4 && loopMessages.length > 14) {
+                    const estTokens = Math.ceil(
+                      loopMessages.reduce((s, m) => s + m.content.length, 0) / 3.8,
+                    );
+                    if (estTokens > 44_000) {
+                      const sysM = loopMessages[0];
+                      const rest = loopMessages.slice(1);
+                      const compactedMid = compactConversationContext(rest, {
+                        maxContextTokens: 64_000,
+                        thresholdRatio: 0.65,
+                        keepRecentMessages: 8,
+                        systemPromptTokens: Math.ceil((sysM?.content.length ?? 0) / 3.8),
+                      });
+                      if (compactedMid.compacted) {
+                        loopMessages.length = 0;
+                        if (sysM) loopMessages.push(sysM);
+                        for (const cm of compactedMid.messages) {
+                          loopMessages.push({
+                            role: cm.role === "assistant" ? "assistant" : "user",
+                            content: cm.content,
+                          });
+                        }
+                      }
+                    }
+                  }
 
                   // Live dual-channel scanner (handles <gyra_call> in either content or Harmony reasoning channel!)
                   let reasoningAccum = "";
@@ -2673,7 +3631,8 @@ export async function runDurableAgentExecution(
                     scanBuf = "";
                   };
 
-                  const { fullContent, fullReasoning } = await streamGyraNativeChatCompletion({
+                  const { fullContent, fullReasoning, usage: nativeStepUsage } =
+                    await streamGyraNativeChatCompletion({
                     apiUrl: activeModel.apiUrl,
                     apiKey: activeModel.apiKey,
                     model: activeModel.upstreamModelId,
@@ -2786,6 +3745,16 @@ export async function runDurableAgentExecution(
                     },
                   });
 
+                  usageTracker.recordModelStep({
+                    model: activeModel.upstreamModelId,
+                    provider: activeModel.providerId,
+                    promptTokens: nativeStepUsage?.promptTokens,
+                    completionTokens: nativeStepUsage?.completionTokens,
+                    fallbackInputChars: loopMessages.reduce((s, m) => s + m.content.length, 0),
+                    fallbackOutputChars: fullContent.length + fullReasoning.length,
+                  });
+                  emitUsageSnapshot();
+
                   const contentCalls = extractBalancedJsonCalls(fullContent);
                   const reasoningCalls = contentCalls.length === 0 ? extractBalancedJsonCalls(fullReasoning) : [];
                   const parsedCalls = contentCalls.length > 0 ? contentCalls : reasoningCalls;
@@ -2800,6 +3769,60 @@ export async function runDurableAgentExecution(
                   }
 
                   if (parsedCalls.length === 0) {
+                    // Completion Gate for native driver: verify modified code before finishing
+                    if (
+                      !pauseRunAfterStep &&
+                      !taskSignal.aborted &&
+                      !usageTracker.checkBudget().exceeded &&
+                      verificationLoop.needsCompletionGate() &&
+                      verificationLoop.canAttemptRepair()
+                    ) {
+                      const gateDiag = await runWorkspaceDiagnostics(currentActiveSlug);
+                      const gateDiagSummary =
+                        gateDiag.diagnostics.length === 0
+                          ? `0 errors (${gateDiag.checkedTools.join(", ") || "clean"})`
+                          : gateDiag.diagnostics
+                              .slice(0, 15)
+                              .map((d) => `[${d.source}] ${d.file}:${d.line}:${d.column} — ${d.message}`)
+                              .join("\n");
+                      verificationLoop.recordDiagnosticsResult(gateDiag.errorCount, gateDiagSummary);
+                      const gateTests = await runWorkspaceTests(currentActiveSlug);
+                      verificationLoop.recordTestResult({
+                        passed: gateTests.passed,
+                        skipped: gateTests.skipped,
+                        failedCount: gateTests.failedCount,
+                        summary: gateTests.rawOutput,
+                      });
+                      const hasGateIssues =
+                        gateDiag.errorCount > 0 || (!gateTests.skipped && !gateTests.passed);
+                      if (hasGateIssues) {
+                        const report = [
+                          gateDiag.errorCount > 0 ? `Diagnostics (${gateDiag.errorCount} error(s)):\n${gateDiagSummary}` : "",
+                          !gateTests.skipped && !gateTests.passed
+                            ? `Tests (${gateTests.runner}, exit ${gateTests.exitCode}):\n${gateTests.rawOutput.slice(0, 1_800)}`
+                            : "",
+                        ]
+                          .filter(Boolean)
+                          .join("\n\n");
+                        const repairPrompt = verificationLoop.consumeRepairCycle(report);
+                        appendAuditEvent({
+                          taskId,
+                          conversationId,
+                          projectSlug: currentActiveSlug,
+                          userId: scopedUserId,
+                          category: "recovery",
+                          action: "completion_gate_repair",
+                          status: "warn",
+                          summary: `Triggered bounded repair pass: ${report.slice(0, 220)}`,
+                        });
+                        if (fullContent.trim()) {
+                          loopMessages.push({ role: "assistant", content: fullContent.slice(0, 6_000) });
+                        }
+                        loopMessages.push({ role: "user", content: repairPrompt });
+                        continue;
+                      }
+                    }
+
                     const lateSteer = pullLiveSteeringNote();
                     if (lateSteer && !pauseRunAfterStep && !taskSignal.aborted) {
                       if (fullContent.trim()) {
@@ -3006,12 +4029,14 @@ export async function runDurableAgentExecution(
                     execute: async (a) => executeTool("manage_secrets", a),
                   }),
                   mcp_tools: tool({
-                    description: "Configure per-workspace MCP servers (.gyra/mcp.json), dynamically discover tools (stdio, sse, http), and call MCP tools with injected vault secrets.",
+                    description: "Configure per-workspace MCP servers (.gyra/mcp.json), dynamically discover tools/resources/prompts (stdio, sse, http), call MCP tools, read resources, or fetch prompts with injected vault secrets.",
                     parameters: z.object({
-                      action: z.enum(["list", "call", "configure", "remove"]),
+                      action: z.enum(["list", "call", "configure", "remove", "read_resource", "get_prompt"]),
                       server: z.string().optional(),
                       connector: z.string().optional(),
                       toolName: z.string().optional(),
+                      promptName: z.string().optional(),
+                      uri: z.string().optional(),
                       arguments: z.record(z.unknown()).optional(),
                       transport: z.enum(["stdio", "http", "sse"]).optional(),
                       command: z.string().optional(),
@@ -3023,15 +4048,92 @@ export async function runDurableAgentExecution(
                     execute: async (a) => executeTool("mcp_tools", a),
                   }),
                   spawn_subagent: tool({
-                    description: "Delegate a bounded subtask (explore, implement, or test) to an isolated child agent loop and receive a concise summary + modified file list.",
+                    description: "Delegate a bounded subtask to a specialist sub-agent (explore, implement, frontend, backend, test, security, or review) and receive a concise summary + modified file list.",
                     parameters: z.object({
                       task: z.string(),
-                      mode: z.enum(["explore", "implement", "test"]),
+                      mode: z.enum(["explore", "implement", "frontend", "backend", "test", "security", "review"]),
                       allowed_tools: z.array(z.string()).optional(),
                       target_files: z.array(z.string()).optional(),
                       project: z.string().optional(),
                     }),
                     execute: async (a) => executeTool("spawn_subagent", a),
+                  }),
+                  spawn_parallel_subagents: tool({
+                    description: "Run up to 3 independent specialist sub-agents in parallel (e.g. frontend + backend + security) with disjoint write-scope conflict checks and automatic post-merge diagnostics.",
+                    parameters: z.object({
+                      tasks: z.array(
+                        z.object({
+                          id: z.string().optional(),
+                          task: z.string(),
+                          mode: z.enum(["explore", "implement", "frontend", "backend", "test", "security", "review"]),
+                          target_files: z.array(z.string()).optional(),
+                          allowed_tools: z.array(z.string()).optional(),
+                        }),
+                      ),
+                      project: z.string().optional(),
+                    }),
+                    execute: async (a) => executeTool("spawn_parallel_subagents", a),
+                  }),
+                  query_library_docs: tool({
+                    description: "Fetch up-to-date, version-exact library documentation via Context7 matched to the dependency version installed in this workspace.",
+                    parameters: z.object({
+                      library: z.string(),
+                      topic: z.string(),
+                      tokens: z.number().optional(),
+                      project: z.string().optional(),
+                    }),
+                    execute: async (a) => executeTool("query_library_docs", a),
+                  }),
+                  run_security_scan: tool({
+                    description: "Run real layered security scanning (Gitleaks secret scan, Semgrep SAST if installed, npm audit, and built-in SAST rules).",
+                    parameters: z.object({ project: z.string().optional() }),
+                    execute: async (a) => executeTool("run_security_scan", a),
+                  }),
+                  devtools_inspect_page: tool({
+                    description: "Inspect a running workspace preview or URL via Chrome DevTools/CDP for console errors, failed network requests, FCP timing, and overflow.",
+                    parameters: z.object({
+                      url: z.string().optional(),
+                      viewport: z.object({ width: z.number(), height: z.number() }).optional(),
+                      project: z.string().optional(),
+                    }),
+                    execute: async (a) => executeTool("devtools_inspect_page", a),
+                  }),
+                  playwright_verify_flow: tool({
+                    description: "Execute a multi-step Playwright E2E user flow against the live preview and assert zero console/network errors.",
+                    parameters: z.object({
+                      url: z.string().optional(),
+                      steps: z.array(
+                        z.object({
+                          action: z.enum(["click", "fill", "press", "wait_for_text", "assert_visible"]),
+                          selector: z.string().optional(),
+                          value: z.string().optional(),
+                          text: z.string().optional(),
+                        }),
+                      ),
+                      viewport: z.object({ width: z.number(), height: z.number() }).optional(),
+                      project: z.string().optional(),
+                    }),
+                    execute: async (a) => executeTool("playwright_verify_flow", a),
+                  }),
+                  discover_integrations: tool({
+                    description: "Check which engineering integrations & sandboxes are connected, their permissions, and missing keys.",
+                    parameters: z.object({ category: z.string().optional(), project: z.string().optional() }),
+                    execute: async (a) => executeTool("discover_integrations", a),
+                  }),
+                  request_integration_auth: tool({
+                    description: "Prompt the user to connect a specific integration ONLY when their current task requires it.",
+                    parameters: z.object({ integrationId: z.string(), reason: z.string() }),
+                    execute: async (a) => executeTool("request_integration_auth", a),
+                  }),
+                  integration_action: tool({
+                    description: "Run a permission-checked action on a connected provider (GitHub Actions, GitLab, Bitbucket, Vercel, Cloudflare, Sentry, Linear, Figma, Supabase, Neon).",
+                    parameters: z.object({
+                      provider: z.enum(["github", "gitlab", "bitbucket", "vercel", "cloudflare", "sentry", "linear", "figma", "supabase", "neon"]),
+                      action: z.string(),
+                      params: z.record(z.unknown()).optional(),
+                      project: z.string().optional(),
+                    }),
+                    execute: async (a) => executeTool("integration_action", a),
                   }),
                   web_search: tool({
                     description: "Search current 2026/2027 technical documentation, official API references, or live npm registry versions/deprecations with verification timestamps.",
@@ -3082,19 +4184,27 @@ export async function runDurableAgentExecution(
                     execute: async (a) => executeTool("publish_walkthrough", a),
                   }),
                   ask_clarification: tool({
-                    description: "Ask the user 1-3 multiple-choice clarifying questions.",
+                    description:
+                      "Open a flexible docked clarification panel with 1–8 dynamic questions (single-select, multi-select, or free-text input with 0–8 options each).",
                     parameters: z.object({
                       title: z.string(),
+                      submitLabel: z.string().optional(),
                       questions: z.array(
                         z.object({
                           question: z.string(),
-                          options: z.array(
-                            z.object({
-                              label: z.string(),
-                              description: z.string().optional(),
-                              recommended: z.boolean().optional(),
-                            }),
-                          ),
+                          hint: z.string().optional(),
+                          multiSelect: z.boolean().optional(),
+                          allowCustom: z.boolean().optional(),
+                          customPlaceholder: z.string().optional(),
+                          options: z
+                            .array(
+                              z.object({
+                                label: z.string(),
+                                description: z.string().optional(),
+                                recommended: z.boolean().optional(),
+                              }),
+                            )
+                            .optional(),
                         }),
                       ),
                     }),
@@ -3508,7 +4618,7 @@ export async function runDurableAgentExecution(
                   );
                 const needWorkspaceMultiPack =
                   convProjects.length > 1 ||
-                  /\b(project|folder|directory|move|rename|package|npm|install|dependency|memory|gyra\.md|multi|workspace|separate|ecosystem|startup)\b/i.test(
+                  /\b(project|folder|directory|move|rename|package|npm|install|dependency|memory|vinsin\.md|gyra\.md|multi|workspace|separate|ecosystem|startup)\b/i.test(
                     promptLower,
                   );
                 const needLspDeepPack =
@@ -3521,7 +4631,45 @@ export async function runDurableAgentExecution(
                   );
 
                 const activeToolEntries = Object.entries(sdkTools).filter(([toolName]) => {
+                  if (!webSearchEnabled && (toolName === "web_search" || toolName === "crawl_url")) {
+                    return false;
+                  }
+                  if (
+                    !memoryEnabled &&
+                    (toolName === "read_project_memory" || toolName === "update_project_memory")
+                  ) {
+                    return false;
+                  }
                   if (CORE_TOOL_NAMES.has(toolName)) return true;
+                  // Always expose core workspace, Git/GitHub, MCP, LSP, and sub-agent capabilities
+                  // rather than hiding them behind brittle prompt keyword regexes.
+                  if (
+                    toolName === "github_workflow" ||
+                    toolName === "git_checkpoint" ||
+                    toolName === "rollback_checkpoint" ||
+                    toolName === "mcp_tools" ||
+                    toolName === "query_library_docs" ||
+                    toolName === "run_security_scan" ||
+                    toolName === "devtools_inspect_page" ||
+                    toolName === "playwright_verify_flow" ||
+                    toolName === "discover_integrations" ||
+                    toolName === "request_integration_auth" ||
+                    toolName === "integration_action" ||
+                    toolName === "spawn_subagent" ||
+                    toolName === "spawn_parallel_subagents" ||
+                    toolName === "list_workspace_projects" ||
+                    toolName === "create_project" ||
+                    toolName === "create_directory" ||
+                    toolName === "move_file" ||
+                    toolName === "manage_packages" ||
+                    toolName === "read_project_memory" ||
+                    toolName === "update_project_memory" ||
+                    toolName === "find_symbol" ||
+                    toolName === "find_references" ||
+                    toolName === "get_hover_info"
+                  ) {
+                    return true;
+                  }
                   // Always include any tool explicitly referenced by name in the user prompt
                   if (promptLower.includes(toolName.toLowerCase())) return true;
                   if (
@@ -3531,41 +4679,11 @@ export async function runDurableAgentExecution(
                     return true;
                   }
                   if (
-                    needGitPack &&
-                    (toolName === "github_workflow" ||
-                      toolName === "git_checkpoint" ||
-                      toolName === "rollback_checkpoint")
-                  ) {
-                    return true;
-                  }
-                  if (
-                    needWorkspaceMultiPack &&
-                    (toolName === "list_workspace_projects" ||
-                      toolName === "create_project" ||
-                      toolName === "create_directory" ||
-                      toolName === "move_file" ||
-                      toolName === "manage_packages" ||
-                      toolName === "read_project_memory" ||
-                      toolName === "update_project_memory")
-                  ) {
-                    return true;
-                  }
-                  if (
-                    needLspDeepPack &&
-                    (toolName === "find_symbol" ||
-                      toolName === "find_references" ||
-                      toolName === "get_hover_info")
-                  ) {
-                    return true;
-                  }
-                  if (
                     needOpsSecurityPack &&
                     (toolName.includes("daemon") ||
                       toolName === "request_env_var" ||
                       toolName === "manage_secrets" ||
-                      toolName === "mcp_tools" ||
                       toolName === "query_database" ||
-                      toolName === "spawn_subagent" ||
                       toolName === "expose_tunnel" ||
                       toolName === "deploy_project")
                   ) {
@@ -3613,6 +4731,10 @@ export async function runDurableAgentExecution(
 
                   try {
                     resetStallTimer();
+                    const remainingSteps = Math.max(
+                      1,
+                      (usageTracker.limits.maxSteps ?? 120) - usageTracker.snapshot().stepsUsed,
+                    );
                     const result = streamText({
                       model: agenticModelWithThought,
                       system: baseSystemPrompt,
@@ -3621,13 +4743,15 @@ export async function runDurableAgentExecution(
                       experimental_toolCallStreaming: true,
                       ...(typeof tokenBudget === "number" ? { maxTokens: tokenBudget } : {}),
                       maxRetries: routeIdx + 1 < candidateModels.length ? 0 : 1,
-                      maxSteps: 120,
+                      maxSteps: remainingSteps,
                       abortSignal: localStepAbort.signal,
                     });
 
+                    let stepOutputChars = 0;
                     for await (const part of result.fullStream) {
                       resetStallTimer();
                       if (part.type === "reasoning" && !interceptedAgenticReasoning) {
+                        stepOutputChars += part.textDelta.length;
                         onReasoningChunk(part.textDelta);
                       } else if (part.type === "tool-call-streaming-start") {
                         pendingStreamCallId = part.toolCallId;
@@ -3640,6 +4764,7 @@ export async function runDurableAgentExecution(
                           args: {},
                         });
                       } else if (part.type === "tool-call-delta") {
+                        stepOutputChars += part.argsTextDelta.length;
                         telemetry.recordVisibleChunk(false);
                         send({
                           type: EventType.TOOL_CALL_ARGS,
@@ -3647,14 +4772,40 @@ export async function runDurableAgentExecution(
                           delta: part.argsTextDelta,
                         });
                       } else if (part.type === "text-delta" && part.textDelta) {
+                        stepOutputChars += part.textDelta.length;
                         streamedAssistantText += part.textDelta;
                         onProseChunk(part.textDelta);
-                      } else if (part.type === "step-finish" && pauseRunAfterStep) {
-                        // Immediately stop multi-step loop after ask_clarification / propose_plan
-                        // so the agent waits for the user's Q&A selection or Plan approval!
-                        pausedCleanlyByTool = true;
-                        localStepAbort.abort();
-                        break;
+                      } else if (part.type === "step-finish") {
+                        const u =
+                          "usage" in part && part.usage
+                            ? (part.usage as { promptTokens?: number; completionTokens?: number })
+                            : undefined;
+                        usageTracker.recordModelStep({
+                          model: activeModel.upstreamModelId,
+                          provider: activeModel.providerId,
+                          promptTokens: u?.promptTokens,
+                          completionTokens: u?.completionTokens,
+                          fallbackInputChars: baseSystemPrompt.length + 1_600,
+                          fallbackOutputChars: stepOutputChars,
+                        });
+                        stepOutputChars = 0;
+                        const usageSnap = emitUsageSnapshot();
+                        if (usageSnap.budgetExhausted) {
+                          budgetStopReason = usageSnap.budgetReason;
+                          pausedCleanlyByTool = true;
+                          onProseChunk(
+                            `\n\n**Paused at execution budget:** ${usageSnap.budgetReason}. All completed edits are preserved in \`/workspace/${currentActiveSlug}\`.`,
+                          );
+                          localStepAbort.abort();
+                          break;
+                        }
+                        if (pauseRunAfterStep) {
+                          // Immediately stop multi-step loop after ask_clarification / propose_plan
+                          // so the agent waits for the user's Q&A selection or Plan approval!
+                          pausedCleanlyByTool = true;
+                          localStepAbort.abort();
+                          break;
+                        }
                       } else if (part.type === "error") {
                         if (pausedCleanlyByTool) break;
                         throw part.error instanceof Error ? part.error : new Error(String(part.error));
@@ -3662,13 +4813,13 @@ export async function runDurableAgentExecution(
                     }
                     if (stalledByLag && !taskSignal.aborted) {
                       throw new Error(
-                        "Upstream model paused due to lag or timeout. Everything built so far is saved right where Gyra stopped — click Continue to pick up from here.",
+                        "Upstream model paused due to lag or timeout. Everything built so far is saved right where Vinsin stopped — click Continue to pick up from here.",
                       );
                     }
                   } catch (streamErr) {
                     if (stalledByLag && !taskSignal.aborted) {
                       throw new Error(
-                        "Upstream model paused due to lag or timeout. Everything built so far is saved right where Gyra stopped — click Continue to pick up from here.",
+                        "Upstream model paused due to lag or timeout. Everything built so far is saved right where Vinsin stopped — click Continue to pick up from here.",
                       );
                     }
                     if (!pausedCleanlyByTool) throw streamErr;
@@ -3696,11 +4847,102 @@ export async function runDurableAgentExecution(
                   }
                 }
 
+                // Automatic Verification & Bounded Repair Completion Gate (max 3 repair cycles):
+                // If code files were edited and diagnostics/tests are unrun or failed, verify automatically
+                // and run bounded repair passes before declaring completion.
+                const sdkConversation: CoreMessage[] = [...coreMessages];
+                while (
+                  !pauseRunAfterStep &&
+                  !taskSignal.aborted &&
+                  !usageTracker.checkBudget().exceeded &&
+                  verificationLoop.needsCompletionGate() &&
+                  verificationLoop.canAttemptRepair()
+                ) {
+                  const gateDiag = await runWorkspaceDiagnostics(currentActiveSlug);
+                  const gateDiagSummary =
+                    gateDiag.diagnostics.length === 0
+                      ? `0 errors (${gateDiag.checkedTools.join(", ") || "clean"})`
+                      : gateDiag.diagnostics
+                          .slice(0, 15)
+                          .map((d) => `[${d.source}] ${d.file}:${d.line}:${d.column} — ${d.message}`)
+                          .join("\n");
+                  verificationLoop.recordDiagnosticsResult(gateDiag.errorCount, gateDiagSummary);
+                  send({
+                    type: EventType.CUSTOM,
+                    name: "gyra:qa_checks",
+                    value: [
+                      {
+                        id: `qa-gate-diag-${Date.now()}`,
+                        label: `Auto Verification (${currentActiveSlug})`,
+                        status: gateDiag.passed ? "pass" : "warn",
+                        detail: gateDiag.passed
+                          ? "0 errors"
+                          : `${gateDiag.errorCount} error(s) — auto-repairing`,
+                      },
+                    ],
+                  });
+
+                  const gateTests = await runWorkspaceTests(currentActiveSlug);
+                  verificationLoop.recordTestResult({
+                    passed: gateTests.passed,
+                    skipped: gateTests.skipped,
+                    failedCount: gateTests.failedCount,
+                    summary: gateTests.rawOutput,
+                  });
+                  if (!gateTests.skipped) {
+                    send({
+                      type: EventType.CUSTOM,
+                      name: "gyra:qa_checks",
+                      value: [
+                        {
+                          id: `qa-gate-test-${Date.now()}`,
+                          label: `Auto Tests (${currentActiveSlug} · ${gateTests.runner})`,
+                          status: gateTests.passed ? "pass" : "warn",
+                          detail: gateTests.passed
+                            ? `Exit 0 (${gateTests.durationMs}ms)`
+                            : `${gateTests.failedCount} failed — auto-repairing`,
+                        },
+                      ],
+                    });
+                  }
+
+                  const hasGateIssues =
+                    gateDiag.errorCount > 0 || (!gateTests.skipped && !gateTests.passed);
+                  if (!hasGateIssues) break;
+
+                  const report = [
+                    gateDiag.errorCount > 0
+                      ? `Diagnostics (${gateDiag.errorCount} error(s)):\n${gateDiagSummary}`
+                      : "",
+                    !gateTests.skipped && !gateTests.passed
+                      ? `Tests (${gateTests.runner}, exit ${gateTests.exitCode}):\n${gateTests.rawOutput.slice(0, 1_800)}`
+                      : "",
+                  ]
+                    .filter(Boolean)
+                    .join("\n\n");
+                  const repairPrompt = verificationLoop.consumeRepairCycle(report);
+                  appendAuditEvent({
+                    taskId,
+                    conversationId,
+                    projectSlug: currentActiveSlug,
+                    userId: scopedUserId,
+                    category: "recovery",
+                    action: "completion_gate_repair",
+                    status: "warn",
+                    summary: `Triggered bounded repair pass: ${report.slice(0, 220)}`,
+                  });
+                  if (lastSdkText.trim()) {
+                    sdkConversation.push({ role: "assistant", content: lastSdkText.slice(0, 8_000) });
+                    onProseChunk("\n\n");
+                  }
+                  sdkConversation.push({ role: "user", content: repairPrompt });
+                  lastSdkText = await runSdkStreamWithTokenBudget(sdkBudgetUsed, sdkConversation);
+                }
+
                 // If the user sent a live steer while final prose was streaming (after the last tool call),
                 // absorb it seamlessly in-flight without dropping it or aborting the active run.
                 let steerContinues = 0;
-                const sdkConversation: CoreMessage[] = [...coreMessages];
-                while (!pauseRunAfterStep && !taskSignal.aborted && steerContinues < 3) {
+                while (!pauseRunAfterStep && !taskSignal.aborted && !usageTracker.checkBudget().exceeded && steerContinues < 3) {
                   const trailingSteer = pullLiveSteeringNote();
                   if (!trailingSteer) break;
                   steerContinues += 1;
@@ -3755,8 +4997,11 @@ export async function runDurableAgentExecution(
 
           const needsPlanApproval = pauseRunAfterStep && !pausedForClarification;
           emitPhase(needsPlanApproval ? "waiting_approval" : "completed");
+          telemetry.recordVerification(verificationLoop.snapshot());
+          const finalUsageSnap = emitUsageSnapshot();
           emitMetricsSnapshot();
           void activeRouteDriver;
+          void budgetStopReason;
           const evalRecord = telemetry.finalizeAndPersist(
             needsPlanApproval ? "waiting_approval" : "completed",
             activeRouteLabel,
@@ -3814,6 +5059,8 @@ export async function runDurableAgentExecution(
             evalRunId: telemetry.id,
             activeProject: currentActiveSlug,
             pausedForApproval: needsPlanApproval,
+            usage: finalUsageSnap,
+            verification: verificationLoop.snapshot(),
           });
           return {
             status: needsPlanApproval ? "waiting_approval" : "completed",

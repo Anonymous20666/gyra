@@ -43,7 +43,7 @@ export const RETAINED_ITEM: DeletionScopeItem = {
 };
 
 export const EXIT_REASONS = [
-  { id: "not-using", label: "I no longer use Gyra" },
+  { id: "not-using", label: "I no longer use Vinsin" },
   { id: "privacy", label: "Privacy or data control concerns" },
   { id: "alternative", label: "Switched to another platform" },
   { id: "duplicate", label: "Created a duplicate account" },
@@ -60,7 +60,7 @@ export async function submitAccountDeletionRequest(
 ): Promise<{ ok: boolean; error?: string }> {
   const cleaned = email.trim().toLowerCase();
   if (!cleaned || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleaned)) {
-    return { ok: false, error: "Enter a valid email address linked to your Gyra account." };
+    return { ok: false, error: "Enter a valid email address linked to your Vinsin account." };
   }
 
   try {

@@ -2,7 +2,7 @@ import type { ActivityRecord, ApiKeyRecord, WalletBalances } from "./analytics";
 
 /**
  * Explicitly labeled demonstration dataset for previewing analytics, key flows,
- * and rich response inspectors when no live Gyra account session is connected.
+ * and rich response inspectors when no live Vinsin account session is connected.
  * Never presented as real customer usage.
  */
 export const DEMO_WALLETS: WalletBalances = {
@@ -80,7 +80,7 @@ export function buildDemoActivity(nowMs: number = Date.now()): ActivityRecord[] 
         stream: true,
         temperature: 0.2,
         messages: [
-          { role: "system", content: "You are Gyra, a concise AI infrastructure assistant." },
+          { role: "system", content: "You are Vinsin, a concise AI infrastructure assistant." },
           { role: "user", content: "Summarize webhook retry policy with exponential backoff." },
         ],
       }),
@@ -367,7 +367,7 @@ export const DEMO_SAMPLE_RESPONSES: Record<
       costUsd: 2.0,
       balanceAfter: 40.5,
       videoUrl: "",
-      note: "Sample preview response — execute with a live SuperGyra session token to queue a real 720p MP4 render.",
+      note: "Sample preview response — execute with a live SuperVinsin session token to queue a real 720p MP4 render.",
     },
   },
   "video-status": {
@@ -391,7 +391,7 @@ export const DEMO_SAMPLE_RESPONSES: Record<
       "x-request-id": "req_sample_voice_04",
     },
     body: {
-      text: "Welcome to the Gyra Developer Platform. Your real-time API pipeline is ready.",
+      text: "Welcome to the Vinsin Developer Platform. Your real-time API pipeline is ready.",
       voiceId: "gyra-arax",
       balanceAfter: 40.5,
     },
@@ -469,7 +469,7 @@ export const DEMO_SAMPLE_RESPONSES: Record<
     },
     body: {
       title: "Building Low-Latency AI Infrastructure",
-      author_name: "Gyra Engineering",
+      author_name: "Vinsin Engineering",
       provider_name: "YouTube",
       width: 1280,
       height: 720,

@@ -6,6 +6,7 @@ import {
   ArrowUpLeft,
   Check,
   ChevronRight,
+  Columns2,
   Copy,
   Download,
   ExternalLink,
@@ -17,9 +18,11 @@ import {
   FolderPlus,
   PanelLeft,
   RotateCcw,
+  Save,
   Search,
   Sparkles,
   Upload,
+  Wand2,
   X,
 } from "lucide-react";
 import { FileTypeIcon } from "./BrandFileIcons";
@@ -65,9 +68,11 @@ export function EditableCodeStage({
   onFocusFolder,
   onSelectFile,
   onUpdateFile,
+  onSaveFile,
   onCreateFile,
   onCreateFolder,
   onRenamePath,
+  onDuplicatePath,
   onDeletePath,
   onRevertFile,
   onNotify,
@@ -100,9 +105,11 @@ export function EditableCodeStage({
   onFocusFolder?: (folderPath: string | null) => void;
   onSelectFile: (path: string) => void;
   onUpdateFile: (path: string, content: string) => void;
+  onSaveFile?: (path: string, content: string) => void;
   onCreateFile: (path: string) => void;
   onCreateFolder?: (path: string) => void;
   onRenamePath?: (oldPath: string, newPath: string) => void;
+  onDuplicatePath?: (path: string) => void;
   onDeletePath?: (path: string) => void;
   onRevertFile: (path: string) => void;
   onNotify: (msg: string) => void;
@@ -179,6 +186,22 @@ export function EditableCodeStage({
 
   // Resizable inner Explorer tree width (wall-free extendable split)
   const [treeWidth, setTreeWidth] = useState(216);
+  const [splitCodeFilePath, setSplitCodeFilePath] = useState<string | null>(null);
+
+  // Manual Save shortcut (⌘S / Ctrl+S) so disabling auto-save still allows instant disk persistence
+  useEffect(() => {
+    const onSaveKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+        const cur = files[activeFilePath];
+        if (cur && !cur.isBinary && onSaveFile) {
+          e.preventDefault();
+          onSaveFile(cur.path, cur.content);
+        }
+      }
+    };
+    window.addEventListener("keydown", onSaveKey);
+    return () => window.removeEventListener("keydown", onSaveKey);
+  }, [activeFilePath, files, onSaveFile]);
 
   // Dropdown only for switching isolated workspace projects (clicking workspace_root)
   // or switching sibling files (clicking the active filename segment)
@@ -365,7 +388,7 @@ export function EditableCodeStage({
     ].join("\n\n");
     if (onRunAgentPrompt) {
       onRunAgentPrompt(formatted);
-      onNotify(`Sent ${openProjectComments.length} inline code comment(s) to Gyra Agent`);
+      onNotify(`Sent ${openProjectComments.length} inline code comment(s) to Vinsin Agent`);
     } else if (onInsertToComposer) {
       onInsertToComposer(formatted);
     }
@@ -942,7 +965,7 @@ export function EditableCodeStage({
             <button
               type="button"
               onClick={handleSendAllCommentsToAgent}
-              title="Send all open inline code comments to Gyra Agent"
+              title="Send all open inline code comments to Vinsin Agent"
               className="inline-flex items-center gap-1 rounded-md bg-sky-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-sky-500 cursor-pointer"
             >
               <Sparkles className="h-3 w-3" />
@@ -1026,6 +1049,97 @@ export function EditableCodeStage({
               >
                 <Search className="h-3 w-3" />
               </button>
+
+              {onSaveFile && file && (
+                <button
+                  type="button"
+                  onClick={() => onSaveFile(file.path, file.content)}
+                  title="Save file to workspace (⌘S)"
+                  aria-label="Save file"
+                  className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium cursor-pointer transition-colors ${
+                    isDirty
+                      ? dark
+                        ? "bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
+                        : "bg-emerald-100 text-emerald-800 hover:bg-emerald-200"
+                      : dark
+                        ? "text-zinc-400 hover:bg-white/[0.06] hover:text-white"
+                        : "text-zinc-600 hover:bg-black/[0.05] hover:text-zinc-900"
+                  }`}
+                >
+                  <Save className="h-3 w-3" />
+                  <span className="hidden sm:inline">Save</span>
+                </button>
+              )}
+
+              {file && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    let formatted = file.content;
+                    if (file.path.endsWith(".json")) {
+                      try {
+                        formatted = JSON.stringify(JSON.parse(file.content), null, 2) + "\n";
+                      } catch {
+                        onNotify("JSON has syntax errors — fix syntax before formatting.");
+                        return;
+                      }
+                    } else {
+                      formatted = file.content
+                        .replace(/\r\n/g, "\n")
+                        .split("\n")
+                        .map((l) => l.replace(/[ \t]+$/g, ""))
+                        .join("\n");
+                      if (!formatted.endsWith("\n")) formatted += "\n";
+                    }
+                    if (formatted !== file.content) {
+                      onUpdateFile(file.path, formatted);
+                      onNotify(`Formatted ${file.path.split("/").pop()}`);
+                    } else {
+                      onNotify("Already cleanly formatted");
+                    }
+                  }}
+                  title="Format document (Shift+Alt+F)"
+                  aria-label="Format document"
+                  className={`rounded-md p-1.5 cursor-pointer transition-colors ${
+                    dark
+                      ? "text-zinc-400 hover:bg-white/[0.06] hover:text-white"
+                      : "text-zinc-500 hover:bg-black/[0.05] hover:text-zinc-900"
+                  }`}
+                >
+                  <Wand2 className="h-3 w-3" />
+                </button>
+              )}
+
+              {file && Object.keys(files).length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const allPaths = Object.keys(files);
+                    setSplitCodeFilePath((prev) => {
+                      if (prev) return null;
+                      const other =
+                        (controlledOpenTabs ?? []).find((p: string) => p !== file.path && files[p] && !files[p].isBinary) ??
+                        allPaths.find((p: string) => p !== file.path && files[p] && !files[p].isBinary) ??
+                        file.path;
+                      return other;
+                    });
+                  }}
+                  title={splitCodeFilePath ? "Close split editor" : "Split editor side-by-side"}
+                  aria-label={splitCodeFilePath ? "Close split editor" : "Split editor side-by-side"}
+                  className={`hidden md:inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium cursor-pointer transition-colors ${
+                    splitCodeFilePath
+                      ? dark
+                        ? "bg-white/[0.12] text-white"
+                        : "bg-black/[0.08] text-zinc-950"
+                      : dark
+                        ? "text-zinc-400 hover:bg-white/[0.06] hover:text-white"
+                        : "text-zinc-600 hover:bg-black/[0.05] hover:text-zinc-900"
+                  }`}
+                >
+                  <Columns2 className="h-3 w-3" />
+                  <span>Split</span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -1578,6 +1692,11 @@ export function EditableCodeStage({
                         ? (oldPath, kind) => setRenamingTarget({ oldPath, kind, draft: oldPath })
                         : undefined
                     }
+                    onDuplicatePath={
+                      onDuplicatePath
+                        ? (srcPath) => onDuplicatePath(srcPath)
+                        : undefined
+                    }
                     onDeletePath={
                       onDeletePath ? (path, kind) => setDeletingTarget({ path, kind }) : undefined
                     }
@@ -1958,6 +2077,66 @@ export function EditableCodeStage({
                     onAskAgent={onRunAgentPrompt ?? onInsertToComposer}
                   />
                 )}
+              </div>
+            </div>
+          ) : file && splitCodeFilePath && files[splitCodeFilePath] && !files[splitCodeFilePath].isBinary ? (
+            <div className="grid h-full min-h-0 flex-1 grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-white/10">
+              <div className="min-h-0 flex flex-col overflow-hidden">
+                <CodeMirrorSurface
+                  filePath={file.path}
+                  value={file.content}
+                  dark={dark}
+                  jumpToLine={jumpToLine}
+                  externalFindOpen={editorFindOpen}
+                  onToggleFind={setEditorFindOpen}
+                  comments={activeFileComments}
+                  allProjectCommentCount={openProjectComments.length}
+                  onAddComment={handleAddInlineComment}
+                  onResolveComment={handleResolveInlineComment}
+                  onDeleteComment={handleDeleteInlineComment}
+                  onAskAgentSelection={handleAskAgentSelection}
+                  onPinSelectionToChat={onInsertToComposer}
+                  onSendAllCommentsToAgent={handleSendAllCommentsToAgent}
+                  onChange={(next) => onUpdateFile(file.path, next)}
+                />
+              </div>
+              <div className="min-h-0 flex flex-col overflow-hidden">
+                <div
+                  className={`flex h-8 shrink-0 items-center justify-between gap-2 border-b px-2.5 text-[11px] ${
+                    dark ? "border-white/[0.08] bg-[#101218] text-zinc-300" : "border-zinc-200 bg-zinc-50 text-zinc-700"
+                  }`}
+                >
+                  <select
+                    aria-label="Select right split file"
+                    value={splitCodeFilePath}
+                    onChange={(e) => setSplitCodeFilePath(e.target.value)}
+                    className={`min-w-0 max-w-[240px] truncate rounded border px-1.5 py-0.5 font-mono text-[11px] outline-none cursor-pointer ${
+                      dark ? "border-white/10 bg-[#0B0C0F] text-zinc-200" : "border-zinc-300 bg-white text-zinc-800"
+                    }`}
+                  >
+                    {Object.keys(files)
+                      .filter((p: string) => files[p] && !files[p].isBinary)
+                      .map((p: string) => (
+                        <option key={p} value={p}>
+                          {p}
+                        </option>
+                      ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => setSplitCodeFilePath(null)}
+                    aria-label="Close split editor"
+                    className="rounded p-1 opacity-70 hover:opacity-100 cursor-pointer"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+                <CodeMirrorSurface
+                  filePath={files[splitCodeFilePath].path}
+                  value={files[splitCodeFilePath].content}
+                  dark={dark}
+                  onChange={(next) => onUpdateFile(splitCodeFilePath, next)}
+                />
               </div>
             </div>
           ) : file ? (

@@ -232,7 +232,7 @@ export function FileIndexModal({
               Save file to project?
             </h2>
             <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
-              Index <span className="font-medium text-zinc-800 dark:text-zinc-200">{fileName}</span> so Gyra can reference it across future conversations in this project.
+              Index <span className="font-medium text-zinc-800 dark:text-zinc-200">{fileName}</span> so Vinsin can reference it across future conversations in this project.
             </p>
           </div>
         </div>
@@ -302,7 +302,7 @@ export function UpgradeModal({
                 id="upgrade-modal-title"
                 className="text-base font-semibold text-zinc-950 dark:text-zinc-50"
               >
-                {reason === "limit" ? "Free thread limit reached" : "Unlock SuperGyra 2.0"}
+                {reason === "limit" ? "Free thread limit reached" : "Unlock SuperVinsin 2.0"}
               </h2>
               <p className="text-xs text-zinc-500 dark:text-zinc-400">
                 Upgrade for unlimited conversations and deep reasoning.
@@ -321,7 +321,7 @@ export function UpgradeModal({
 
         <ul className="mt-4 space-y-2 border-t border-zinc-200 dark:border-zinc-800 pt-4 text-sm text-zinc-700 dark:text-zinc-300">
           <li>· Unlimited messages across all conversations</li>
-          <li>· Access to SuperGyra 2.0 deep reasoning engine</li>
+          <li>· Access to SuperVinsin 2.0 deep reasoning engine</li>
           <li>· Built-in image generation and editing</li>
           <li>· Priority execution on the 6-agent pipeline</li>
         </ul>
@@ -338,7 +338,7 @@ export function UpgradeModal({
             href="/upgrade"
             className="rounded-lg bg-[#1F5B7C] px-4 py-2 text-xs font-medium text-white hover:bg-[#184863] transition-colors"
           >
-            View SuperGyra plans
+            View SuperVinsin plans
           </Link>
         </div>
       </div>
@@ -373,7 +373,7 @@ export function TermsModal({
           </h2>
         </div>
         <p className="mt-3 text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
-          By using Gyra, you agree to our{" "}
+          By using Vinsin, you agree to our{" "}
           <Link href="/terms" className="text-[#1F5B7C] dark:text-[#7DD3FC] underline">
             Terms of Service
           </Link>{" "}
@@ -381,7 +381,7 @@ export function TermsModal({
           <Link href="/privacy" className="text-[#1F5B7C] dark:text-[#7DD3FC] underline">
             Privacy Policy
           </Link>
-          . Gyra is an AI assistant and may occasionally generate inaccurate outputs — always verify critical decisions.
+          . Vinsin is an AI assistant and may occasionally generate inaccurate outputs — always verify critical decisions.
         </p>
         <div className="mt-5 flex justify-end">
           <button
@@ -389,7 +389,7 @@ export function TermsModal({
             onClick={onAccept}
             className="rounded-lg bg-zinc-900 dark:bg-zinc-100 px-4 py-2 text-xs font-medium text-white dark:text-zinc-950 hover:opacity-90 transition-opacity"
           >
-            Continue to Gyra
+            Continue to Vinsin
           </button>
         </div>
       </div>

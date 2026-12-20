@@ -90,7 +90,7 @@ export default function ConsolePage() {
     }
   }, []);
 
-  // Connect to real main Gyra backend when authenticated
+  // Connect to real main Vinsin backend when authenticated
   useEffect(() => {
     let cancelled = false;
 
@@ -275,7 +275,7 @@ export default function ConsolePage() {
     }
 
     if (dataMode === "live" && !authToken) {
-      throw new Error("Sign in to your Gyra account to create live API keys.");
+      throw new Error("Sign in to your Vinsin account to create live API keys.");
     }
 
     const meta = getCategoryById(category);

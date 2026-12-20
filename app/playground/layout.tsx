@@ -1,23 +1,25 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Live Playground — Gyra",
+  title: "Live Playground — Vinsin",
   description:
-    "Test any Gyra API endpoint in real time. Paste a key, run requests, see responses — no account required.",
+    "Test any Vinsin API endpoint in real time. Paste a key, run requests, see responses — no account required.",
   alternates: { canonical: "https://gyra.ng/playground" },
   openGraph: {
-    title: "Gyra Live Playground",
+    title: "Vinsin Live Playground",
     description:
-      "Test any Gyra API endpoint in real time — media, chat, and network tools.",
+      "Test any Vinsin API endpoint in real time — media, chat, and network tools.",
     url: "https://gyra.ng/playground",
-    siteName: "Gyra",
+    siteName: "Vinsin",
     type: "website",
+    images: [{ url: "/og-vinsin.png", width: 1200, height: 630, alt: "Vinsin Live Playground" }],
   },
   twitter: {
     card: "summary_large_image",
-    title: "Gyra Live Playground",
+    title: "Vinsin Live Playground",
     description:
-      "Test any Gyra API endpoint in real time — media, chat, and network tools.",
+      "Test any Vinsin API endpoint in real time — media, chat, and network tools.",
+    images: ["/og-vinsin.png"],
   },
 };
 

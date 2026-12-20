@@ -170,7 +170,7 @@ export default function ApiCategorySection({
                   </div>
                   <div>
                     <p className="text-xs font-semibold text-white">
-                      {category.name.replace("Gyra ", "")}
+                      {category.name.replace("Vinsin ", "")}
                     </p>
                     <p className="text-[10px] text-zinc-500">
                       {category.tagline}

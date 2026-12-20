@@ -1,7 +1,7 @@
 /**
  * app/lib/coding/codeindex.ts
  *
- * Dependency-free code index for the Gyra workspace.
+ * Dependency-free code index for the Vinsin workspace.
  * Reads through ./sandbox only — no fs, no extra packages.
  */
 

@@ -58,14 +58,14 @@ const PRODUCTS: readonly ProductStory[] = [
   {
     id: "chat",
     code: "01",
-    name: "Gyra Chat",
+    name: "Vinsin Chat",
     shortName: "Chat",
     category: "Reasoning & 6-Agent Core",
     endpoint: "POST /api/v1/chat",
     sectionHref: "#chat",
     sectionLabel: "Chat Workbench",
     appHref: "/dashboard",
-    appLabel: "Open Gyra Chat",
+    appLabel: "Open Vinsin Chat",
     inputPrompt:
       "Write a Next.js App Router POST webhook handler with constant-time HMAC verification and per-IP rate limiting.",
     dropLabel: "HMAC webhook + rate limiter",
@@ -77,7 +77,7 @@ const PRODUCTS: readonly ProductStory[] = [
       },
       {
         stage: "02 · Orchestrate",
-        headline: "Escalated to SuperGyra 2.0 and 6-Agent Pipeline",
+        headline: "Escalated to SuperVinsin 2.0 and 6-Agent Pipeline",
         detail: "Scheduled Atlas → Orion → Architect → Forge → Sentinel → Mentor with strict TypeScript verification.",
       },
       {
@@ -90,24 +90,24 @@ const PRODUCTS: readonly ProductStory[] = [
       headline: "Upstream inference timeout intercepted (504)",
       detail: "Orchestrator caught stalled reasoning stream cleanly, preserved prompt context, and surfaced safe retry.",
     },
-    outputLabel: "Verified Handler · SuperGyra 2.0 + Sentinel QA",
+    outputLabel: "Verified Handler · SuperVinsin 2.0 + Sentinel QA",
     subEngines: [
-      { name: "Gyra 1.0", role: "Fast everyday reasoning & search" },
-      { name: "SuperGyra 2.0", role: "Deep multi-step architecture & code" },
+      { name: "Vinsin 1.0", role: "Fast everyday reasoning & search" },
+      { name: "SuperVinsin 2.0", role: "Deep multi-step architecture & code" },
       { name: "6-Agent Pipeline", role: "Atlas through Mentor QA handoff" },
     ],
   },
   {
     id: "image",
     code: "02",
-    name: "Gyra Image",
+    name: "Vinsin Image",
     shortName: "Image",
     category: "Synthesis & Geometry-Locked I2I",
     endpoint: "POST /api/fal/proxy",
     sectionHref: "#image",
     sectionLabel: "Image Darkroom",
     appHref: "/dashboard",
-    appLabel: "Open Gyra Image",
+    appLabel: "Open Vinsin Image",
     inputPrompt:
       "Shift exterior window light to blue-hour dusk and switch on the desk lamp at 2700K — preserve every object and angle.",
     dropLabel: "Relight studio to 2700K dusk",
@@ -119,7 +119,7 @@ const PRODUCTS: readonly ProductStory[] = [
       },
       {
         stage: "02 · Orchestrate",
-        headline: "Routed to Gyra Pro Ultra I2I with geometry lock active",
+        headline: "Routed to Vinsin Pro Ultra I2I with geometry lock active",
         detail: "Selected image-to-image relighting graph over text-only Flux to guarantee exact structural preservation.",
       },
       {
@@ -132,24 +132,24 @@ const PRODUCTS: readonly ProductStory[] = [
       headline: "Proxy input validation guard triggered (422)",
       detail: "Hardened /api/fal/proxy rejected malformed image payload before GPU dispatch, preserving user credits.",
     },
-    outputLabel: "Geometry-Locked Frame · Gyra Pro Ultra I2I",
+    outputLabel: "Geometry-Locked Frame · Vinsin Pro Ultra I2I",
     subEngines: [
       { name: "Flux Dev", role: "High-res text-to-image synthesis" },
-      { name: "Gyra Pro Ultra I2I", role: "Geometry-locked lighting & edits" },
+      { name: "Vinsin Pro Ultra I2I", role: "Geometry-locked lighting & edits" },
       { name: "Hardened Proxy", role: "Authenticated server-side delivery" },
     ],
   },
   {
     id: "video",
     code: "03",
-    name: "Gyra Video",
+    name: "Vinsin Video",
     shortName: "Video",
     category: "Cinematic 720p Studio Motion",
     endpoint: "POST /api/v1/video/generate",
     sectionHref: "#video",
     sectionLabel: "Video Studio",
     appHref: "/studio",
-    appLabel: "Open Gyra Studio",
+    appLabel: "Open Vinsin Studio",
     inputPrompt:
       "Reference Frame 001 + Slow cinematic drone glide across cable-stayed bridge over dark lagoon at twilight · 16:9.",
     dropLabel: "Lagos twilight aerial · 16:9",
@@ -167,7 +167,7 @@ const PRODUCTS: readonly ProductStory[] = [
       {
         stage: "03 · Execute",
         headline: "Synthesized 121 coherent frames at 720p · 24 fps",
-        detail: "Encoded twilight lagoon reflections and moving bridge traffic trails into Gyra Studio history.",
+        detail: "Encoded twilight lagoon reflections and moving bridge traffic trails into Vinsin Studio history.",
       },
     ],
     failNarrative: {
@@ -184,7 +184,7 @@ const PRODUCTS: readonly ProductStory[] = [
   {
     id: "api",
     code: "04",
-    name: "Gyra API",
+    name: "Vinsin API",
     shortName: "API",
     category: "OpenAI-Compat REST & Media",
     endpoint: "POST /api/v1/chat",
@@ -194,7 +194,7 @@ const PRODUCTS: readonly ProductStory[] = [
     appLabel: "Explore API Platform",
     inputPrompt:
       'POST /api/v1/chat · Authorization: Bearer $GYRA_KEY · { "model": "gyra-super2.0", "stream": true }',
-    dropLabel: "POST /api/v1/chat · SuperGyra",
+    dropLabel: "POST /api/v1/chat · SuperVinsin",
     stageNarratives: [
       {
         stage: "01 · Understand",
@@ -220,7 +220,7 @@ const PRODUCTS: readonly ProductStory[] = [
     subEngines: [
       { name: "OpenAI-Compat v1", role: "Drop-in /api/v1/chat completions" },
       { name: "Voice & Whisper", role: "/api/v1/voice & /api/v1/transcribe" },
-      { name: "Gyra Media API", role: "YouTube transcripts, TikTok & Spotify" },
+      { name: "Vinsin Media API", role: "YouTube transcripts, TikTok & Spotify" },
     ],
   },
 ] as const;
@@ -231,16 +231,16 @@ const CORE_BRIEFS: Record<
 > = {
   genvia: {
     kicker: "TIER 0 · GOVERNANCE & FOUNDATION",
-    title: "Genvia AI Company",
+    title: "Vinsin",
     summary:
-      "Parent AI research and engineering company governing model routing, safety policies, unified authentication, and shared multimodal infrastructure across Gyra.",
+      "Parent AI research and engineering company governing model routing, safety policies, unified authentication, and shared multimodal infrastructure across Vinsin.",
     tags: ["Model Governance", "Safety Policies", "Unified Auth", "Shared Compute"],
   },
   core: {
     kicker: "TIER 1 · CENTRAL INTELLIGENCE ENGINE",
-    title: "Gyra Intelligence Core",
+    title: "Vinsin Intelligence Core",
     summary:
-      "Single unified orchestration core powering Web Workspace, Android, Telegram (@GyraAi), and REST API v1 through Understand → Orchestrate → Execute.",
+      "Single unified orchestration core powering Web Workspace, Android, Telegram Bot, and REST API v1 through Understand → Orchestrate → Execute.",
     tags: ["Intent Router", "Context Grounding", "Guardrail Boundary", "Multi-Modal Bus"],
   },
   "stage-understand": {
@@ -254,7 +254,7 @@ const CORE_BRIEFS: Record<
     kicker: "STAGE 02 · ROUTING & GUARDRAILS",
     title: "02 · Orchestrate",
     summary:
-      "Selects Gyra 1.0, SuperGyra 2.0, the 6-Agent Pipeline, Flux Pro Ultra, or LTX-Video 13B while enforcing quota, rate-limit, and credit safety policies.",
+      "Selects Vinsin 1.0, SuperVinsin 2.0, the 6-Agent Pipeline, Flux Pro Ultra, or LTX-Video 13B while enforcing quota, rate-limit, and credit safety policies.",
     tags: ["Model Selector", "6-Agent Graph", "Quota & Fault Guard"],
   },
   "stage-execute": {
@@ -408,7 +408,7 @@ function drawOrbIcon(ctx: CanvasRenderingContext2D, n: CanvasNode, col: string, 
     ctx.arc(0, 0, 2 * s, 0, Math.PI * 2);
     ctx.fill();
   } else if (n.icon === "core") {
-    // Refined Gyra neural-G mark inside the central intelligence core
+    // Refined Vinsin neural-G mark inside the central intelligence core
     ctx.beginPath();
     ctx.arc(0, 0, 11.5 * s, Math.PI * 0.14, Math.PI * 1.82);
     ctx.stroke();
@@ -768,11 +768,11 @@ export function SynapticFlowHero({
 
       const nGenvia: CanvasNode = {
         id: "genvia",
-        label: "GENVIA",
+        label: "VINSIN",
         sub: "PARENT AI COMPANY",
         tier: 0,
         tierName: "GOVERNANCE · PARENT AI COMPANY",
-        desc: "Unified models, safety policies, and multimodal infrastructure behind Gyra.",
+        desc: "Unified models, safety policies, and multimodal infrastructure behind Vinsin.",
         icon: "crest",
         x: cx,
         y: compact ? 44 : 50,
@@ -785,11 +785,11 @@ export function SynapticFlowHero({
 
       const nCore: CanvasNode = {
         id: "core",
-        label: "GYRA CORE",
+        label: "VINSIN CORE",
         sub: "UNIFIED INTELLIGENCE ENGINE",
         tier: 1,
         tierName: "PLATFORM CORE · UNIFIED ROUTER",
-        desc: "Click to inspect Gyra Intelligence Core — orchestrating Chat, Image, Video & API.",
+        desc: "Click to inspect Vinsin Intelligence Core — orchestrating Chat, Image, Video & API.",
         icon: "core",
         x: cx,
         y: compact ? 136 : 154,
@@ -1001,7 +1001,7 @@ export function SynapticFlowHero({
       });
     };
 
-    // Main silky physics-driven fluid flow with Prompt Drop-In -> Gyra Core -> Stages -> Product -> Generators -> Wired Box!
+    // Main silky physics-driven fluid flow with Prompt Drop-In -> Vinsin Core -> Stages -> Product -> Generators -> Wired Box!
     dispatchFlowRef.current = (
       branchId: SynapticBranchId,
       leafName: string | null,
@@ -1049,7 +1049,7 @@ export function SynapticFlowHero({
 
       if (!nCore) return;
 
-      // Step 0: Sleek Chat/Prompt Capsule drops cleanly into Gyra Core!
+      // Step 0: Sleek Chat/Prompt Capsule drops cleanly into Vinsin Core!
       eng.promptDrop = {
         active: true,
         progress: 0,
@@ -1297,7 +1297,7 @@ export function SynapticFlowHero({
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Fade & compress smoothly as the capsule merges right into Gyra Core
+      // Fade & compress smoothly as the capsule merges right into Vinsin Core
       const scale = eased > 0.78 ? Math.max(0.2, 1 - (eased - 0.78) * 3.6) : 1;
       const alpha = eased < 0.12 ? eased / 0.12 : eased > 0.84 ? Math.max(0, (1 - eased) / 0.16) : 1;
 
@@ -1543,7 +1543,7 @@ export function SynapticFlowHero({
         ctx.arc(n.x, n.y, rr * (1.36 + n.energy * 0.2), 0, Math.PI * 2);
         ctx.fill();
 
-        // Single quiet precision calibration ring around Gyra Core
+        // Single quiet precision calibration ring around Vinsin Core
         if (n.id === "core") {
           ctx.save();
           ctx.translate(n.x, n.y);
@@ -1669,7 +1669,7 @@ export function SynapticFlowHero({
         }
       }
 
-      // 7. Render Active Prompt Drop Capsule gliding smoothly into Gyra Core
+      // 7. Render Active Prompt Drop Capsule gliding smoothly into Vinsin Core
       drawPromptDropCapsule();
 
       ctx.restore();
@@ -1865,7 +1865,7 @@ export function SynapticFlowHero({
     e.preventDefault();
     const text = customInput.trim();
     if (!text) return;
-    // Smartly classify which Gyra product handles the user's prompt
+    // Smartly classify which Vinsin product handles the user's prompt
     const lower = text.toLowerCase();
     let target: SynapticBranchId = activeBranchId ?? "chat";
     if (/(image|relight|photo|edit|design|poster|flux|dusk)/.test(lower)) target = "image";
@@ -1883,7 +1883,7 @@ export function SynapticFlowHero({
   if (!valid || Math.abs(now - ts) > 300_000) {
     return Response.json({ error: "unauthorized" }, { status: 401 });
   }
-  return Response.json({ ok: true, verifiedBy: "SuperGyra 2.0" });
+  return Response.json({ ok: true, verifiedBy: "SuperVinsin 2.0" });
 }`;
     try {
       await navigator.clipboard.writeText(snippet);
@@ -1906,7 +1906,7 @@ export function SynapticFlowHero({
     : isDone
       ? `VERIFIED · ${activeProduct?.name.toUpperCase() ?? "DELIVERED"}`
       : flowPhase === "drop"
-        ? "INBOUND PROMPT → GYRA CORE"
+        ? "INBOUND PROMPT → VINSIN CORE"
         : isRunning
           ? `ROUTING · ${activeProduct?.name.toUpperCase() ?? "FLOW"}`
           : "IDLE · STANDBY";
@@ -1934,7 +1934,7 @@ export function SynapticFlowHero({
   return (
     <div
       className={borderless ? "mt-0" : "mt-9 sm:mt-10"}
-      aria-label="Gyra Synaptic Neural Flow and Wired Execution Studio"
+      aria-label="Vinsin Synaptic Neural Flow and Wired Execution Studio"
     >
       {/* 1. UNOBSTRUCTED 21-ORB FLOATING NEURAL CANOPY + DOWNWARD TETHER WIRES */}
       <div
@@ -1951,7 +1951,7 @@ export function SynapticFlowHero({
           ref={canvasRef}
           data-testid="synaptic-canvas"
           className="block h-full w-full"
-          aria-label="Interactive Gyra Intelligence Tree wired downward into Execution Studio"
+          aria-label="Interactive Vinsin Intelligence Tree wired downward into Execution Studio"
         />
 
         {/* Quiet Floating Hover Tooltip (only visible when hovering an orb — zero permanent overlays) */}
@@ -2061,7 +2061,7 @@ export function SynapticFlowHero({
           {/* 4 Product Dispatch Tabs */}
           <div
             role="tablist"
-            aria-label="Dispatch Gyra Product Flow"
+            aria-label="Dispatch Vinsin Product Flow"
             className="grid w-full grid-cols-4 gap-1 border border-[#162636] bg-[#050B11] p-1 sm:inline-flex sm:w-auto sm:items-center"
           >
             {PRODUCTS.map((p) => {
@@ -2112,13 +2112,13 @@ export function SynapticFlowHero({
                   type="text"
                   value={customInput}
                   onChange={(e) => setCustomInput(e.target.value)}
-                  placeholder="Type a prompt to drop into Gyra Core (e.g. relight studio, webhook API)..."
-                  aria-label="Send a prompt into Gyra Core flow"
+                  placeholder="Type a prompt to drop into Vinsin Core (e.g. relight studio, webhook API)..."
+                  aria-label="Send a prompt into Vinsin Core flow"
                   className="min-w-0 flex-1 bg-transparent text-[12.5px] text-white placeholder-[#5B7285] focus:outline-none"
                 />
                 <button
                   type="submit"
-                  aria-label="Drop prompt into Gyra Core"
+                  aria-label="Drop prompt into Vinsin Core"
                   className="font-mono-tech inline-flex min-h-[30px] shrink-0 items-center gap-1.5 bg-[#1F5B7C] px-3 text-[10px] font-medium tracking-[0.1em] text-white uppercase transition-colors hover:bg-[#296E93] cursor-pointer"
                 >
                   <Send className="h-3 w-3" />
@@ -2153,12 +2153,12 @@ export function SynapticFlowHero({
                 <div className="mt-3.5 border border-[#162737] bg-[#050B11] px-3.5 py-2.5">
                   <div className="flex items-center justify-between gap-2 font-mono-tech text-[9.5px] tracking-[0.13em] text-[#5B9EC2] uppercase">
                     <span>{activeProduct ? `${activeProduct.name} Input` : "Architecture Standby"}</span>
-                    <span className="text-[#7E96AA]">{activeProduct?.endpoint ?? "GENVIA → GYRA CORE"}</span>
+                    <span className="text-[#7E96AA]">{activeProduct?.endpoint ?? "VINSIN → CORE ENGINE"}</span>
                   </div>
                   <p className="mt-1 text-[12.5px] leading-[1.48] text-[#E6F0F8]">
                     {activeProduct
                       ? activePromptText
-                      : "Flow paused in calm idle. Click any floating orb above, press Auto-Flow, or drop a prompt to watch it flow through Gyra Core."}
+                      : "Flow paused in calm idle. Click any floating orb above, press Auto-Flow, or drop a prompt to watch it flow through Vinsin Core."}
                   </p>
                 </div>
               )}
@@ -2176,7 +2176,7 @@ export function SynapticFlowHero({
                       {
                         stage: "02 · Orchestrate",
                         headline: "Model routing, 6-agent graph & guardrails",
-                        detail: "Selects Gyra 1.0, SuperGyra 2.0, Pro Ultra I2I, or LTX-Video 13B.",
+                        detail: "Selects Vinsin 1.0, SuperVinsin 2.0, Pro Ultra I2I, or LTX-Video 13B.",
                       },
                       {
                         stage: "03 · Execute",
@@ -2298,7 +2298,7 @@ export function SynapticFlowHero({
                   <div className="mb-3 flex items-center justify-between border-b border-white/10 pb-2 font-mono-tech text-[10px] text-[#9CC4DC]">
                     <span>
                       {flowPhase === "drop"
-                        ? "Dropping prompt into Gyra Core..."
+                        ? "Dropping prompt into Vinsin Core..."
                         : `Routing signal through ${activeProduct.name} generators -> optical intake...`}
                     </span>
                     <span className="gyra-cursor ml-2" aria-hidden="true" />
@@ -2328,7 +2328,7 @@ export function SynapticFlowHero({
                 ) : activeProduct.id === "chat" ? (
                   <div className="min-w-0">
                     <div className="mb-2 flex items-center justify-between font-mono-tech text-[10px] text-[#6D8599]">
-                      <span>webhook-handler.ts · SuperGyra 2.0</span>
+                      <span>webhook-handler.ts · SuperVinsin 2.0</span>
                       <button
                         type="button"
                         onClick={handleCopyCode}
@@ -2340,7 +2340,7 @@ export function SynapticFlowHero({
                     </div>
                     <pre
                       role="region"
-                      aria-label="Gyra Chat verified TypeScript output"
+                      aria-label="Vinsin Chat verified TypeScript output"
                       tabIndex={0}
                       className="max-w-full overflow-x-auto pb-1 font-mono-tech text-[10.5px] sm:text-[11px] leading-[1.62] text-[#D4E4F0] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#5B9EC2]"
                     >
@@ -2378,7 +2378,7 @@ export function SynapticFlowHero({
                         <source srcSet="/showcase/edit-after.webp" type="image/webp" />
                         <img
                           src="/showcase/edit-after.jpg"
-                          alt="Gyra Pro Ultra tungsten dusk edit"
+                          alt="Vinsin Pro Ultra tungsten dusk edit"
                           width={1200}
                           height={896}
                           loading="lazy"
@@ -2434,7 +2434,7 @@ export function SynapticFlowHero({
                 ) : (
                   <pre
                     role="region"
-                    aria-label="Gyra OpenAI-compatible API JSON response"
+                    aria-label="Vinsin OpenAI-compatible API JSON response"
                     tabIndex={0}
                     className="overflow-x-auto font-mono-tech text-[11px] leading-[1.62] text-[#D4E4F0] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#5B9EC2]"
                   >

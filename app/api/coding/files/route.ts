@@ -1,5 +1,5 @@
 // app/api/coding/route.ts
-// Gyra coding agent — streaming entry point.
+// Vinsin coding agent — streaming entry point.
 //
 // Design rules:
 // 1. Never die silently. Any failure is streamed back as a real message, so the
@@ -107,7 +107,7 @@ async function describeProject(sandbox: Sandbox): Promise<string> {
 
 function systemPrompt(projectSummary: string, mode: string): string {
   return [
-    "You are Forge, the coding agent inside Gyra's development environment.",
+    "You are Forge, the coding agent inside Vinsin's development environment.",
     "You operate on a real Linux sandbox. Every claim about the project must come from a tool result; never invent files, APIs, versions or test output.",
     "",
     "Working rules:",

@@ -93,7 +93,7 @@ export function DevShell({
         >
           <GyraMark size={28} />
           <span className="font-display text-[15px] font-semibold tracking-tight text-[#F4F4F5] whitespace-nowrap">
-            Gyra
+            Vinsin
           </span>
         </button>
         <button
@@ -185,22 +185,22 @@ export function DevShell({
 
         <div>
           <p className="px-2.5 mb-2 text-[11px] font-medium text-[#71717A]">
-            Gyra Platform
+            Vinsin Platform
           </p>
-          <nav aria-label="Main Gyra platform" className="space-y-0.5">
+          <nav aria-label="Main Vinsin platform" className="space-y-0.5">
             <a
               href="/"
               className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md text-[13.5px] font-medium text-[#A1A1AA] hover:text-[#F4F4F5] hover:bg-[#09090B] transition-colors whitespace-nowrap"
             >
               <ArrowLeft className="w-4 h-4 shrink-0 text-[#71717A]" strokeWidth={1.75} />
-              <span>Gyra Home</span>
+              <span>Vinsin Home</span>
             </a>
             <a
               href="/dashboard"
               className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md text-[13.5px] font-medium text-[#A1A1AA] hover:text-[#F4F4F5] hover:bg-[#09090B] transition-colors whitespace-nowrap"
             >
               <MessageSquare className="w-4 h-4 shrink-0 text-[#71717A]" strokeWidth={1.75} />
-              <span>Gyra Chat App</span>
+              <span>Vinsin Chat App</span>
             </a>
           </nav>
         </div>
@@ -242,7 +242,7 @@ export function DevShell({
             ? "Previewing clearly labeled demonstration analytics."
             : dataMode === "empty"
               ? "Inspecting clean zero-usage empty states."
-              : "Connected to live Gyra API endpoints."}
+              : "Connected to live Vinsin API endpoints."}
         </p>
       </div>
     </div>
@@ -289,7 +289,7 @@ export function DevShell({
 
             <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-[13px] min-w-0">
               <span className="text-[#71717A] whitespace-nowrap hidden sm:inline">
-                Gyra Platform
+                Vinsin Platform
               </span>
               <span className="text-[#3F3F46] hidden sm:inline" aria-hidden="true">
                 /

@@ -184,7 +184,7 @@ export default function ProjectsPage() {
             <div>
               <label className="block text-sm font-medium text-zinc-400 mb-2">Project Instructions (Optional)</label>
               <textarea 
-                placeholder="Add instructions about the tone, style, and persona you want Gyra to adopt."
+                placeholder="Add instructions about the tone, style, and persona you want Vinsin to adopt."
                 value={instructions}
                 onChange={(e) => setInstructions(e.target.value)}
                 rows={5}

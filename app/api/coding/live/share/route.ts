@@ -207,12 +207,12 @@ export async function POST(req: NextRequest) {
       try {
         const resend = new Resend(resendKey);
         const fromAddress =
-          process.env.RESEND_FROM_EMAIL?.trim() || "Gyra Workspaces <projects@updates.gyra.ng>";
+          process.env.RESEND_FROM_EMAIL?.trim() || "Vinsin Workspaces <projects@updates.gyra.ng>";
         const subjectPrefix = senderName ? `${senderName} shared` : "Workspace handoff:";
         const { data, error } = await resend.emails.send({
           from: fromAddress,
           to: parsedEmails.emails,
-          subject: `${subjectPrefix} ${projectName} (Gyra Workspace)`,
+          subject: `${subjectPrefix} ${projectName} (Vinsin Workspace)`,
           html: buildWorkspaceHandoffEmailHtml({
             projectName,
             projectSlug: slug,

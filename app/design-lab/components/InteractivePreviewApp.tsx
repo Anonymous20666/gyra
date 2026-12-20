@@ -9,6 +9,8 @@ import {
   FileCode2,
   Globe,
   Loader2,
+  Maximize2,
+  Minimize2,
   Monitor,
   Play,
   RefreshCw,
@@ -16,6 +18,7 @@ import {
   Square,
   Tablet,
   Terminal,
+  Wrench,
 } from "lucide-react";
 import { SandpackLivePreview } from "@/src/components/workspace/SandpackLivePreview";
 import type { VirtualFile } from "@/src/lib/demoTypes";
@@ -64,6 +67,13 @@ function safePreviewUrl(raw: string): string | null {
   }
 }
 
+interface PreviewTelemetryEvent {
+  id: string;
+  kind: "console_error" | "console_warn" | "runtime_error" | "network_error";
+  message: string;
+  ts: number;
+}
+
 export function InteractivePreviewApp({
   dark,
   accentClass,
@@ -74,6 +84,7 @@ export function InteractivePreviewApp({
   files = {},
   onOpenFile,
   onRunCommand,
+  onSendErrorToAgent,
 }: {
   dark: boolean;
   accentClass: string;
@@ -84,8 +95,10 @@ export function InteractivePreviewApp({
   files?: Record<string, WorkspaceFile>;
   onOpenFile?: (path: string) => void;
   onRunCommand?: (cmd: string) => void;
+  onSendErrorToAgent?: (prompt: string) => void;
 }) {
   const [viewport, setViewport] = useState<ViewportSize>("desktop");
+  const [fullscreen, setFullscreen] = useState(false);
   const [customUrl, setCustomUrl] = useState("");
   const [activeIframeUrl, setActiveIframeUrl] = useState<string | null>(null);
   const [selectedHtmlPath, setSelectedHtmlPath] = useState<string | null>(null);
@@ -95,6 +108,46 @@ export function InteractivePreviewApp({
   const [serverBusy, setServerBusy] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const [showLogs, setShowLogs] = useState(false);
+  const [showConsole, setShowConsole] = useState(false);
+  const [telemetryEvents, setTelemetryEvents] = useState<PreviewTelemetryEvent[]>([]);
+
+  // Capture live console.error, runtime exceptions, and failed fetch/XHR telemetry from the preview iframe
+  useEffect(() => {
+    const onMsg = (ev: MessageEvent) => {
+      const data = ev.data as {
+        type?: string;
+        kind?: PreviewTelemetryEvent["kind"];
+        message?: string;
+        ts?: number;
+      } | null;
+      if (!data || data.type !== "vinsin:preview_telemetry" || !data.message) return;
+      setTelemetryEvents((prev) =>
+        [
+          ...prev,
+          {
+            id: `pt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            kind: data.kind || "console_error",
+            message: String(data.message).slice(0, 800),
+            ts: data.ts || Date.now(),
+          },
+        ].slice(-40),
+      );
+    };
+    window.addEventListener("message", onMsg);
+    return () => window.removeEventListener("message", onMsg);
+  }, []);
+
+  // Auto hot-reload static HTML preview whenever workspace files change
+  const filesFingerprint = useMemo(
+    () =>
+      Object.values(files)
+        .map((f) => `${f.path}:${f.content.length}`)
+        .join("|"),
+    [files],
+  );
+  useEffect(() => {
+    setReloadNonce((n) => n + 1);
+  }, [filesFingerprint]);
 
   const cleanRoot =
     projectRootFolder && !projectRootFolder.includes("/srv/workspaces")
@@ -263,7 +316,15 @@ export function InteractivePreviewApp({
     serverState?.running && serverState.proxyPath ? serverState.proxyPath : null;
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div
+      className={
+        fullscreen
+          ? `fixed inset-0 z-[95] flex h-dvh w-screen flex-col ${
+              dark ? "bg-[#090A0D] text-zinc-100" : "bg-white text-zinc-900"
+            }`
+          : "flex h-full min-h-0 flex-col"
+      }
+    >
       {/* Preview chrome */}
       <div className={`flex h-10 shrink-0 items-center justify-between gap-2 border-b px-3 ${subBar}`}>
         <div className="flex min-w-0 items-center gap-2">
@@ -384,8 +445,23 @@ export function InteractivePreviewApp({
             </button>
           )}
 
+          {telemetryEvents.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowConsole((v) => !v)}
+              className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium cursor-pointer ${
+                showConsole
+                  ? "border-rose-500/45 bg-rose-500/15 text-rose-200"
+                  : "border-rose-500/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20"
+              }`}
+            >
+              <AlertTriangle className="h-3 w-3" />
+              <span className="tabular-nums">{telemetryEvents.length}</span>
+            </button>
+          )}
+
           <div
-            className={`hidden sm:flex items-center rounded-md border p-0.5 ${
+            className={`flex items-center rounded-md border p-0.5 ${
               dark ? "border-white/10 bg-black/40" : "border-zinc-200 bg-white"
             }`}
           >
@@ -415,9 +491,49 @@ export function InteractivePreviewApp({
             ))}
           </div>
 
+          {(serverProxyUrl || activeIframeUrl || (htmlEntry && buildRawWorkspaceUrl(projectSlug, htmlEntry.path))) && (
+            <a
+              href={
+                activeIframeUrl ||
+                serverProxyUrl ||
+                (selectedHtmlPath
+                  ? buildRawWorkspaceUrl(projectSlug, selectedHtmlPath)
+                  : htmlEntry
+                    ? buildRawWorkspaceUrl(projectSlug, htmlEntry.path)
+                    : "#")
+              }
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Open preview in new tab"
+              aria-label="Open preview in new tab"
+              className={`inline-flex items-center justify-center rounded-md border p-1.5 cursor-pointer transition-colors ${
+                dark
+                  ? "border-white/10 text-zinc-300 hover:bg-white/6 hover:text-white"
+                  : "border-zinc-200 text-zinc-700 hover:bg-zinc-100"
+              }`}
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+            </a>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setFullscreen((f) => !f)}
+            title={fullscreen ? "Exit fullscreen preview" : "Fullscreen preview"}
+            aria-label={fullscreen ? "Exit fullscreen preview" : "Fullscreen preview"}
+            className={`inline-flex items-center justify-center rounded-md border p-1.5 cursor-pointer transition-colors ${
+              dark
+                ? "border-white/10 text-zinc-300 hover:bg-white/6 hover:text-white"
+                : "border-zinc-200 text-zinc-700 hover:bg-zinc-100"
+            }`}
+          >
+            {fullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+          </button>
+
           <button
             type="button"
             onClick={() => {
+              setTelemetryEvents([]);
               setReloadNonce((n) => n + 1);
               void refreshServerStatus();
               onNotify("Refreshed live preview.");
@@ -433,6 +549,68 @@ export function InteractivePreviewApp({
           </button>
         </div>
       </div>
+
+      {/* Live Preview Console & Failed Network Requests Drawer */}
+      {showConsole && telemetryEvents.length > 0 && (
+        <div
+          data-testid="preview-console-drawer"
+          className={`max-h-44 shrink-0 overflow-y-auto border-b px-3.5 py-2 font-mono text-[11px] ${
+            dark
+              ? "border-rose-500/20 bg-[#120D10] text-rose-100"
+              : "border-rose-200 bg-rose-50 text-rose-950"
+          }`}
+        >
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <span className="font-sans text-[11px] font-medium">
+              Preview Console &amp; Network Diagnostics ({telemetryEvents.length})
+            </span>
+            <div className="flex items-center gap-1.5">
+              {onSendErrorToAgent && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const summary = telemetryEvents
+                      .slice(-8)
+                      .map((e) => `[${e.kind}] ${e.message}`)
+                      .join("\n");
+                    onSendErrorToAgent(
+                      `Investigate and fix these live preview console/network errors in ${projectSlug}:\n\n${summary}`,
+                    );
+                    setShowConsole(false);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-md border border-rose-400/40 bg-rose-500/20 px-2 py-0.5 font-sans text-[10.5px] font-medium text-rose-100 hover:bg-rose-500/30 cursor-pointer"
+                >
+                  <Wrench className="h-3 w-3" />
+                  <span>Fix with Agent</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setTelemetryEvents([]);
+                  setShowConsole(false);
+                }}
+                className="font-sans text-[10.5px] opacity-75 hover:opacity-100 cursor-pointer"
+              >
+                Clear
+              </button>
+            </div>
+          </div>
+          <div className="space-y-1">
+            {telemetryEvents.slice(-12).map((ev) => (
+              <div
+                key={ev.id}
+                className="flex items-start justify-between gap-2 rounded bg-black/20 px-2 py-1"
+              >
+                <span className="break-words">
+                  <span className="mr-1.5 uppercase text-[9.5px] opacity-70">{ev.kind.replace("_", " ")}</span>
+                  {ev.message}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Restrained Suspended Preview / Sandbox Notice (20m inactivity policy) */}
       {(serverState?.lifecycleState === "suspended" ||
@@ -564,7 +742,17 @@ export function InteractivePreviewApp({
             />
           ) : hasReactEntry ? (
             <div className="flex-1 min-h-0 overflow-hidden">
-              <SandpackLivePreview files={sandpackFiles} />
+              <SandpackLivePreview
+                files={sandpackFiles}
+                onFixWithAi={
+                  onSendErrorToAgent
+                    ? (errMsg) =>
+                        onSendErrorToAgent(
+                          `Fix this live preview error in ${projectSlug}:\n\n${errMsg}`,
+                        )
+                    : undefined
+                }
+              />
             </div>
           ) : (
             <div className="p-5 sm:p-6 space-y-5 overflow-y-auto">
@@ -580,7 +768,7 @@ export function InteractivePreviewApp({
                   <p className={`mt-1 text-xs ${muted}`}>
                     No active web server or <code className="font-mono">index.html</code> is running yet in{" "}
                     <code className="font-mono">{cleanRoot}</code>. Click{" "}
-                    <strong>Start Server</strong> above or ask Gyra to build and preview an application.
+                    <strong>Start Server</strong> above or ask Vinsin to build and preview an application.
                   </p>
                 </div>
 

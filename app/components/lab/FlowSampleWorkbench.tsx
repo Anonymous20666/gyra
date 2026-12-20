@@ -21,9 +21,9 @@ const MODE_SCRIPTS: Record<WorkbenchMode, ModeScript> = {
     tab: "CHAT · 6-AGENT",
     host: "gyra-core-7f2a",
     region: "los-01",
-    statusNote: "SUPERGYRA 2.0 · 6-AGENT VERIFIED",
+    statusNote: "SUPERVINSIN 2.0 · 6-AGENT VERIFIED",
     lines: [
-      { prefix: "$", text: "gyra run --model supergyra-2.0 --agents 6", tone: "dim" },
+      { prefix: "$", text: "vinsin run --model supervinsin-2.0 --agents 6", tone: "dim" },
       { prefix: "✓", text: "atlas: analyzed HMAC timingSafeEqual & 300s skew guard", tone: "ok" },
       { prefix: "✓", text: "architect: designed raw-buffer verifier + token bucket", tone: "ok" },
       { prefix: "forge>", text: "write app/api/webhook/route.ts +84 lines", tone: "accent" },
@@ -38,7 +38,7 @@ const MODE_SCRIPTS: Record<WorkbenchMode, ModeScript> = {
     region: "lhr-01",
     statusNote: "GEOMETRY-LOCKED I2I · 1440×1080",
     lines: [
-      { prefix: "$", text: "gyra image edit --engine pro-ultra --lock-geometry", tone: "dim" },
+      { prefix: "$", text: "vinsin image edit --engine pro-ultra --lock-geometry", tone: "dim" },
       { prefix: "✓", text: "proxy: authenticated via hardened /api/fal/proxy", tone: "ok" },
       { prefix: "depth>", text: "extracted 16-bit surface normals & camera frustum", tone: "accent" },
       { prefix: "relight>", text: "shifting window sky -> blue-hour dusk (5200K -> 2700K)", tone: "accent" },
@@ -53,7 +53,7 @@ const MODE_SCRIPTS: Record<WorkbenchMode, ModeScript> = {
     region: "jfk-01",
     statusNote: "LTX-VIDEO 13B · 720P · 24 FPS",
     lines: [
-      { prefix: "$", text: "gyra video queue --model ltx-13b --aspect 16:9 --frames 121", tone: "dim" },
+      { prefix: "$", text: "vinsin video queue --model ltx-13b --aspect 16:9 --frames 121", tone: "dim" },
       { prefix: "✓", text: "anchor: locked Frame 001 obsidian headset rim-light", tone: "ok" },
       { prefix: "motion>", text: "trajectory: slow 18° macro dolly with steel-blue rim", tone: "accent" },
       { prefix: "diffuse>", text: "temporal consistency pass · 24 fps · 0 flicker spikes", tone: "code" },
@@ -116,7 +116,7 @@ export function FlowSampleWorkbench({ palette }: { palette: LabPalette }) {
     return () => window.clearTimeout(t);
   }, [visibleLineCount, script.lines.length, paused]);
 
-  // Real-time Bayer 4x4 Ordered-Dither Pixel Wipe Canvas (like E2B hero right pane, tailored to Gyra!)
+  // Real-time Bayer 4x4 Ordered-Dither Pixel Wipe Canvas (like E2B hero right pane, tailored to Vinsin!)
   useEffect(() => {
     const canvas = canvasRef.current;
     const container = containerRef.current;
@@ -243,7 +243,7 @@ export function FlowSampleWorkbench({ palette }: { palette: LabPalette }) {
           <span className="font-bold text-white">Every medium.</span>
         </h2>
         <p className="mt-5 max-w-[44ch] text-[15.5px] leading-[1.6] text-[#9AA6B2]">
-          Gyra runs your reasoning agents, geometry-locked image edits, 720p video renders, and
+          Vinsin runs your reasoning agents, geometry-locked image edits, 720p video renders, and
           OpenAI-compatible APIs on one engineered core.
         </p>
 
@@ -426,7 +426,7 @@ return Response.json({ ok: true });`}</code>
                   >
                     <img
                       src="/showcase/edit-after.webp"
-                      alt="Gyra Pro Ultra 2700K dusk relight"
+                      alt="Vinsin Pro Ultra 2700K dusk relight"
                       className="h-full w-full object-cover"
                     />
                   </div>

@@ -53,7 +53,7 @@ export interface StudioEngineState {
 
   // Auth, subscription & credits (real backend)
   isAuthenticated: boolean;
-  isSuperGyra: boolean;
+  isSuperVinsin: boolean;
   creditsUsd: number;
   creditSummary: ReturnType<typeof computeCreditSummary>;
   accountLoading: boolean;
@@ -80,7 +80,7 @@ export interface StudioEngineState {
 
 /**
  * Single shared Studio state & API hook used by both Concept A and Concept B.
- * Connects directly to existing Gyra backend routes:
+ * Connects directly to existing Vinsin backend routes:
  * - GET  /api/v1/video/templates
  * - GET  /api/v1/subscription/status
  * - GET  /api/v1/video/history
@@ -105,7 +105,7 @@ export function useStudioEngine(): StudioEngineState {
   const [referenceName, setReferenceName] = useState<string | null>(null);
 
   const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [isSuperGyra, setIsSuperGyra] = useState(false);
+  const [isSuperVinsin, setIsSuperVinsin] = useState(false);
   const [creditsUsd, setCreditsUsd] = useState(0);
   const [accountLoading, setAccountLoading] = useState(true);
 
@@ -240,7 +240,7 @@ export function useStudioEngine(): StudioEngineState {
         if (active && subRes.ok) {
           const subData = await subRes.json();
           setCreditsUsd(Number(subData?.creditsUsd || 0));
-          setIsSuperGyra(Boolean(subData?.isSuperGyra));
+          setIsSuperVinsin(Boolean(subData?.isSuperVinsin));
         }
 
         if (active && histRes.ok) {
@@ -374,7 +374,7 @@ export function useStudioEngine(): StudioEngineState {
 
       if (!isSupabaseConfigured) {
         setError(
-          "Live generation requires a signed-in Gyra account with Supabase & fal.ai configured. Use Interactive Preview to inspect the render workflow safely."
+          "Live generation requires a signed-in Vinsin account with Supabase & fal.ai configured. Use Interactive Preview to inspect the render workflow safely."
         );
         return;
       }
@@ -383,7 +383,7 @@ export function useStudioEngine(): StudioEngineState {
       const token = sessionData.session?.access_token;
       if (!token) {
         setError(
-          "Sign in to your Gyra account to run a live $2.00 render, or click Interactive Preview to test the workflow states without charging credits."
+          "Sign in to your Vinsin account to run a live $2.00 render, or click Interactive Preview to test the workflow states without charging credits."
         );
         return;
       }
@@ -536,7 +536,7 @@ export function useStudioEngine(): StudioEngineState {
         )
       );
       setGenerating(false);
-      setNotice("Demo preview complete. Sign in with SuperGyra to run live 720p renders.");
+      setNotice("Demo preview complete. Sign in with SuperVinsin to run live 720p renders.");
     }, 2200);
   }, [aspectRatio, generating, prompt, referencePreview, selectedTemplate, workflow]);
 
@@ -580,7 +580,7 @@ export function useStudioEngine(): StudioEngineState {
     useSampleReferencePhoto,
     clearReferencePhoto,
     isAuthenticated,
-    isSuperGyra,
+    isSuperVinsin,
     creditsUsd,
     creditSummary,
     accountLoading,

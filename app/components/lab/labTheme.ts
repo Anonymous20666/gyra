@@ -16,7 +16,7 @@ export interface LabPalette {
 export const LAB_PALETTES: Record<LabAccentId, LabPalette> = {
   steel: {
     id: "steel",
-    label: "Gyra Steel Blue",
+    label: "Vinsin Steel Blue",
     solid: "#1F5B7C",
     solidHover: "#2A7299",
     bright: "#5B9EC2",

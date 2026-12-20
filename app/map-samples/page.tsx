@@ -38,7 +38,7 @@ const SAMPLES: { id: SampleId; label: string; shortDesc: string }[] = [
 ];
 
 const CAPABILITY_STRIP = [
-  "Gyra 1.0 & SuperGyra 2.0",
+  "Vinsin 1.0 & SuperVinsin 2.0",
   "6-Agent Pipeline",
   "Pro Ultra Image Edit",
   "LTX-Video 720p Studio",
@@ -77,7 +77,7 @@ function MapSamplesInner() {
   };
 
   const copyQuickCurl = async () => {
-    const cmd = `curl -X POST https://gyra.ng/api/v1/chat -H "Authorization: Bearer $GYRA_API_KEY" -H "Content-Type: application/json" -d '{"model":"gyra-super2.0","messages":[{"role":"user","content":"Hello Gyra"}]}'`;
+    const cmd = `curl -X POST https://gyra.ng/api/v1/chat -H "Authorization: Bearer $GYRA_API_KEY" -H "Content-Type: application/json" -d '{"model":"gyra-super2.0","messages":[{"role":"user","content":"Hello Vinsin"}]}'`;
     try {
       await navigator.clipboard.writeText(cmd);
     } catch {
@@ -177,12 +177,12 @@ function MapSamplesInner() {
         </div>
       </div>
 
-      {/* Real Gyra Navbar */}
+      {/* Real Vinsin Navbar */}
       <div className="relative z-40">
         <Navbar isAuthenticated={false} />
       </div>
 
-      {/* Real Gyra Landing Page Main Content */}
+      {/* Real Vinsin Landing Page Main Content */}
       <main id="main-content" className="relative z-10">
         <section
           className={`border-b border-[#1F1F1F] ${
@@ -213,7 +213,7 @@ function MapSamplesInner() {
                 </h1>
 
                 <p className="mt-3.5 max-w-[58ch] text-[14.5px] leading-[1.55] text-[#B8C4CE] sm:text-[16px]">
-                  Gyra unites conversational reasoning, precision image generation and editing,
+                  Vinsin unites conversational reasoning, precision image generation and editing,
                   cinematic video studio workflows, and OpenAI-compatible APIs on one engineered
                   platform.
                 </p>
@@ -223,7 +223,7 @@ function MapSamplesInner() {
                     href="/dashboard"
                     className="font-mono-tech inline-flex min-h-[42px] shrink-0 items-center justify-center whitespace-nowrap bg-[#1F5B7C] px-6 text-[12px] font-medium tracking-[0.1em] text-white uppercase transition-colors duration-150 hover:bg-[#296E93] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white"
                   >
-                    Start with Gyra
+                    Start with Vinsin
                   </a>
                   <a
                     href="/api"
@@ -261,17 +261,17 @@ function MapSamplesInner() {
                     Live Execution Telemetry · Interactive Architecture
                   </p>
                   <h2 className="font-display mt-2 text-[clamp(1.65rem,2.8vw,2.4rem)] font-bold leading-[1.02] tracking-[-0.015em] text-white uppercase">
-                    Watch Gyra route a live prompt across every modality
+                    Watch Vinsin route a live prompt across every modality
                   </h2>
                   <p className="mt-2 max-w-[56ch] text-[14px] leading-[1.55] text-[#8E9EAB]">
-                    Hover any node or drop a custom prompt below to inspect how Genvia Core
+                    Hover any node or drop a custom prompt below to inspect how Vinsin Core
                     orchestrates Chat, Image, Video, and API execution in real time.
                   </p>
                 </div>
               </>
             )}
 
-            {/* Real Gyra Synaptic Live Intelligence Flow */}
+            {/* Real Vinsin Synaptic Live Intelligence Flow */}
             <SynapticFlowHero />
 
             {/* Clean Unboxed Platform Capability Index */}
@@ -290,7 +290,7 @@ function MapSamplesInner() {
           </div>
         </section>
 
-        {/* Remaining Real Gyra Sections — subtly translucent in Sample 1 so the scrolling live world map shines through */}
+        {/* Remaining Real Vinsin Sections — subtly translucent in Sample 1 so the scrolling live world map shines through */}
         <div
           className={
             isPageBg

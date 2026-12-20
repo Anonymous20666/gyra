@@ -231,7 +231,7 @@ export async function verifyMainGyraUserFromRequest(
 
 /**
  * When running on Vercel Serverless (`gyra.ng`), transparently bridges `/api/coding/*`
- * requests (after verifying the user's `gyra.ng` login!) to the dedicated Gyra Cloud
+ * requests (after verifying the user's `gyra.ng` login!) to the dedicated Vinsin Cloud
  * Coding Runtime (`https://gyra-gay.duckdns.org`) so `gyra.ng` automatically uses the
  * live models, API tokens, persistent Linux sandboxes, preview ports, and Cloud Browser.
  * Falls back cleanly to local serverless execution if the remote runtime is unreachable.
@@ -374,7 +374,7 @@ export async function guardCodingRoute(
 
   const loginEnforced = isMainProjectLoginEnforced(req);
 
-  // 2. Main Gyra Supabase Authenticated User (synced with /login, /dashboard, /projects)
+  // 2. Main Vinsin Supabase Authenticated User (synced with /login, /dashboard, /projects)
   const verifiedUser = await verifyMainGyraUserFromRequest(req);
   if (verifiedUser) {
     const bridgedResp = await maybeBridgeToCloudRuntime(req);
@@ -483,8 +483,8 @@ export async function guardCodingRoute(
         ok: false,
         code: loginEnforced ? "login_required" : "unauthorized_workspace_request",
         error: loginEnforced
-          ? "Sign in to your Gyra account to use the Gyra Coding Workspace."
-          : "Workspace authentication required. Open /coding in Gyra or provide a valid session token.",
+          ? "Sign in to your Vinsin account to use the Vinsin Coding Workspace."
+          : "Workspace authentication required. Open /coding in Vinsin or provide a valid session token.",
       },
       { status: 401 },
     ),

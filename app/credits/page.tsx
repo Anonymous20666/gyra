@@ -121,7 +121,7 @@ export default function CreditsPage() {
       <div className="relative z-10 border-b border-zinc-800/50 px-6 py-4 flex items-center justify-between sticky top-0 bg-black/80 backdrop-blur">
         <Link href="/" className="flex items-center gap-3">
           <Logo size={26} animated={false} />
-          <span className="font-bold tracking-widest text-sm">GYRA</span>
+          <span className="font-bold tracking-widest text-sm">VINSIN</span>
           <span className="text-zinc-600 text-xs tracking-widest">CREDITS</span>
         </Link>
         <Link

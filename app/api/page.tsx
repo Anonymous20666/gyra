@@ -14,7 +14,7 @@ const QUICKSTART_SNIPPET = `const res = await fetch("https://gyra.ng/api/v1/chat
     "Authorization": "Bearer gyra_xxxxx",
   },
   body: JSON.stringify({
-    messages: [{ role: "user", content: "Hello Gyra!" }],
+    messages: [{ role: "user", content: "Hello Vinsin!" }],
   }),
 });
 
@@ -43,7 +43,7 @@ export default function ApiPage() {
       <nav className="relative z-30 flex items-center justify-between px-6 md:px-12 py-5 border-b border-white/5 backdrop-blur-sm bg-black/40 sticky top-0">
         <Link href="/" className="flex items-center gap-3">
           <Logo size={28} animated={false} />
-          <span className="font-bold tracking-widest text-sm">GYRA</span>
+          <span className="font-bold tracking-widest text-sm">VINSIN</span>
           <span className="text-zinc-600 text-xs tracking-widest">API</span>
         </Link>
 
@@ -54,7 +54,7 @@ export default function ApiPage() {
               href={`#${c.id}`}
               className="hover:text-white transition-colors flex items-center gap-2"
             >
-              {c.name.replace("Gyra ", "").replace(" API", "")}
+              {c.name.replace("Vinsin ", "").replace(" API", "")}
               {c.status === "live" ? (
                 <span className="w-1.5 h-1.5 rounded-full bg-green-400 animate-pulse" />
               ) : (
@@ -115,7 +115,7 @@ export default function ApiPage() {
         <div className="relative z-10 max-w-6xl mx-auto px-6 md:px-12 py-24 w-full">
           <div className="max-w-3xl">
             <p className="text-xs tracking-[0.4em] text-white/50 uppercase mb-8">
-              The Gyra Developer Platform
+              The Vinsin Developer Platform
             </p>
 
             <h1 className="text-5xl md:text-7xl lg:text-8xl font-bold tracking-tighter leading-[0.95] mb-8 text-white drop-shadow-[0_4px_30px_rgba(0,0,0,0.6)]">
@@ -229,7 +229,7 @@ export default function ApiPage() {
       <section className="relative z-10 border-t border-white/5 max-w-6xl mx-auto px-6 md:px-12 py-24">
         <div className="text-center mb-16">
           <p className="text-xs tracking-[0.3em] text-zinc-500 uppercase mb-4">
-            The Gyra Ecosystem
+            The Vinsin Ecosystem
           </p>
           <h2 className="text-3xl md:text-5xl font-bold tracking-tighter max-w-2xl mx-auto leading-tight">
             One intelligence layer.
@@ -352,7 +352,7 @@ export default function ApiPage() {
         <div className="max-w-6xl mx-auto px-6 md:px-12">
           <div className="text-center mb-16">
             <p className="text-xs tracking-[0.3em] text-zinc-500 uppercase mb-4">
-              Why developers choose Gyra
+              Why developers choose Vinsin
             </p>
             <h2 className="text-3xl md:text-4xl font-bold tracking-tighter">
               Built for builders.
@@ -439,7 +439,7 @@ export default function ApiPage() {
       <section className="relative z-10 border-t border-white/5 py-24">
         <div className="max-w-3xl mx-auto px-6 md:px-12 text-center">
           <h2 className="text-3xl md:text-4xl font-bold tracking-tighter leading-tight mb-6">
-            Start building with Gyra.
+            Start building with Vinsin.
           </h2>
           <p className="text-zinc-400 mb-10 leading-relaxed">
             Get your free API key in 30 seconds. No credit card required.
@@ -467,7 +467,7 @@ export default function ApiPage() {
           <div className="flex items-center gap-3">
             <Logo size={24} animated={false} />
             <div>
-              <p className="font-bold tracking-widest text-xs">GYRA</p>
+              <p className="font-bold tracking-widest text-xs">VINSIN</p>
               <p className="text-[10px] text-zinc-600 tracking-wider">
                 INTELLIGENCE, SIMPLIFIED.
               </p>
@@ -500,7 +500,7 @@ export default function ApiPage() {
           </div>
         </div>
         <p className="mt-8 text-[11px] text-zinc-700 text-center">
-          © 2026 Gyra · Genvia AI Company. All rights reserved.
+          © 2026 Vinsin · Vinsin. All rights reserved.
         </p>
       </footer>
     </main>

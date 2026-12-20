@@ -88,7 +88,7 @@ export function validateApiKeyForEndpoint(
     return {
       valid: true,
       level: "ok",
-      message: "Connected to your signed-in Gyra session",
+      message: "Connected to your signed-in Vinsin session",
     };
   }
 
@@ -96,7 +96,7 @@ export function validateApiKeyForEndpoint(
     return {
       valid: true,
       level: "ok",
-      message: `Using active ${endpoint.requiredKeyPrefix ?? "Gyra"} account key (resolved server-side)`,
+      message: `Using active ${endpoint.requiredKeyPrefix ?? "Vinsin"} account key (resolved server-side)`,
     };
   }
 
@@ -107,7 +107,7 @@ export function validateApiKeyForEndpoint(
       level: "empty",
       message:
         endpoint.authType === "session-token"
-          ? "Sign in or paste a Gyra session token / AI key to execute live requests."
+          ? "Sign in or paste a Vinsin session token / AI key to execute live requests."
           : `Select an active ${endpoint.requiredKeyPrefix ?? "gyra_"} key or paste a full secret key.`,
     };
   }
@@ -142,7 +142,7 @@ export function validateApiKeyForEndpoint(
       return {
         valid: false,
         level: "warning",
-        message: "Key appears shorter than standard 40+ character Gyra credentials.",
+        message: "Key appears shorter than standard 40+ character Vinsin credentials.",
       };
     }
   }

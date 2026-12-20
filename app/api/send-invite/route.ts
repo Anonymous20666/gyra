@@ -19,7 +19,7 @@ export async function POST(req: Request) {
     const projectLink = `${baseUrl}/project/${projectId}`;
 
     const { data, error } = await getResend().emails.send({
-      from: "Gyra Projects <projects@updates.gyra.ng>", 
+      from: "Vinsin Projects <projects@updates.gyra.ng>", 
       to: [email],
       subject: `You've been invited to collaborate on ${projectName}`,
       html: `
@@ -44,7 +44,7 @@ a{text-decoration:none;}
 </style>
 </head>
 <body style="margin:0;padding:0;background:#e7edf3;">
-<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;mso-hide:all;">A formal invitation to collaborate on a Gyra project.</div>
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;mso-hide:all;">A formal invitation to collaborate on a Vinsin project.</div>
 
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#e7edf3" style="width:100%;background:#e7edf3;">
 <tr><td align="center" style="padding:40px 10px;">
@@ -56,9 +56,9 @@ a{text-decoration:none;}
       <td valign="middle"><table role="presentation"><tr>
         <td valign="middle">
           <!-- Logo Image -->
-          <img src="https://gyra.ng/gyra-logo.png" alt="Gyra" width="32" height="32" style="display:block;border-radius:8px;">
+          <img src="https://gyra.ng/gyra-logo.png" alt="Vinsin" width="32" height="32" style="display:block;border-radius:8px;">
         </td>
-        <td valign="middle" style="padding-left:12px;font-family:Arial,sans-serif;font-size:22px;font-weight:800;letter-spacing:-0.5px;color:#ffffff;">Gyra
+        <td valign="middle" style="padding-left:12px;font-family:Arial,sans-serif;font-size:22px;font-weight:800;letter-spacing:-0.5px;color:#ffffff;">Vinsin
         </td>
       </tr></table></td>
       <td align="right" valign="middle" style="font-family:Arial,sans-serif;font-size:10px;font-weight:bold;letter-spacing:1.5px;color:#5ce4fa;text-transform:uppercase;">
@@ -78,7 +78,7 @@ a{text-decoration:none;}
     </h1>
 
     <p style="margin:0 0 24px 0;font-family:Arial,sans-serif;font-size:15px;line-height:26px;color:#a1a1aa;">
-      Hello, you have been granted access to a private project on Gyra. Click the button below to open the workspace, review the attached files, and start chatting with the AI.
+      Hello, you have been granted access to a private project on Vinsin. Click the button below to open the workspace, review the attached files, and start chatting with the AI.
     </p>
 
     <!-- Project Card -->
@@ -105,10 +105,10 @@ a{text-decoration:none;}
 
   <!-- Footer -->
   <tr><td align="center" class="pad" style="padding:32px 40px;background:#09090b;border-top:1px solid #18181b;">
-    <div style="font-family:Arial,sans-serif;font-size:14px;font-weight:bold;color:#ffffff;margin-bottom:6px;">Gyra</div>
+    <div style="font-family:Arial,sans-serif;font-size:14px;font-weight:bold;color:#ffffff;margin-bottom:6px;">Vinsin</div>
     <div style="font-family:Arial,sans-serif;font-size:11px;color:#71717a;margin-bottom:16px;">Intelligence, Simplified.</div>
     <div style="font-family:Arial,sans-serif;font-size:11px;color:#52525b;">
-      © ${new Date().getFullYear()} Genvia AI Company. All rights reserved.
+      © ${new Date().getFullYear()} Vinsin. All rights reserved.
     </div>
   </td></tr>
 

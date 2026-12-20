@@ -20,11 +20,11 @@ function buildRuntime() {
     ? new BuiltInAgent({
         model: modelSpec,
         prompt:
-          "You are Gyra, an autonomous AI coding agent operating inside isolated VPS workspaces with AG-UI and browser-use CDP tools.",
+          "You are Vinsin, an autonomous AI coding agent operating inside isolated VPS workspaces with AG-UI and browser-use CDP tools.",
       })
     : ({
         agentId: "default",
-        description: "Gyra AG-UI Local Coding Agent",
+        description: "Vinsin AG-UI Local Coding Agent",
       } as unknown as BuiltInAgent);
 
   const runtime = new CopilotRuntime({

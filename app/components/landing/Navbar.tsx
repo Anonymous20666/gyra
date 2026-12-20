@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Menu, Monitor, Moon, Sun, X } from "lucide-react";
 import { resolveGyraRoute } from "../../lib/landingSimulations";
 import { useTheme, type ThemeMode } from "../ThemeProvider";
-import { GyraLogoMark } from "./GyraLogoMark";
+import { VinsinLockup } from "../VinsinBrand";
 
 export interface NavbarProps {
   isAuthenticated?: boolean;
@@ -52,13 +52,10 @@ export function Navbar({ isAuthenticated = false, routeBase = "" }: NavbarProps)
         {/* Zone 1: Brand mark */}
         <a
           href={resolveGyraRoute("/", routeBase)}
-          className="flex shrink-0 items-center gap-2.5 whitespace-nowrap focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#1F5B7C] dark:focus-visible:ring-[#5B9EC2]"
-          aria-label="Gyra Home"
+          className="flex shrink-0 items-center whitespace-nowrap focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#1F5B7C] dark:focus-visible:ring-[#5B9EC2]"
+          aria-label="Vinsin Home"
         >
-          <GyraLogoMark size={40} />
-          <span className="font-display text-[22px] font-bold tracking-[0.07em] text-[#0B1218] uppercase dark:text-white">
-            Gyra
-          </span>
+          <VinsinLockup size="md" markSize={28} tone="auto" />
         </a>
 
         {/* Zone 2: Concise single-line navigation links */}
@@ -122,7 +119,7 @@ export function Navbar({ isAuthenticated = false, routeBase = "" }: NavbarProps)
             href={primaryHref}
             className="font-mono-tech inline-flex shrink-0 items-center justify-center whitespace-nowrap bg-[#0B1218] px-4 py-2 text-[12px] font-medium tracking-[0.08em] text-white uppercase transition-colors duration-150 hover:bg-[#1B587A] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#1F5B7C] dark:bg-white dark:text-black dark:hover:bg-[#E5E5E5] dark:focus-visible:ring-[#5B9EC2]"
           >
-            {isAuthenticated ? "Dashboard" : "Open Gyra"}
+            {isAuthenticated ? "Dashboard" : "Open Vinsin"}
           </a>
         </div>
 
@@ -214,7 +211,7 @@ export function Navbar({ isAuthenticated = false, routeBase = "" }: NavbarProps)
                 isAuthenticated ? "col-span-2" : ""
               }`}
             >
-              {isAuthenticated ? "Dashboard" : "Open Gyra"}
+              {isAuthenticated ? "Dashboard" : "Open Vinsin"}
             </a>
           </div>
         </div>

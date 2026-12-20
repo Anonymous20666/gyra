@@ -260,7 +260,7 @@ export function ResponseInspector({
               Response Inspector Ready
             </h3>
             <p className="mt-1.5 text-[13px] text-[#A1A1AA] max-w-sm leading-relaxed">
-              Enter your Gyra API key and click <strong className="text-[#E4E4E7]">Run Request</strong>{" "}
+              Enter your Vinsin API key and click <strong className="text-[#E4E4E7]">Run Request</strong>{" "}
               to execute live against <code className="text-[12px] text-[#D4D4D8]">{endpoint.path}</code>,
               or choose <strong className="text-[#E4E4E7]">Preview Sample</strong> to inspect rich output rendering.
             </p>

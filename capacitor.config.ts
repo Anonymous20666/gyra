@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'ng.gyra.app',
-  appName: 'Gyra',
+  appName: 'Vinsin',
   webDir: 'out'
 };
 

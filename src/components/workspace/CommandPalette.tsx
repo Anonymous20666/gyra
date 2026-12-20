@@ -203,7 +203,7 @@ export function CommandPalette({
   return (
     <dialog
       ref={dialogRef}
-      aria-label="Gyra Command Palette"
+      aria-label="Vinsin Command Palette"
       onClose={() => setOpen(false)}
       onClick={(e) => {
         if (e.target === dialogRef.current) setOpen(false);
@@ -298,7 +298,7 @@ export function CommandPalette({
       {/* Footer hints */}
       <div className="flex items-center justify-between border-t border-white/8 bg-[#0C0C0E] px-3.5 py-1.5 font-mono text-[10px] text-zinc-500">
         <span>↑↓ navigate · ↵ select</span>
-        <span>Gyra Workspace Command Palette</span>
+        <span>Vinsin Workspace Command Palette</span>
       </div>
     </dialog>
   );

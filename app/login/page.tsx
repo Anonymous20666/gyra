@@ -136,9 +136,9 @@ export default function LoginPage() {
         {/* ========================================== */}
         {step === "options" && (
           <div className="w-full flex flex-col animate-in fade-in duration-300">
-            <h1 className="text-2xl font-semibold text-center mb-2">Welcome to Gyra.</h1>
+            <h1 className="text-2xl font-semibold text-center mb-2">Welcome to Vinsin.</h1>
             <p className="text-sm text-zinc-400 text-center mb-10">
-              Your next idea starts here. Sign in to explore AI and build with the Gyra Developer Platform.
+              Your next idea starts here. Sign in to explore AI and build with the Vinsin Developer Platform.
             </p>
             
             <div className="flex flex-col gap-3">

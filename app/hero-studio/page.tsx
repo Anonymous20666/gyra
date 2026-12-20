@@ -61,7 +61,7 @@ function HeroStudioInner() {
 
   return (
     <div className="min-h-screen bg-black text-[#F5F5F5] overflow-x-clip selection:bg-[#1F5B7C]/40 selection:text-white">
-      {/* Real Gyra Navbar at top (zero intrusive toolbar crowding mobile above-the-fold!) */}
+      {/* Real Vinsin Navbar at top (zero intrusive toolbar crowding mobile above-the-fold!) */}
       <Navbar isAuthenticated={false} />
 
       <main id="main-content">
@@ -128,7 +128,7 @@ function HeroStudioInner() {
           />
         </section>
 
-        {/* Real Gyra Landing Sections Below */}
+        {/* Real Vinsin Landing Sections Below */}
         <ArchitectureBand />
         <ChatShowcase />
         <ImageShowcase />

@@ -75,7 +75,7 @@ export async function POST(
       );
     }
 
-    // If subscription kind, activate SuperGyra
+    // If subscription kind, activate SuperVinsin
     if (kind === "subscription") {
       const plan = payment.plan as PlanId;
       const pricing = PRICING[plan];

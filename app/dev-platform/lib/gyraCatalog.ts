@@ -75,7 +75,7 @@ export const GYRA_CATEGORIES: GyraCategorySpec[] = [
     shortName: "AI",
     tagline: "Chat completions, reasoning, video & speech",
     description:
-      "OpenAI-compatible chat completions across Gyra 1.0 and SuperGyra 2.0, asynchronous LTX-Video generation, and voice synthesis.",
+      "OpenAI-compatible chat completions across Vinsin 1.0 and SuperVinsin 2.0, asynchronous LTX-Video generation, and voice synthesis.",
     availability: "live",
     keyPrefix: "gyra_",
     pricingSummary: "Chat free tier · Video $2.00/render",
@@ -122,7 +122,7 @@ export const GYRA_CATEGORIES: GyraCategorySpec[] = [
 export const GYRA_MODELS: GyraModelSpec[] = [
   {
     id: "gyra-1.0",
-    name: "Gyra 1.0",
+    name: "Vinsin 1.0",
     category: "chat",
     providerBacking: "Low-latency inference engine",
     description:
@@ -135,7 +135,7 @@ export const GYRA_MODELS: GyraModelSpec[] = [
   },
   {
     id: "gyra-super2.0",
-    name: "SuperGyra 2.0",
+    name: "SuperVinsin 2.0",
     category: "chat",
     providerBacking: "Deep reasoning engine",
     description:
@@ -144,11 +144,11 @@ export const GYRA_MODELS: GyraModelSpec[] = [
     outputs: ["Text", "Markdown", "JSON", "SSE stream"],
     supportsStreaming: true,
     availability: "supergyra",
-    pricingNote: "Requires active SuperGyra access or AI credits",
+    pricingNote: "Requires active SuperVinsin access or AI credits",
   },
   {
     id: "gyra-video-1.0",
-    name: "Gyra Video 1.0",
+    name: "Vinsin Video 1.0",
     category: "video",
     providerBacking: "Async 720p · 24fps video engine",
     description:
@@ -157,7 +157,7 @@ export const GYRA_MODELS: GyraModelSpec[] = [
     outputs: ["Async Job ID", "MP4 Video (720p)"],
     supportsStreaming: false,
     availability: "supergyra",
-    pricingNote: "$2.00 per render (SuperGyra)",
+    pricingNote: "$2.00 per render (SuperVinsin)",
   },
   {
     id: "whisper-large-v3",
@@ -197,7 +197,7 @@ export const GYRA_ENDPOINTS: GyraEndpointSpec[] = [
         type: "enum",
         required: false,
         options: ["gyra-1.0", "gyra-super2.0"],
-        description: "Target Gyra model identifier. Defaults to gyra-1.0.",
+        description: "Target Vinsin model identifier. Defaults to gyra-1.0.",
       },
       {
         name: "messages",
@@ -224,7 +224,7 @@ export const GYRA_ENDPOINTS: GyraEndpointSpec[] = [
       messages: [
         {
           role: "system",
-          content: "You are Gyra, a concise AI infrastructure assistant.",
+          content: "You are Vinsin, a concise AI infrastructure assistant.",
         },
         {
           role: "user",
@@ -242,7 +242,7 @@ export const GYRA_ENDPOINTS: GyraEndpointSpec[] = [
           model: "gyra-1.0",
           stream: true,
           messages: [
-            { role: "system", content: "You are Gyra, a senior backend engineer." },
+            { role: "system", content: "You are Vinsin, a senior backend engineer." },
             {
               role: "user",
               content:
@@ -253,7 +253,7 @@ export const GYRA_ENDPOINTS: GyraEndpointSpec[] = [
       },
       {
         id: "supergyra-architecture",
-        label: "SuperGyra 2.0 Reasoning",
+        label: "SuperVinsin 2.0 Reasoning",
         description: "Multi-region rate limiter design with deep reasoning",
         body: {
           model: "gyra-super2.0",
@@ -422,7 +422,7 @@ export const GYRA_ENDPOINTS: GyraEndpointSpec[] = [
       },
     ],
     defaultBody: {
-      text: "Welcome to the Gyra Developer Platform. Your real-time API pipeline is ready.",
+      text: "Welcome to the Vinsin Developer Platform. Your real-time API pipeline is ready.",
       voiceId: "gyra-arax",
     },
     presets: [
@@ -431,7 +431,7 @@ export const GYRA_ENDPOINTS: GyraEndpointSpec[] = [
         label: "Status Briefing",
         description: "Short status readout with Ara profile",
         body: {
-          text: "Welcome to the Gyra Developer Platform. Your real-time API pipeline is ready.",
+          text: "Welcome to the Vinsin Developer Platform. Your real-time API pipeline is ready.",
           voiceId: "gyra-arax",
         },
       },

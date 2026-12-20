@@ -1,11 +1,9 @@
 "use client";
 
-import { memo, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   Check,
-  ChevronDown,
-  ChevronUp,
   Clock,
   Copy,
   ExternalLink,
@@ -48,13 +46,15 @@ interface UserMessageBubbleProps {
 const TOKEN_SPLIT_RE =
   /(\[[^\]\n]+\]\(https?:\/\/[^\s)]+\)|https?:\/\/[^\s<>"'`]+|@?[a-zA-Z0-9_./-]+\.(?:tsx|ts|jsx|js|py|json|css|html|md|sql|go|rs|yml|yaml|sh|png|jpe?g|webp|gif|svg|mp4|webm|pdf|zip)\b|\/(?:diff|plan|crawl|ask|qa|test)\b|\bDockerfile\b)/g;
 
-const COLLAPSE_CHAR_THRESHOLD = 380;
-const COLLAPSE_LINE_THRESHOLD = 7;
+const COLLAPSED_MAX_PX = 122;
+const COLLAPSE_CHAR_THRESHOLD = 260;
+const COLLAPSE_LINE_THRESHOLD = 5;
 
 /**
  * Clean, minimal right-aligned user prompt bubble:
  * - Preserves exact paragraph & line-break formatting on pasted text (`whitespace-pre-wrap`)
- * - Automatically collapses long pasted prompts with a crisp "See more / Show less" expander
+ * - Long prompts stay compact with a matched bottom fade; tapping expands the bubble taller
+ *   and makes the full prompt smoothly scrollable inside the bubble itself
  * - Displays restrained network delivery state (`Sending…`, `Pending delivery`, `Retry send`, `Accepted`)
  */
 function UserMessageBubbleInner({
@@ -78,6 +78,10 @@ function UserMessageBubbleInner({
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(prompt);
   const [expanded, setExpanded] = useState(false);
+  const [measuredOverflow, setMeasuredOverflow] = useState(false);
+  const [canScrollDown, setCanScrollDown] = useState(false);
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  const lastScrollTsRef = useRef(0);
 
   const { cleanText: displayPromptText, mediaItems } = extractChatMediaAttachments(
     prompt,
@@ -86,9 +90,52 @@ function UserMessageBubbleInner({
   const effectiveText = mediaItems.length > 0 ? displayPromptText : prompt;
 
   const lineCount = effectiveText.split("\n").length;
-  const isLongPrompt =
+  const heuristicLong =
     effectiveText.length > COLLAPSE_CHAR_THRESHOLD || lineCount > COLLAPSE_LINE_THRESHOLD;
+  const isLongPrompt = measuredOverflow || heuristicLong;
   const isCollapsed = isLongPrompt && !expanded;
+
+  const updateScrollCue = useCallback(() => {
+    const el = contentRef.current;
+    if (!el) return;
+    if (el.scrollHeight > COLLAPSED_MAX_PX + 10) {
+      setMeasuredOverflow(true);
+    } else if (!heuristicLong) {
+      setMeasuredOverflow(false);
+    }
+    const remaining = el.scrollHeight - el.scrollTop - el.clientHeight;
+    setCanScrollDown(remaining > 8);
+  }, [heuristicLong]);
+
+  useLayoutEffect(() => {
+    if (editing) return;
+    updateScrollCue();
+  }, [effectiveText, expanded, editing, updateScrollCue]);
+
+  useEffect(() => {
+    if (editing || typeof ResizeObserver === "undefined") return;
+    const el = contentRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => updateScrollCue());
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [editing, updateScrollCue]);
+
+  const handleToggleExpand = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!isLongPrompt || editing) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest("a, button")) return;
+    if (Date.now() - lastScrollTsRef.current < 240) return;
+    const sel = typeof window !== "undefined" ? window.getSelection()?.toString() : "";
+    if (sel && sel.trim().length > 0) return;
+    setExpanded((prev) => {
+      const next = !prev;
+      if (!next && contentRef.current) {
+        contentRef.current.scrollTop = 0;
+      }
+      return next;
+    });
+  };
 
   const handleCopy = () => {
     void copyTextWithFallback(prompt).then((ok) => {
@@ -122,11 +169,15 @@ function UserMessageBubbleInner({
   const fadeBg =
     variant === "forge"
       ? dark
-        ? "from-[#22242B] via-[#22242B]/85 to-transparent"
-        : "from-[#ECEAE4] via-[#ECEAE4]/85 to-transparent"
-      : dark
-        ? "from-[#202127] via-[#202127]/85 to-transparent"
-        : "from-[#EFECE5] via-[#EFECE5]/85 to-transparent";
+        ? "from-[#1A1B20] via-[#1A1B20]/85 to-transparent"
+        : "from-[#EFECE6] via-[#EFECE6]/85 to-transparent"
+      : variant === "conductor"
+        ? dark
+          ? "from-[#191D26] via-[#191D26]/85 to-transparent"
+          : "from-[#EAEFF6] via-[#EAEFF6]/85 to-transparent"
+        : dark
+          ? "from-[#1A1B20] via-[#1A1B20]/85 to-transparent"
+          : "from-[#EFECE6] via-[#EFECE6]/85 to-transparent";
 
   const muted = dark ? "text-[#8B8F9A]" : "text-[#4D5462]";
   const iconHover = dark
@@ -150,7 +201,7 @@ function UserMessageBubbleInner({
         className={`group flex flex-col items-end min-w-0 space-y-1 ${
           editing
             ? "w-full max-w-[92%]"
-            : "w-fit max-w-[85%] sm:max-w-[76%]"
+            : "w-fit max-w-[80%] sm:max-w-[76%]"
         }`}
       >
         {/* Compact visual image / video preview boxes attached directly to the prompt */}
@@ -163,12 +214,39 @@ function UserMessageBubbleInner({
           />
         )}
 
-        {/* Clean fit-content user prompt pill with preserved whitespace & long-text "See more" */}
+        {/* Clean fit-content user prompt bubble: compact preview by default, tap to expand & scroll inside */}
         {(editing || effectiveText.trim().length > 0 || mediaItems.length === 0) && (
         <div
           data-user-message-bubble="true"
-          className={`relative max-w-full overflow-hidden rounded-[18px] rounded-br-[6px] border px-4 py-2.5 transition-colors ${
+          data-user-bubble-expanded={isLongPrompt ? (expanded ? "true" : "false") : undefined}
+          onClick={handleToggleExpand}
+          onKeyDown={(e) => {
+            if (!isLongPrompt || editing) return;
+            if (e.key === "Enter" || e.key === " ") {
+              const target = e.target as HTMLElement | null;
+              if (target?.closest("a, button, textarea")) return;
+              e.preventDefault();
+              setExpanded((prev) => !prev);
+            }
+          }}
+          role={isLongPrompt && !editing ? "button" : undefined}
+          tabIndex={isLongPrompt && !editing ? 0 : undefined}
+          aria-expanded={isLongPrompt && !editing ? expanded : undefined}
+          title={
+            isLongPrompt && !editing
+              ? expanded
+                ? "Scroll inside or tap to collapse"
+                : "Tap to expand and scroll full prompt"
+              : undefined
+          }
+          className={`relative max-w-full overflow-hidden rounded-[16px] sm:rounded-[18px] rounded-br-[5px] border px-3.5 py-2.5 sm:px-4 sm:py-3 transition-[border-color,background-color] ${
             editing ? "w-full" : "w-fit"
+          } ${
+            isLongPrompt && !editing
+              ? dark
+                ? "cursor-pointer hover:border-white/[0.13]"
+                : "cursor-pointer hover:border-black/[0.14]"
+              : ""
           } ${bubbleStyle}`}
         >
           {editing ? (
@@ -214,9 +292,18 @@ function UserMessageBubbleInner({
           ) : (
             <div className="relative">
               <div
+                ref={contentRef}
                 data-user-prompt-content="true"
-                className={`text-[14px] font-normal leading-[1.58] tracking-[-0.006em] whitespace-pre-wrap break-words [overflow-wrap:anywhere] ${
-                  isCollapsed ? "max-h-[168px] overflow-hidden" : ""
+                onScroll={() => {
+                  lastScrollTsRef.current = Date.now();
+                  updateScrollCue();
+                }}
+                className={`text-[13px] sm:text-[14px] font-normal leading-[1.52] sm:leading-[1.58] tracking-[-0.006em] whitespace-pre-wrap break-words [overflow-wrap:anywhere] transition-[max-height] duration-200 ease-out ${
+                  isCollapsed
+                    ? "max-h-[122px] overflow-hidden"
+                    : isLongPrompt
+                      ? "gyra-scroll max-h-[340px] sm:max-h-[400px] overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch] pr-1"
+                      : ""
                 }`}
               >
                 {parts.map((part, idx) => {
@@ -317,43 +404,13 @@ function UserMessageBubbleInner({
                 })}
               </div>
 
-              {isCollapsed && (
+              {(isCollapsed || (isLongPrompt && expanded && canScrollDown)) && (
                 <div
                   aria-hidden="true"
-                  className={`pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t ${fadeBg}`}
+                  className={`pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t ${
+                    isCollapsed ? "h-12" : "h-8"
+                  } ${fadeBg}`}
                 />
-              )}
-
-              {isLongPrompt && (
-                <div className="relative z-10 mt-1.5 flex items-center justify-between gap-2 border-t border-current/8 pt-1.5">
-                  <span className={`font-mono text-[10.5px] tabular-nums ${muted}`}>
-                    {lineCount > 1 ? `${lineCount} lines · ` : ""}
-                    {effectiveText.length.toLocaleString()} chars
-                  </span>
-                  <button
-                    type="button"
-                    data-user-see-more-btn="true"
-                    aria-expanded={expanded}
-                    onClick={() => setExpanded((v) => !v)}
-                    className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11.5px] font-semibold cursor-pointer transition-colors touch-manipulation ${
-                      dark
-                        ? "text-sky-300 hover:bg-white/[0.07] hover:text-sky-200"
-                        : "text-[#1D4ED8] hover:bg-black/[0.05]"
-                    }`}
-                  >
-                    {expanded ? (
-                      <>
-                        <span>Show less</span>
-                        <ChevronUp className="h-3.5 w-3.5" />
-                      </>
-                    ) : (
-                      <>
-                        <span>See more</span>
-                        <ChevronDown className="h-3.5 w-3.5" />
-                      </>
-                    )}
-                  </button>
-                </div>
               )}
             </div>
           )}

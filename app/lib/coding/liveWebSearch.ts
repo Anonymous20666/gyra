@@ -234,7 +234,7 @@ export async function performLiveWebResearch(params: {
       const ghRes = await fetch(
         `https://api.github.com/search/repositories?q=${encodeURIComponent(query)}&per_page=5`,
         {
-          headers: { Accept: "application/vnd.github+json", "User-Agent": "Gyra-Coding-Agent" },
+          headers: { Accept: "application/vnd.github+json", "User-Agent": "Vinsin-Coding-Agent" },
           signal: AbortSignal.timeout(6_000),
         },
       );

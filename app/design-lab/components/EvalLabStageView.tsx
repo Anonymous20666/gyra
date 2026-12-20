@@ -175,14 +175,196 @@ export function EvalLabStageView({
 }) {
   const [data, setData] = useState<EvalDashboardResponse | null>(null);
   const [loading, setLoading] = useState(true);
-  const [activeSubView, setActiveSubView] = useState<"coverage" | "runs" | "assignments">("coverage");
+  const [activeSubView, setActiveSubView] = useState<
+    "verify" | "checkpoints" | "audit" | "coverage" | "runs" | "assignments"
+  >("verify");
+  const [checkpoints, setCheckpoints] = useState<
+    Array<{
+      id: string;
+      label: string;
+      createdAt: string;
+      changedFilesCount?: number;
+      conversationId?: string;
+    }>
+  >([]);
+  const [cpBusyId, setCpBusyId] = useState<string | null>(null);
+  const [cpDiffPreview, setCpDiffPreview] = useState<{
+    checkpointId: string;
+    files: Array<{ path: string; status: string; additions?: number; deletions?: number }>;
+  } | null>(null);
+  const [verifyRunning, setVerifyRunning] = useState(false);
+  const [liveChecks, setLiveChecks] = useState<{
+    build: { status: "not_run" | "passed" | "failed" | "skipped"; detail: string };
+    typecheck: { status: "not_run" | "passed" | "failed" | "skipped"; detail: string };
+    lint: { status: "not_run" | "passed" | "failed" | "skipped"; detail: string };
+    tests: { status: "not_run" | "passed" | "failed" | "skipped"; detail: string };
+    preview: { status: "not_run" | "passed" | "failed" | "skipped"; detail: string };
+    lastRunAt: string | null;
+  }>({
+    build: { status: "not_run", detail: "Not run in this session yet" },
+    typecheck: { status: "not_run", detail: "Click Run Checks to verify" },
+    lint: { status: "not_run", detail: "Click Run Checks to verify" },
+    tests: { status: "not_run", detail: "Click Run Checks to verify" },
+    preview: { status: "not_run", detail: "Checks active preview port" },
+    lastRunAt: null,
+  });
   const [expandedRunId, setExpandedRunId] = useState<string | null>(null);
+  const [auditQuery, setAuditQuery] = useState("");
+  const [auditCategory, setAuditCategory] = useState("all");
+  const [auditStatus, setAuditStatus] = useState("all");
+  const [auditEvents, setAuditEvents] = useState<
+    Array<{
+      id: string;
+      taskId: string;
+      projectSlug: string;
+      category: string;
+      action: string;
+      status: string;
+      summary: string;
+      createdAt: number;
+    }>
+  >([]);
+  const [auditTotal, setAuditTotal] = useState(0);
+  const [usageTotals, setUsageTotals] = useState<{
+    promptTokens: number;
+    completionTokens: number;
+    totalTokens: number;
+    estimatedCostUsd: number;
+    toolCalls: number;
+    stepsUsed: number;
+  } | null>(null);
+
+  const fetchAudit = useCallback(async () => {
+    try {
+      const qs = new URLSearchParams({
+        project: activeProject.slug,
+        limit: "100",
+        ...(conversationId ? { conversationId } : {}),
+        ...(auditQuery.trim() ? { q: auditQuery.trim() } : {}),
+        ...(auditCategory !== "all" ? { category: auditCategory } : {}),
+        ...(auditStatus !== "all" ? { status: auditStatus } : {}),
+      });
+      const res = await fetch(`/api/coding/live/audit?${qs.toString()}`, {
+        headers: workspaceClientHeaders(),
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const json = (await res.json()) as {
+        ok?: boolean;
+        total?: number;
+        events?: typeof auditEvents;
+        usage?: { totals?: typeof usageTotals };
+      };
+      if (json.ok) {
+        setAuditEvents(json.events ?? []);
+        setAuditTotal(json.total ?? 0);
+        if (json.usage?.totals) setUsageTotals(json.usage.totals);
+      }
+    } catch {
+      // ignore transient poll error
+    }
+  }, [activeProject.slug, auditCategory, auditQuery, auditStatus]);
+
+  useEffect(() => {
+    void fetchAudit();
+  }, [fetchAudit]);
+
+  const fetchCheckpoints = useCallback(async () => {
+    try {
+      const qs = new URLSearchParams({
+        project: activeProject.slug,
+        ...(conversationId ? { conversationId } : {}),
+      });
+      const res = await fetch(`/api/coding/live/checkpoints?${qs.toString()}`, {
+        headers: workspaceClientHeaders(),
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const json = (await res.json()) as {
+        ok?: boolean;
+        checkpoints?: typeof checkpoints;
+      };
+      if (json.ok && Array.isArray(json.checkpoints)) {
+        setCheckpoints(json.checkpoints);
+      }
+    } catch {
+      // ignore transient error
+    }
+  }, [activeProject.slug, conversationId]);
+
+  useEffect(() => {
+    void fetchCheckpoints();
+  }, [fetchCheckpoints]);
+
+  const runLiveVerificationChecks = useCallback(async () => {
+    setVerifyRunning(true);
+    try {
+      const [prevRes, evalRes] = await Promise.all([
+        fetch(
+          `/api/coding/live/preview?project=${encodeURIComponent(activeProject.slug)}${conversationId ? `&conversationId=${encodeURIComponent(conversationId)}` : ""}`,
+          { headers: workspaceClientHeaders(), cache: "no-store" },
+        ).catch(() => null),
+        fetch(
+          `/api/coding/live/terminal`,
+          {
+            method: "POST",
+            headers: workspaceClientHeaders(),
+            body: JSON.stringify({
+              project: activeProject.slug,
+              conversationId: conversationId || undefined,
+              command: "if [ -f tsconfig.json ]; then npx tsc --noEmit 2>&1; else echo '__NO_TSCONFIG__'; fi",
+              stream: false,
+            }),
+          },
+        ).catch(() => null),
+      ]);
+
+      const prevJson = prevRes && prevRes.ok
+        ? ((await prevRes.json().catch(() => null)) as { preview?: { running?: boolean; port?: number; httpStatus?: number } } | null)
+        : null;
+      const previewRunning = Boolean(prevJson?.preview?.running);
+
+      const tcJson = evalRes && evalRes.ok
+        ? ((await evalRes.json().catch(() => null)) as { job?: { exitCode?: number | null; outputText?: string } } | null)
+        : null;
+      const tcOut = tcJson?.job?.outputText || "";
+      const tcStatus = tcOut.includes("__NO_TSCONFIG__")
+        ? "skipped"
+        : tcJson?.job?.exitCode === 0
+          ? "passed"
+          : tcJson?.job?.exitCode != null
+            ? "failed"
+            : "not_run";
+
+      setLiveChecks((prev) => ({
+        ...prev,
+        typecheck: {
+          status: tcStatus,
+          detail:
+            tcStatus === "skipped"
+              ? "No tsconfig.json in project"
+              : tcStatus === "passed"
+                ? "TypeScript check passed with 0 errors"
+                : tcOut.slice(0, 220) || "Check executed via terminal",
+        },
+        preview: {
+          status: previewRunning ? "passed" : "not_run",
+          detail: previewRunning
+            ? `Live on port :${prevJson?.preview?.port} (HTTP ${prevJson?.preview?.httpStatus ?? 200})`
+            : "Preview server currently stopped",
+        },
+        lastRunAt: new Date().toLocaleTimeString(),
+      }));
+    } finally {
+      setVerifyRunning(false);
+    }
+  }, [activeProject.slug, conversationId]);
 
   const fetchTelemetry = useCallback(async () => {
     try {
       const q = new URLSearchParams({
         project: activeProject.slug,
-        ...(conversationId ? { conversationId: "all" } : {}),
+        ...(conversationId ? { conversationId } : {}),
       });
       const res = await fetch(`/api/coding/live/eval?${q.toString()}`, {
         headers: workspaceClientHeaders(),
@@ -227,7 +409,7 @@ export function EvalLabStageView({
           <div className="flex items-center gap-2">
             <Activity className="h-4 w-4 text-sky-400" />
             <h2 className="text-[14.5px] font-semibold tracking-tight">
-              Agent Capability Testing &amp; Telemetry Lab
+              Audit Log, Usage &amp; Capability Verification
             </h2>
             {isAgentRunning && (
               <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-sky-300">
@@ -246,6 +428,7 @@ export function EvalLabStageView({
           onClick={() => {
             setLoading(true);
             void fetchTelemetry();
+            void fetchAudit();
           }}
           className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11.5px] font-medium cursor-pointer ${border} ${
             dark ? "bg-white/[0.04] hover:bg-white/[0.08]" : "bg-white hover:bg-zinc-50"
@@ -373,12 +556,15 @@ export function EvalLabStageView({
       )}
 
       {/* Sub-navigation Tabs */}
-      <div className={`flex items-center gap-1 border-b pb-2 ${border}`}>
+      <div className={`flex flex-wrap items-center gap-1 border-b pb-2 ${border}`}>
         {(
           [
-            ["coverage", `Capability Matrix (${data?.aggregatedCoverage.length ?? 0})`],
-            ["runs", `Evaluation Records (${data?.runs.length ?? 0})`],
-            ["assignments", `Stress Assignments (${STRESS_ASSIGNMENTS.length})`],
+            ["verify", "Verification"],
+            ["checkpoints", `Checkpoints (${checkpoints.length})`],
+            ["audit", `Audit & Usage (${auditTotal})`],
+            ["coverage", `Capabilities (${data?.aggregatedCoverage.length ?? 0})`],
+            ["runs", `Run History (${data?.runs.length ?? 0})`],
+            ["assignments", `Stress Suite (${STRESS_ASSIGNMENTS.length})`],
           ] as const
         ).map(([id, label]) => (
           <button
@@ -397,6 +583,332 @@ export function EvalLabStageView({
           </button>
         ))}
       </div>
+
+      {/* View -2: Verification Dashboard (Build / Typecheck / Lint / Tests / Preview) */}
+      {activeSubView === "verify" && (
+        <div className="space-y-3" data-testid="verification-dashboard">
+          <div className={`rounded-xl border p-3.5 ${cardBg}`}>
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-white/[0.06]">
+              <div>
+                <h3 className="text-[13px] font-semibold">Workspace Verification Dashboard</h3>
+                <p className={`text-[11px] ${muted}`}>
+                  Honest status for {activeProject.slug}
+                  {liveChecks.lastRunAt ? ` · Last checked ${liveChecks.lastRunAt}` : " · Checks have not been run yet"}
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={verifyRunning}
+                  onClick={() => void runLiveVerificationChecks()}
+                  className="rounded-lg border border-white/[0.12] bg-white/[0.06] px-2.5 py-1 text-[11.5px] font-medium hover:bg-white/[0.12] disabled:opacity-50 cursor-pointer"
+                >
+                  {verifyRunning ? "Running…" : "Run Checks"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onLaunchAssignment(
+                      `Run full verification (diagnostics, typecheck, lint, tests, and preview health) on ${activeProject.slug} and fix any real failures.`,
+                      "debug",
+                    )
+                  }
+                  className="rounded-lg bg-[#2563EB] px-2.5 py-1 text-[11.5px] font-medium text-white hover:bg-[#1D4ED8] cursor-pointer"
+                >
+                  Verify &amp; Repair with Agent
+                </button>
+              </div>
+            </div>
+
+            <div className="mt-2.5 divide-y divide-white/[0.06]">
+              {(
+                [
+                  ["Build", liveChecks.build],
+                  ["Typecheck", liveChecks.typecheck],
+                  ["Lint", liveChecks.lint],
+                  ["Tests", liveChecks.tests],
+                  ["Live Preview", liveChecks.preview],
+                ] as const
+              ).map(([label, rec]) => {
+                const badgeClass =
+                  rec.status === "passed"
+                    ? "border-emerald-500/35 bg-emerald-500/12 text-emerald-300"
+                    : rec.status === "failed"
+                      ? "border-rose-500/35 bg-rose-500/12 text-rose-300"
+                      : rec.status === "skipped"
+                        ? "border-amber-500/35 bg-amber-500/12 text-amber-300"
+                        : "border-white/[0.1] bg-white/[0.04] text-zinc-400";
+                const statusLabel =
+                  rec.status === "passed"
+                    ? "Passed"
+                    : rec.status === "failed"
+                      ? "Failed"
+                      : rec.status === "skipped"
+                        ? "Skipped"
+                        : "Not run";
+                return (
+                  <div key={label} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-[12px]">
+                    <div className="min-w-0">
+                      <div className="font-medium">{label}</div>
+                      <div className={`truncate text-[11px] ${muted}`}>{rec.detail}</div>
+                    </div>
+                    <span className={`rounded-full border px-2 py-0.5 font-mono text-[10px] uppercase ${badgeClass}`}>
+                      {statusLabel}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* View -1: Checkpoints & File History Timeline (Conversation-Scoped Safe Restore) */}
+      {activeSubView === "checkpoints" && (
+        <div className="space-y-3" data-testid="checkpoints-panel">
+          <div className={`rounded-xl border p-3.5 space-y-3 ${cardBg}`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-[13px] font-semibold">Workspace Checkpoints &amp; Recovery</h3>
+                <p className={`text-[11px] ${muted}`}>
+                  Snapshot before large edits and inspect diffs or selectively restore without clobbering unrelated changes.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={cpBusyId === "creating"}
+                onClick={() => {
+                  setCpBusyId("creating");
+                  void fetch("/api/coding/live/checkpoints", {
+                    method: "POST",
+                    headers: workspaceClientHeaders(),
+                    body: JSON.stringify({
+                      project: activeProject.slug,
+                      conversationId: conversationId || undefined,
+                      action: "create",
+                      label: `Manual checkpoint (${new Date().toLocaleTimeString()})`,
+                    }),
+                  })
+                    .then(() => fetchCheckpoints())
+                    .finally(() => setCpBusyId(null));
+                }}
+                className="rounded-lg border border-white/[0.12] bg-white/[0.06] px-2.5 py-1 text-[11.5px] font-medium hover:bg-white/[0.12] disabled:opacity-50 cursor-pointer"
+              >
+                {cpBusyId === "creating" ? "Saving…" : "Create Checkpoint"}
+              </button>
+            </div>
+
+            {checkpoints.length === 0 ? (
+              <div className={`py-6 text-center text-[12px] ${muted}`}>
+                No checkpoints recorded for this conversation yet. Click Create Checkpoint or let Vinsin auto-snapshot before multi-file edits.
+              </div>
+            ) : (
+              <div className="divide-y divide-white/[0.06]">
+                {checkpoints.map((cp) => (
+                  <div key={cp.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-[12px]">
+                    <div className="min-w-0">
+                      <div className="font-medium truncate">{cp.label}</div>
+                      <div className={`font-mono text-[10.5px] ${muted}`}>
+                        {cp.id} · {new Date(cp.createdAt).toLocaleString()}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void fetch(
+                            `/api/coding/live/checkpoints?project=${encodeURIComponent(activeProject.slug)}&checkpointId=${encodeURIComponent(cp.id)}&diff=1${conversationId ? `&conversationId=${encodeURIComponent(conversationId)}` : ""}`,
+                            { headers: workspaceClientHeaders(), cache: "no-store" },
+                          )
+                            .then((r) => r.json())
+                            .then((j: { preview?: { files?: Array<{ path: string; status: string }> } }) => {
+                              setCpDiffPreview({
+                                checkpointId: cp.id,
+                                files: j.preview?.files ?? [],
+                              });
+                            });
+                        }}
+                        className="rounded-md border border-white/[0.1] px-2 py-1 text-[11px] hover:bg-white/[0.06] cursor-pointer"
+                      >
+                        Diff
+                      </button>
+                      <button
+                        type="button"
+                        disabled={cpBusyId === cp.id}
+                        onClick={() => {
+                          setCpBusyId(cp.id);
+                          void fetch("/api/coding/live/checkpoints", {
+                            method: "POST",
+                            headers: workspaceClientHeaders(),
+                            body: JSON.stringify({
+                              project: activeProject.slug,
+                              conversationId: conversationId || undefined,
+                              action: "restore",
+                              checkpointId: cp.id,
+                              preserveUnrelatedUserEdits: true,
+                            }),
+                          })
+                            .then(() => fetchCheckpoints())
+                            .finally(() => setCpBusyId(null));
+                        }}
+                        className="rounded-md border border-amber-500/35 bg-amber-500/10 px-2 py-1 text-[11px] font-medium text-amber-200 hover:bg-amber-500/20 disabled:opacity-50 cursor-pointer"
+                      >
+                        {cpBusyId === cp.id ? "Restoring…" : "Restore Safe"}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {cpDiffPreview && (
+              <div className="rounded-lg border border-white/[0.08] bg-black/25 p-2.5 text-[11px] font-mono">
+                <div className="mb-1 flex items-center justify-between font-sans">
+                  <span className="font-medium">Diff Preview ({cpDiffPreview.checkpointId})</span>
+                  <button
+                    type="button"
+                    onClick={() => setCpDiffPreview(null)}
+                    className="text-[10.5px] opacity-70 hover:opacity-100 cursor-pointer"
+                  >
+                    Close
+                  </button>
+                </div>
+                {cpDiffPreview.files.length === 0 ? (
+                  <div className={muted}>Workspace matches this checkpoint cleanly (no file differences).</div>
+                ) : (
+                  <div className="space-y-0.5">
+                    {cpDiffPreview.files.map((f) => (
+                      <div key={f.path} className="flex items-center justify-between">
+                        <span>{f.path}</span>
+                        <span className="uppercase opacity-70">{f.status}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* View 0: Unified Searchable SQLite Audit Log & Real Token/Cost Usage */}
+      {activeSubView === "audit" && (
+        <div className="space-y-3">
+          {usageTotals && (
+            <div className={`rounded-xl border p-3 flex flex-wrap items-center justify-between gap-3 ${cardBg}`}>
+              <div className="space-y-0.5">
+                <div className="text-[12px] font-semibold">Measured Execution Usage ({activeProject.slug})</div>
+                <div className={`font-mono text-[11px] tabular-nums ${muted}`}>
+                  {usageTotals.totalTokens.toLocaleString()} tokens ({usageTotals.promptTokens.toLocaleString()} in ·{" "}
+                  {usageTotals.completionTokens.toLocaleString()} out) · {usageTotals.toolCalls} tool calls ·{" "}
+                  {usageTotals.stepsUsed} steps
+                </div>
+              </div>
+              <div className="font-mono text-[13px] font-semibold tabular-nums text-emerald-400">
+                ${usageTotals.estimatedCostUsd.toFixed(4)} est.
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="search"
+              value={auditQuery}
+              onChange={(e) => setAuditQuery(e.target.value)}
+              placeholder="Search commands, files, checkpoints, errors…"
+              className={`min-w-[180px] flex-1 rounded-lg border px-2.5 py-1.5 text-[12px] outline-none ${border} ${
+                dark ? "bg-[#0D0F13] text-zinc-100" : "bg-white text-zinc-900"
+              }`}
+            />
+            <select
+              value={auditCategory}
+              onChange={(e) => setAuditCategory(e.target.value)}
+              className={`rounded-lg border px-2 py-1.5 text-[11.5px] outline-none ${border} ${
+                dark ? "bg-[#0D0F13] text-zinc-200" : "bg-white text-zinc-800"
+              }`}
+            >
+              <option value="all">All categories</option>
+              <option value="file">Files</option>
+              <option value="command">Commands</option>
+              <option value="test">Tests</option>
+              <option value="checkpoint">Checkpoints</option>
+              <option value="subagent">Sub-agents</option>
+              <option value="security">Security</option>
+              <option value="recovery">Recovery</option>
+              <option value="hook">Hooks</option>
+              <option value="budget">Budgets</option>
+              <option value="feedback">Feedback</option>
+            </select>
+            <select
+              value={auditStatus}
+              onChange={(e) => setAuditStatus(e.target.value)}
+              className={`rounded-lg border px-2 py-1.5 text-[11.5px] outline-none ${border} ${
+                dark ? "bg-[#0D0F13] text-zinc-200" : "bg-white text-zinc-800"
+              }`}
+            >
+              <option value="all">All statuses</option>
+              <option value="ok">OK</option>
+              <option value="warn">Warn</option>
+              <option value="error">Error</option>
+              <option value="blocked">Blocked</option>
+            </select>
+            <a
+              href={`/api/coding/live/audit?project=${encodeURIComponent(activeProject.slug)}&format=md`}
+              download={`gyra-audit-${activeProject.slug}.md`}
+              className={`rounded-lg border px-2.5 py-1.5 text-[11.5px] font-medium ${border} ${
+                dark ? "bg-white/[0.04] hover:bg-white/[0.08]" : "bg-white hover:bg-zinc-50"
+              }`}
+            >
+              Export MD
+            </a>
+          </div>
+
+          <div className={`overflow-x-auto rounded-xl border ${cardBg}`}>
+            {auditEvents.length === 0 ? (
+              <div className={`p-6 text-center text-[12px] ${muted}`}>
+                No audit events match the current filter for <code className="font-mono">{activeProject.slug}</code>.
+              </div>
+            ) : (
+              <table className="w-full text-left text-[11.5px]">
+                <thead className={`border-b font-mono text-[10.5px] uppercase ${border} ${muted}`}>
+                  <tr>
+                    <th className="px-3 py-2">Time</th>
+                    <th className="px-2.5 py-2">Category</th>
+                    <th className="px-2.5 py-2">Action</th>
+                    <th className="px-2.5 py-2">Status</th>
+                    <th className="px-3 py-2">Summary</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/[0.05]">
+                  {auditEvents.map((ev) => (
+                    <tr key={ev.id} className="align-top">
+                      <td className={`px-3 py-2 font-mono text-[10.5px] whitespace-nowrap tabular-nums ${muted}`}>
+                        {new Date(ev.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
+                      </td>
+                      <td className="px-2.5 py-2 font-mono text-[10.5px]">{ev.category}</td>
+                      <td className="px-2.5 py-2 font-mono text-[11px]">{ev.action}</td>
+                      <td className="px-2.5 py-2">
+                        <span
+                          className={`inline-block rounded px-1.5 py-0.5 font-mono text-[10px] ${
+                            ev.status === "ok"
+                              ? "bg-emerald-500/15 text-emerald-400"
+                              : ev.status === "blocked" || ev.status === "error"
+                                ? "bg-rose-500/15 text-rose-400"
+                                : "bg-amber-500/15 text-amber-400"
+                          }`}
+                        >
+                          {ev.status}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2 text-[11.5px] break-words max-w-[360px]">{ev.summary}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* View 1: Live Capability Coverage Matrix */}
       {activeSubView === "coverage" && (

@@ -25,12 +25,12 @@ export const FLOW_MODALITIES: Record<FlowModalityId, ModalitySpec> = {
   chat: {
     id: "chat",
     shortLabel: "Chat",
-    label: "Gyra Chat",
+    label: "Vinsin Chat",
     sub: "6-Agent Core",
     route: "POST /api/v1/chat",
     metric: "14ms TTFT · 118 tok/s",
     appHref: "/dashboard",
-    appLabel: "Open Gyra Chat",
+    appLabel: "Open Vinsin Chat",
     sectionHref: "#chat",
     defaultPrompt:
       "Write a constant-time HMAC Next.js webhook handler with per-IP rate limiting.",
@@ -50,12 +50,12 @@ export const FLOW_MODALITIES: Record<FlowModalityId, ModalitySpec> = {
   image: {
     id: "image",
     shortLabel: "Image",
-    label: "Gyra Image",
+    label: "Vinsin Image",
     sub: "Pro Ultra I2I",
     route: "POST /api/fal/proxy",
     metric: "SSIM 0.994 · 2.1s",
     appHref: "/dashboard",
-    appLabel: "Open Gyra Image",
+    appLabel: "Open Vinsin Image",
     sectionHref: "#image",
     defaultPrompt:
       "Relight interior studio scene to blue-hour dusk with warm 2700K lamp bounce.",
@@ -69,12 +69,12 @@ export const FLOW_MODALITIES: Record<FlowModalityId, ModalitySpec> = {
   video: {
     id: "video",
     shortLabel: "Video",
-    label: "Gyra Video",
+    label: "Vinsin Video",
     sub: "LTX-Video 13B",
     route: "POST /api/v1/video/generate",
     metric: "720p · 24 fps · 121f",
     appHref: "/studio",
-    appLabel: "Open Gyra Studio",
+    appLabel: "Open Vinsin Studio",
     sectionHref: "#video",
     defaultPrompt:
       "Direct 16:9 macro rim-light orbit around obsidian studio headphones at 24 fps.",
@@ -88,7 +88,7 @@ export const FLOW_MODALITIES: Record<FlowModalityId, ModalitySpec> = {
   api: {
     id: "api",
     shortLabel: "API",
-    label: "Gyra API",
+    label: "Vinsin API",
     sub: "OpenAI-Compat v1",
     route: "https://gyra.ng/api/v1/*",
     metric: "11ms Edge · 99.9% SLA",
@@ -100,7 +100,7 @@ export const FLOW_MODALITIES: Record<FlowModalityId, ModalitySpec> = {
     trace: [
       "01 Understand · Validated category-scoped Bearer key & wallet balance",
       "02 Orchestrate · Routed via anycast edge hub (LOS-01 / LHR-01)",
-      "03 Execute · Opened live SSE stream across Web, Android & @GyraAi",
+      "03 Execute · Opened live SSE stream across Web, Android & Telegram",
     ],
     code: `{
   "id": "chatcmpl-gyra-9a2f",
@@ -224,10 +224,10 @@ export function UnboxedIntelligenceFlow({
         { x: cx + stageSpread, y: stageY, label: isCompact ? "03 RUN" : "03 EXECUTE" },
       ];
       const runners: { id: FlowModalityId; x: number; y: number; label: string }[] = [
-        { id: "chat", x: cx - spreadX, y: runnerY, label: isCompact ? "CHAT" : "GYRA CHAT" },
-        { id: "image", x: cx - spreadX * 0.34, y: runnerY, label: isCompact ? "IMAGE" : "GYRA IMAGE" },
-        { id: "video", x: cx + spreadX * 0.34, y: runnerY, label: isCompact ? "VIDEO" : "GYRA VIDEO" },
-        { id: "api", x: cx + spreadX, y: runnerY, label: isCompact ? "API" : "GYRA API" },
+        { id: "chat", x: cx - spreadX, y: runnerY, label: isCompact ? "CHAT" : "VINSIN CHAT" },
+        { id: "image", x: cx - spreadX * 0.34, y: runnerY, label: isCompact ? "IMAGE" : "VINSIN IMAGE" },
+        { id: "video", x: cx + spreadX * 0.34, y: runnerY, label: isCompact ? "VIDEO" : "VINSIN VIDEO" },
+        { id: "api", x: cx + spreadX, y: runnerY, label: isCompact ? "API" : "VINSIN API" },
       ];
 
       // Soft ambient core aura dissolving into pure #000000 (ZERO rectangular edge!)
@@ -245,7 +245,7 @@ export function UnboxedIntelligenceFlow({
       ctx.fillStyle = aura;
       ctx.fillRect(0, 0, cssW, cssH);
 
-      // Top incoming tether connecting downward from the Live Prompt Bar -> Genvia -> Gyra Core
+      // Top incoming tether connecting downward from the Live Prompt Bar -> Genvia -> Vinsin Core
       ctx.strokeStyle = `rgba(91, 158, 194, ${(0.42 + burst * 0.4).toFixed(2)})`;
       ctx.lineWidth = 1.4;
       ctx.beginPath();
@@ -332,7 +332,7 @@ export function UnboxedIntelligenceFlow({
         ctx.fillText(s.label, s.x, s.y + (isCompact ? 22 : 25));
       }
 
-      // Central Gyra Core Orb
+      // Central Vinsin Core Orb
       const coreR = isCompact ? 21 : 26;
       ctx.fillStyle = "#040A12";
       ctx.strokeStyle = burst > 0.2 ? "#FFFFFF" : "#78B0CE";
@@ -345,12 +345,12 @@ export function UnboxedIntelligenceFlow({
       ctx.fillStyle = "#FFFFFF";
       ctx.font = `700 ${isCompact ? 9.5 : 11}px "JetBrains Mono", monospace`;
       ctx.textAlign = "center";
-      ctx.fillText("GYRA", cx, coreY + 3.5);
+      ctx.fillText("VINSIN", cx, coreY + 3.5);
 
       // Top Genvia Crest label
       ctx.fillStyle = "#7D93A6";
       ctx.font = `500 ${isCompact ? 8.5 : 9.5}px "JetBrains Mono", monospace`;
-      ctx.fillText("GENVIA", cx, genviaY);
+      ctx.fillText("VINSIN", cx, genviaY);
 
       if (!reducedMotion) rafId = window.requestAnimationFrame(draw);
     };
@@ -498,7 +498,7 @@ export function UnboxedIntelligenceFlow({
       >
         <canvas
           ref={canopyCanvasRef}
-          aria-label="Live unboxed Gyra Synaptic Intelligence Flow routing prompts across Chat, Image, Video, and API"
+          aria-label="Live unboxed Vinsin Synaptic Intelligence Flow routing prompts across Chat, Image, Video, and API"
           className="block w-full"
         />
       </div>
@@ -507,7 +507,7 @@ export function UnboxedIntelligenceFlow({
       <div className="mt-3 flex flex-col gap-3 border-b border-white/10 pb-3 sm:flex-row sm:items-center sm:justify-between">
         <div
           role="tablist"
-          aria-label="Inspect Gyra live modality"
+          aria-label="Inspect Vinsin live modality"
           className="grid grid-cols-4 gap-1 sm:flex sm:items-center sm:gap-2"
         >
           {(["chat", "image", "video", "api"] as const).map((m) => {
@@ -622,7 +622,7 @@ export function UnboxedIntelligenceFlow({
                   <source srcSet="/showcase/edit-after.webp" type="image/webp" />
                   <img
                     src="/showcase/edit-after.jpg"
-                    alt="Gyra Pro Ultra 2700K tungsten dusk edit"
+                    alt="Vinsin Pro Ultra 2700K tungsten dusk edit"
                     width={1200}
                     height={896}
                     loading="lazy"
@@ -661,7 +661,7 @@ export function UnboxedIntelligenceFlow({
               <div className="mb-3 flex items-center justify-between font-mono-tech text-[10px] uppercase">
                 <span className="text-[#8DA2B5]">
                   {activeModality === "chat"
-                    ? "Verified Output · SuperGyra 2.0"
+                    ? "Verified Output · SuperVinsin 2.0"
                     : "Response Payload · 200 OK"}
                 </span>
                 <button

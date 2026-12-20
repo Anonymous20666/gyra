@@ -32,7 +32,7 @@ const FRIENDLY_LABELS: Record<string, { label: string; placeholder: string; mult
   },
   "paste text": {
     label: "Source text",
-    placeholder: "Paste the text you want Gyra to process...",
+    placeholder: "Paste the text you want Vinsin to process...",
     multiline: true,
   },
   "paste code": {
@@ -55,7 +55,7 @@ const FRIENDLY_LABELS: Record<string, { label: string; placeholder: string; mult
   },
   product: {
     label: "Product",
-    placeholder: "e.g., Gyra Developer API",
+    placeholder: "e.g., Vinsin Developer API",
   },
   "skill/topic": {
     label: "Skill or topic",

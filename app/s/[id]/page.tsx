@@ -33,7 +33,7 @@ export default async function SharedChatPage({ params }: PageProps) {
             href="/"
             className="bg-white text-black px-6 py-2.5 rounded-full font-medium hover:bg-zinc-200 transition-colors"
           >
-            Go to Gyra
+            Go to Vinsin
           </Link>
         </div>
       </main>
@@ -45,7 +45,7 @@ export default async function SharedChatPage({ params }: PageProps) {
       <div className="border-b border-zinc-800/50 px-6 py-4 flex items-center justify-between sticky top-0 bg-black/95 backdrop-blur z-30">
         <Link href="/" className="flex items-center gap-3">
           <Logo size={26} animated={false} />
-          <span className="font-bold tracking-widest text-sm">GYRA</span>
+          <span className="font-bold tracking-widest text-sm">VINSIN</span>
           <span className="text-zinc-600 text-xs tracking-widest">
             SHARED CHAT
           </span>
@@ -54,7 +54,7 @@ export default async function SharedChatPage({ params }: PageProps) {
           href="/"
           className="text-sm bg-white text-black px-4 py-2 rounded-full font-medium hover:bg-zinc-200 transition-colors"
         >
-          Try Gyra →
+          Try Vinsin →
         </Link>
       </div>
 
@@ -83,13 +83,13 @@ export default async function SharedChatPage({ params }: PageProps) {
 
         <div className="mt-16 pt-8 border-t border-zinc-800/60 text-center">
           <p className="text-zinc-500 text-sm mb-4">
-            Want to chat like this? Gyra is free to try.
+            Want to chat like this? Vinsin is free to try.
           </p>
           <Link
             href="/"
             className="inline-block bg-white text-black px-6 py-3 rounded-full font-medium hover:bg-zinc-200 transition-colors"
           >
-            Start with Gyra
+            Start with Vinsin
           </Link>
         </div>
       </div>

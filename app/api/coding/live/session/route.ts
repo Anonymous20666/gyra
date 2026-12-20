@@ -20,7 +20,7 @@ export async function POST(req: Request) {
   const isBridged = req.headers.get("x-gyra-bridged") === "1";
   if (clientHeader !== "gyra-forge" && !isBridged && !isSameOriginBrowserRequest(req)) {
     return NextResponse.json(
-      { ok: false, error: "Session initialization requires a first-party Gyra workspace client." },
+      { ok: false, error: "Session initialization requires a first-party Vinsin workspace client." },
       { status: 403 },
     );
   }
@@ -33,7 +33,7 @@ export async function POST(req: Request) {
       {
         ok: false,
         code: "login_required",
-        error: "Sign in to your Gyra account to launch Gyra Coding.",
+        error: "Sign in to your Vinsin account to launch Vinsin Coding.",
       },
       { status: 401 },
     );

@@ -10,7 +10,7 @@ const REGIONS = [
     city: "Lagos · West Africa Core",
     latency: "14ms",
     throughput: "148k req/m",
-    workload: "SuperGyra 2.0 · 6-Agent Pipeline + @GyraAi Telegram SSE",
+    workload: "SuperVinsin 2.0 · 6-Agent Pipeline + Telegram SSE",
     sample: "POST /api/v1/chat -> 200 OK · 118 tok/s",
   },
   {
@@ -18,7 +18,7 @@ const REGIONS = [
     city: "London · EU-West Edge",
     latency: "11ms",
     throughput: "214k req/m",
-    workload: "Gyra Pro Ultra I2I · Geometry-Locked Relighting Proxy",
+    workload: "Vinsin Pro Ultra I2I · Geometry-Locked Relighting Proxy",
     sample: "POST /api/fal/proxy -> SSIM 0.994 · 2.1s",
   },
   {
@@ -34,7 +34,7 @@ const REGIONS = [
     city: "Tokyo · APAC-East Core",
     latency: "15ms",
     throughput: "164k req/m",
-    workload: "Gyra Forge Sandboxes · Media Transcripts & Voice Synthesis",
+    workload: "Vinsin Forge Sandboxes · Media Transcripts & Voice Synthesis",
     sample: "GET /api/v1/media/youtube/transcript -> 200 OK",
   },
 ] as const;

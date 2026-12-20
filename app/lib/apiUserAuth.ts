@@ -29,7 +29,7 @@ export type ResolvedUserAuth =
     };
 
 /**
- * Resolves a Gyra user from either:
+ * Resolves a Vinsin user from either:
  * 1) `x-gyra-user-token: <supabase_jwt>`
  * 2) `Authorization: Bearer gyra_<api_key>` (scoped AI API key)
  * 3) `Authorization: Bearer <supabase_jwt>`
@@ -75,7 +75,7 @@ export async function resolveAiUserAuth(req: Request): Promise<ResolvedUserAuth>
         return {
           ok: false,
           code: "wrong_category",
-          message: "This endpoint requires an AI API key (gyra_...) or a signed-in Gyra session.",
+          message: "This endpoint requires an AI API key (gyra_...) or a signed-in Vinsin session.",
           status: 403,
         };
       }

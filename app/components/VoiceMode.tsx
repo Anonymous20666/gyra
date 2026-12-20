@@ -322,7 +322,7 @@ export default function VoiceMode({
           teardownAudio();
 
           if (!reply) {
-            setError("Gyra didn't respond. Please try again.");
+            setError("Vinsin didn't respond. Please try again.");
             setState("error");
             return;
           }
@@ -439,9 +439,9 @@ export default function VoiceMode({
       case "transcribing":
         return "Understanding…";
       case "thinking":
-        return "Gyra is thinking…";
+        return "Vinsin is thinking…";
       case "speaking":
-        return "Gyra is speaking…";
+        return "Vinsin is speaking…";
       case "error":
         return "Something went wrong";
       default:
@@ -549,7 +549,7 @@ export default function VoiceMode({
       </div>
 
       <p className="mt-6 text-xs text-zinc-600 text-center max-w-sm">
-        Speak naturally. Gyra will detect when you stop talking and reply
+        Speak naturally. Vinsin will detect when you stop talking and reply
         automatically.
       </p>
     </div>

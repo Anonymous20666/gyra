@@ -255,7 +255,7 @@ export function VoiceNoteComposerBar({
     );
   }, [activeClip, effectivePlayhead]);
 
-  // Gyra's native cool matte obsidian surfaces (zero warm/brown tint, zero glass blur)
+  // Vinsin's native cool matte obsidian surfaces (zero warm/brown tint, zero glass blur)
   const cardSurface = dark
     ? "border-white/[0.08] bg-[#0C0D11]"
     : "border-slate-200 bg-[#F6F7FA]";

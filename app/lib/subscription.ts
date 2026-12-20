@@ -68,6 +68,6 @@ export async function getUserFromToken(token: string) {
   return data.user;
 }
 
-export function isSuperGyra(sub: Subscription): boolean {
+export function isSuperVinsin(sub: Subscription): boolean {
   return sub.plan === "supergyra" && sub.status === "active";
 }

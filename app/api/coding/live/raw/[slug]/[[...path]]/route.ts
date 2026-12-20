@@ -3,6 +3,10 @@ import path from "node:path";
 import { NextRequest, NextResponse } from "next/server";
 import { guardCodingRoute } from "@/app/lib/coding/authGuard";
 import { resolveProjectRoot, sanitizeProjectSlug } from "@/app/lib/coding/vpsFs";
+import {
+  assertWorkspaceAccess,
+  buildAccessDeniedResponse,
+} from "@/app/lib/coding/workspaceAccess";
 
 export const dynamic = "force-dynamic";
 
@@ -51,10 +55,16 @@ function resolveSafeRawFile(rawSlug: string, pathParts?: string[]): { slug: stri
     return null;
   }
   const base = path.basename(abs);
-  if (base.startsWith(".env")) {
+  const rel = path.relative(root, abs).replace(/\\/g, "/");
+  if (
+    base.startsWith(".env") ||
+    rel === ".gyra" ||
+    rel.startsWith(".gyra/") ||
+    rel === ".git" ||
+    rel.startsWith(".git/")
+  ) {
     return null;
   }
-  const rel = path.relative(root, abs).replace(/\\/g, "/");
   return { slug, abs, rel };
 }
 
@@ -72,13 +82,12 @@ function resolveHtmlRootRelativeAssets(html: string, slug: string, relFilePath: 
     (_m, attr: string, quote: string, rest: string) => `${attr}=${quote}${publicPrefix}${rest}${quote}`,
   );
 
-  if (!/<base\s/i.test(out)) {
-    const baseTag = `<base href="${dirBase}">`;
-    if (/<head[^>]*>/i.test(out)) {
-      out = out.replace(/<head([^>]*)>/i, `<head$1>${baseTag}`);
-    } else {
-      out = `${baseTag}\n${out}`;
-    }
+  const telemetryShim = `<script>(function(){function emit(kind,msg,extra){try{if(window.parent&&window.parent!==window){window.parent.postMessage({type:"vinsin:preview_telemetry",kind:kind,message:String(msg||"").slice(0,800),extra:extra||null,ts:Date.now()},"*");}}catch(_){}}var ce=console.error,cw=console.warn;console.error=function(){emit("console_error",Array.prototype.slice.call(arguments).map(function(a){try{return typeof a==="string"?a:JSON.stringify(a);}catch(_){return String(a);}}).join(" "));return ce.apply(console,arguments);};console.warn=function(){emit("console_warn",Array.prototype.slice.call(arguments).map(function(a){try{return typeof a==="string"?a:JSON.stringify(a);}catch(_){return String(a);}}).join(" "));return cw.apply(console,arguments);};window.addEventListener("error",function(ev){emit("runtime_error",(ev&&ev.message)||"Uncaught error",{file:ev&&ev.filename,line:ev&&ev.lineno});});window.addEventListener("unhandledrejection",function(ev){var r=ev&&ev.reason;emit("runtime_error","Unhandled rejection: "+(r&&r.message?r.message:String(r)));});})();</script>`;
+  const headInject = (!/<base\s/i.test(out) ? `<base href="${dirBase}">` : "") + telemetryShim;
+  if (/<head[^>]*>/i.test(out)) {
+    out = out.replace(/<head([^>]*)>/i, `<head$1>${headInject}`);
+  } else {
+    out = `${headInject}\n${out}`;
   }
   return out;
 }
@@ -95,6 +104,12 @@ export async function GET(
   if (!guard.ok) return guard.response;
 
   const { slug: rawSlug, path: pathParts } = await context.params;
+  const access = assertWorkspaceAccess(guard.ctx, {
+    projectSlug: rawSlug,
+    requireMutate: false,
+    autoAttachIfUnowned: false,
+  });
+  if (!access.ok) return buildAccessDeniedResponse(access);
   const resolved = resolveSafeRawFile(rawSlug, pathParts);
   if (!resolved || !fs.existsSync(resolved.abs) || !fs.statSync(resolved.abs).isFile()) {
     return new Response("Workspace file not found", { status: 404 });
@@ -167,6 +182,12 @@ export async function POST(
   if (!guard.ok) return guard.response;
 
   const { slug: rawSlug, path: pathParts } = await context.params;
+  const access = assertWorkspaceAccess(guard.ctx, {
+    projectSlug: rawSlug,
+    requireMutate: true,
+    autoAttachIfUnowned: false,
+  });
+  if (!access.ok) return buildAccessDeniedResponse(access);
   const resolved = resolveSafeRawFile(rawSlug, pathParts);
   if (!resolved) {
     return NextResponse.json({ ok: false, error: "Invalid destination file path." }, { status: 400 });

@@ -1,14 +1,8 @@
 "use client";
 
-import { useState } from "react";
 import { Cpu, Film, Globe, Wrench } from "lucide-react";
 import type { ApiCategoryId } from "../../lib/gyraCatalog";
-
-const LOGO_SOURCES = [
-  "/gyra-logo-standard.webp",
-  "/gyra-mark.png",
-  "/icon.png",
-] as const;
+import { VinsinMark } from "../../../components/VinsinBrand";
 
 export function GyraMark({
   size = 28,
@@ -17,28 +11,13 @@ export function GyraMark({
   size?: number;
   className?: string;
 }) {
-  const [srcIndex, setSrcIndex] = useState(0);
-
   return (
-    <span
-      className={`relative inline-flex shrink-0 items-center justify-center overflow-hidden select-none rounded-md bg-black ${className}`}
-      style={{ width: size, height: size }}
-    >
-      <img
-        src={LOGO_SOURCES[srcIndex]}
-        alt="Gyra"
-        width={size}
-        height={size}
-        decoding="async"
-        draggable={false}
-        onError={() => {
-          setSrcIndex((prev) =>
-            prev < LOGO_SOURCES.length - 1 ? prev + 1 : prev
-          );
-        }}
-        className="h-full w-full object-contain mix-blend-lighten contrast-[1.12] brightness-[1.14] pointer-events-none"
-      />
-    </span>
+    <VinsinMark
+      size={size}
+      variant={size >= 24 ? "badge" : "mark"}
+      className={className}
+      decorative={false}
+    />
   );
 }
 

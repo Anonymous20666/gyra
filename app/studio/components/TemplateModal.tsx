@@ -90,7 +90,7 @@ export default function TemplateModal({
             const url = window.location.href;
             if (navigator.share) {
               navigator
-                .share({ title: `Gyra · ${template.label}`, url })
+                .share({ title: `Vinsin · ${template.label}`, url })
                 .catch(() => {});
             } else {
               navigator.clipboard.writeText(url);

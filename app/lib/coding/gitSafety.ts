@@ -4,8 +4,21 @@ import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { Octokit } from "@octokit/rest";
-import { cloneGitHubRepoToWorkspace, getWorkspaceGitStatus, resolveGitHubToken } from "./devPack";
-import { resolveProjectRoot, sanitizeProjectSlug } from "./vpsFs";
+import {
+  cloneGitHubRepoToWorkspace,
+  commentOnGitHubIssue,
+  createGitHubIssue,
+  getGitHubPullRequestDiff,
+  getWorkspaceCommitHistory,
+  getWorkspaceGitStatus,
+  listGitHubIssues,
+  listGitHubPullRequests,
+  resolveGitHubToken,
+  reviewGitHubPullRequest,
+  withGitAskPass,
+} from "./devPack";
+import { scanWorkspaceFilesForSecrets } from "./secretScanner";
+import { readWorkspaceFilesOnDisk, resolveProjectRoot, sanitizeProjectSlug } from "./vpsFs";
 
 const execFileAsync = promisify(execFile);
 
@@ -35,19 +48,36 @@ function buildGitAuthorEnv(extra?: Record<string, string | undefined>): NodeJS.P
     PATH: process.env.PATH || "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
     HOME: process.env.HOME || "/tmp",
     LANG: process.env.LANG || "C.UTF-8",
-    GIT_AUTHOR_NAME: "Gyra Agent",
+    GIT_AUTHOR_NAME: "Vinsin Agent",
     GIT_AUTHOR_EMAIL: "agent@gyra.ng",
-    GIT_COMMITTER_NAME: "Gyra Agent",
+    GIT_COMMITTER_NAME: "Vinsin Agent",
     GIT_COMMITTER_EMAIL: "agent@gyra.ng",
     GIT_TERMINAL_PROMPT: "0",
     ...(extra ?? {}),
   };
 }
 
-function buildGitAuthArgs(token: string | null): string[] {
-  if (!token) return [];
-  const basic = Buffer.from(`x-access-token:${token}`).toString("base64");
-  return ["-c", `http.extraHeader=AUTHORIZATION: basic ${basic}`];
+async function safeSwitchOrCreateBranch(
+  root: string,
+  branchName: string,
+  env: NodeJS.ProcessEnv,
+): Promise<void> {
+  const clean = branchName.trim();
+  if (!/^[a-z0-9/_.-]+$/i.test(clean)) {
+    throw new Error(`Invalid branch name "${branchName}".`);
+  }
+  const exists = await execFileAsync("git", ["show-ref", "--verify", "--quiet", `refs/heads/${clean}`], {
+    cwd: root,
+    env,
+    timeout: 5_000,
+  })
+    .then(() => true)
+    .catch(() => false);
+  if (exists) {
+    await execFileAsync("git", ["checkout", clean], { cwd: root, env, timeout: 10_000 });
+  } else {
+    await execFileAsync("git", ["checkout", "-b", clean], { cwd: root, env, timeout: 10_000 });
+  }
 }
 
 export async function ensureLocalGitRepo(rawSlug: string): Promise<{ initializedNow: boolean; branch: string }> {
@@ -285,7 +315,14 @@ export interface GitWorkflowActionInput {
     | "pull"
     | "clone"
     | "commit_push"
-    | "create_pr";
+    | "create_pr"
+    | "history"
+    | "list_prs"
+    | "pr_diff"
+    | "review_pr"
+    | "list_issues"
+    | "create_issue"
+    | "comment_issue";
   req?: Request;
   vaultGithubToken?: string | null;
   branch?: string;
@@ -296,6 +333,9 @@ export interface GitWorkflowActionInput {
   body?: string;
   base?: string;
   pathSpec?: string;
+  pullNumber?: number;
+  issueNumber?: number;
+  reviewEvent?: "APPROVE" | "REQUEST_CHANGES" | "COMMENT";
 }
 
 export async function executeWorkspaceGitWorkflow(input: GitWorkflowActionInput): Promise<Record<string, unknown>> {
@@ -366,8 +406,7 @@ export async function executeWorkspaceGitWorkflow(input: GitWorkflowActionInput)
     case "branch": {
       await ensureLocalGitRepo(slug);
       if (input.branch && /^[a-z0-9/_.-]+$/i.test(input.branch.trim())) {
-        const target = input.branch.trim();
-        await execFileAsync("git", ["checkout", "-B", target], { cwd: root, env, timeout: 10_000 });
+        await safeSwitchOrCreateBranch(root, input.branch.trim(), env);
       }
       const { stdout: listOut } = await execFileAsync("git", ["branch", "--list"], {
         cwd: root,
@@ -392,7 +431,21 @@ export async function executeWorkspaceGitWorkflow(input: GitWorkflowActionInput)
     case "commit": {
       await ensureLocalGitRepo(slug);
       if (input.branch && /^[a-z0-9/_.-]+$/i.test(input.branch.trim())) {
-        await execFileAsync("git", ["checkout", "-B", input.branch.trim()], { cwd: root, env, timeout: 10_000 });
+        await safeSwitchOrCreateBranch(root, input.branch.trim(), env);
+      }
+      const wsFiles = readWorkspaceFilesOnDisk(slug, 350);
+      const secScan = scanWorkspaceFilesForSecrets(wsFiles);
+      if (!secScan.clean) {
+        const list = secScan.findings
+          .slice(0, 5)
+          .map((f) => `${f.file || "file"}:${f.line} (${f.kind}: ${f.preview})`)
+          .join("; ");
+        return {
+          ok: false,
+          committed: false,
+          securityBlocked: true,
+          error: `Commit blocked by secret scanner: ${list}. Remove hardcoded credentials and use the Secrets Vault instead.`,
+        };
       }
       await execFileAsync("git", ["add", "-A"], { cwd: root, env, timeout: 15_000 });
       const { stdout: statusOut } = await execFileAsync("git", ["status", "--porcelain"], {
@@ -403,7 +456,7 @@ export async function executeWorkspaceGitWorkflow(input: GitWorkflowActionInput)
       if (!statusOut.trim()) {
         return { ok: true, committed: false, note: "Working tree is already clean; nothing to commit." };
       }
-      const msg = (input.message || "Checkpoint commit via Gyra Agent").trim().slice(0, 200);
+      const msg = (input.message || "Checkpoint commit via Vinsin Agent").trim().slice(0, 200);
       await execFileAsync("git", ["commit", "-m", msg], { cwd: root, env, timeout: 15_000 });
       const { stdout: sha } = await execFileAsync("git", ["rev-parse", "--short", "HEAD"], {
         cwd: root,
@@ -436,11 +489,13 @@ export async function executeWorkspaceGitWorkflow(input: GitWorkflowActionInput)
         };
       }
       const activeBranch = input.branch?.trim() || status.branch || "main";
-      await execFileAsync(
-        "git",
-        [...buildGitAuthArgs(token), "push", "-u", "origin", activeBranch],
-        { cwd: root, env, timeout: 45_000 },
-      );
+      await withGitAskPass(token, async (authEnv) => {
+        await execFileAsync("git", ["push", "-u", "origin", activeBranch], {
+          cwd: root,
+          env: { ...env, ...authEnv },
+          timeout: 45_000,
+        });
+      });
       return { ok: true, pushed: true, branch: activeBranch, remoteUrl: status.remoteUrl };
     }
 
@@ -451,12 +506,87 @@ export async function executeWorkspaceGitWorkflow(input: GitWorkflowActionInput)
         return { ok: false, mode: "local_only", error: "No remote 'origin' configured to pull from." };
       }
       const activeBranch = input.branch?.trim() || status.branch || "main";
-      const { stdout } = await execFileAsync(
-        "git",
-        [...buildGitAuthArgs(token), "pull", "--ff-only", "origin", activeBranch],
-        { cwd: root, env, timeout: 45_000 },
+      try {
+        const stdout = await withGitAskPass(token, async (authEnv) => {
+          const res = await execFileAsync("git", ["pull", "--no-rebase", "origin", activeBranch], {
+            cwd: root,
+            env: { ...env, ...authEnv },
+            timeout: 45_000,
+          });
+          return res.stdout;
+        });
+        return { ok: true, branch: activeBranch, conflicts: [], output: stdout.trim().slice(0, 4000) };
+      } catch (pullErr) {
+        const { stdout: conflictOut } = await execFileAsync(
+          "git",
+          ["diff", "--name-only", "--diff-filter=U"],
+          { cwd: root, env, timeout: 5_000 },
+        ).catch(() => ({ stdout: "" }));
+        const conflicts = conflictOut.split("\n").map((s) => s.trim()).filter(Boolean);
+        return {
+          ok: false,
+          branch: activeBranch,
+          hasConflicts: conflicts.length > 0,
+          conflicts,
+          error:
+            conflicts.length > 0
+              ? `Merge conflict detected in ${conflicts.length} file(s): ${conflicts.join(", ")}. Inspect the conflict markers and resolve before committing.`
+              : pullErr instanceof Error
+                ? pullErr.message
+                : "Git pull failed.",
+        };
+      }
+    }
+
+    case "history": {
+      await ensureLocalGitRepo(slug);
+      const commits = await getWorkspaceCommitHistory(slug, 25);
+      return { ok: true, count: commits.length, commits };
+    }
+
+    case "list_prs": {
+      if (!token) return { ok: false, error: "Connect GitHub first to list Pull Requests." };
+      const prs = await listGitHubPullRequests(token, slug, "open");
+      return { ok: true, count: prs.length, pullRequests: prs };
+    }
+
+    case "pr_diff": {
+      if (!token) return { ok: false, error: "Connect GitHub first to inspect Pull Request diffs." };
+      if (!input.pullNumber) throw new Error("pullNumber is required.");
+      const detail = await getGitHubPullRequestDiff(token, slug, input.pullNumber);
+      return { ok: true, ...detail };
+    }
+
+    case "review_pr": {
+      if (!token) return { ok: false, error: "Connect GitHub first to submit a Pull Request review." };
+      if (!input.pullNumber) throw new Error("pullNumber is required.");
+      const rev = await reviewGitHubPullRequest(
+        token,
+        slug,
+        input.pullNumber,
+        input.reviewEvent || "COMMENT",
+        input.body || "",
       );
-      return { ok: true, branch: activeBranch, output: stdout.trim().slice(0, 4000) };
+      return { ok: true, review: rev };
+    }
+
+    case "list_issues": {
+      if (!token) return { ok: false, error: "Connect GitHub first to list GitHub Issues." };
+      const issues = await listGitHubIssues(token, slug, "open");
+      return { ok: true, count: issues.length, issues };
+    }
+
+    case "create_issue": {
+      if (!token) return { ok: false, error: "Connect GitHub first to create an issue." };
+      const issue = await createGitHubIssue(token, slug, input.title || "Issue", input.body);
+      return { ok: true, issue };
+    }
+
+    case "comment_issue": {
+      if (!token) return { ok: false, error: "Connect GitHub first to comment on an issue." };
+      if (!input.issueNumber) throw new Error("issueNumber is required.");
+      const comment = await commentOnGitHubIssue(token, slug, input.issueNumber, input.body || "");
+      return { ok: true, comment };
     }
 
     case "clone": {
@@ -487,8 +617,8 @@ export async function executeWorkspaceGitWorkflow(input: GitWorkflowActionInput)
       const { data: pr } = await octokit.pulls.create({
         owner,
         repo,
-        title: (input.title || `Update from Gyra (${status.branch})`).trim(),
-        body: (input.body || "Automated PR created from Gyra Coding Workspace.").trim(),
+        title: (input.title || `Update from Vinsin (${status.branch})`).trim(),
+        body: (input.body || "Automated PR created from Vinsin Coding Workspace.").trim(),
         head: status.branch,
         base: targetBase,
       });

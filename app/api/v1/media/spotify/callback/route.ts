@@ -8,7 +8,7 @@ export async function GET(req: Request) {
 <html>
 <head>
   <meta charset="utf-8" />
-  <title>Gyra Media API</title>
+  <title>Vinsin Media API</title>
   <style>
     body {
       background: #000;
@@ -65,17 +65,17 @@ export async function GET(req: Request) {
 </head>
 <body>
   <div class="card">
-    <h1>Gyra Media API</h1>
+    <h1>Vinsin Media API</h1>
     <p>
       ${
         error
           ? `Spotify returned an error: <strong>${error}</strong>.`
           : code
           ? "Authorization code received. You can close this window."
-          : "This is the Spotify OAuth callback for Gyra. The Media API uses client credentials — no user login required."
+          : "This is the Spotify OAuth callback for Vinsin. The Media API uses client credentials — no user login required."
       }
     </p>
-    <a href="https://gyra.ng/api">← Back to Gyra API</a>
+    <a href="https://gyra.ng/api">← Back to Vinsin API</a>
     ${
       code
         ? `<div class="code">code=${code.slice(0, 20)}...</div>`

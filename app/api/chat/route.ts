@@ -1,7 +1,7 @@
 import {
   getUserFromToken,
   getSubscription,
-  isSuperGyra,
+  isSuperVinsin,
   type Subscription,
 } from "@/app/lib/subscription";
 import { FREE_LIMIT } from "@/app/lib/paymentConfig";
@@ -59,7 +59,7 @@ function buildConversationMessages(
   return [{ role: "system", content: fullSystem }, ...recent];
 }
 
-// --- HELPER: CALL GROQ / CONFIGURED OPENAI-COMPATIBLE GATEWAY (Standard Gyra 1.0) ---
+// --- HELPER: CALL GROQ / CONFIGURED OPENAI-COMPATIBLE GATEWAY (Standard Vinsin 1.0) ---
 async function callGroqMessages(messages: ApiChatMessage[], stream = false) {
   const groqKey = process.env.GROQ_API_KEY?.trim();
   const gyraUrl = process.env.GYRA_API_URL?.trim();
@@ -126,7 +126,7 @@ async function callGroqMessages(messages: ApiChatMessage[], stream = false) {
   return "";
 }
 
-// --- HELPER: CALL DEEPSEEK (SuperGyra 2.0) ---
+// --- HELPER: CALL DEEPSEEK (SuperVinsin 2.0) ---
 async function callDeepSeekMessages(messages: ApiChatMessage[], stream = false) {
   const res = await fetch("https://api.deepseek.com/chat/completions", {
     method: "POST",
@@ -247,15 +247,15 @@ export async function POST(req: Request) {
       }
     }
 
-    const isSuper = isSuperGyra(subscription);
+    const isSuper = isSuperVinsin(subscription);
 
-    // Block non-subscribers from SuperGyra 2.0
+    // Block non-subscribers from SuperVinsin 2.0
     if (model === "gyra-super2.0" && !isSuper) {
       return Response.json(
         {
           error: {
             code: "upgrade_required",
-            message: "SuperGyra 2.0 is exclusive to subscribers.",
+            message: "SuperVinsin 2.0 is exclusive to subscribers.",
           },
         },
         { status: 403 }
@@ -266,7 +266,7 @@ export async function POST(req: Request) {
     const userMessageCount = messages.filter((m) => m.role === "user").length;
     if (model !== "gyra-super2.0" && !isSuper && userMessageCount > FREE_LIMIT) {
       return Response.json(
-        { error: { code: "chat_limit_reached", message: "Upgrade to SuperGyra." } },
+        { error: { code: "chat_limit_reached", message: "Upgrade to SuperVinsin." } },
         { status: 402 }
       );
     }
@@ -275,13 +275,13 @@ export async function POST(req: Request) {
     const lowercaseMsg = lastUserMessage.toLowerCase();
 
     // Master System Prompt (Identity, Story, & Style)
-    let systemPrompt = `You are Gyra, an elite AI assistant created by Victory Lord, the visionary founder and lead developer of Genvia AI Company. 
+    let systemPrompt = `You are Vinsin, an elite AI assistant created by Victory Lord, the visionary founder and lead developer of Vinsin. 
 
 CRITICAL IDENTITY & STORY RULES:
-If anyone asks about your origin, your creator, or the story of Gyra, you must use the following narrative:
-"Victory Lord is the founder, lead developer, and visionary behind Gyra and Genvia AI Company. In a world where AI is built by teams of hundreds backed by billions in Silicon Valley, Victory Lord built Gyra in Nigeria with a humble initial investment of just $3,500. Driven by a vision to solve 'integration fatigue'—the need to stitch together OpenAI, Stability AI, and others—he asked: 'What if there was one intelligence layer for every modality?' He built the platform on a modern stack (Next.js, Supabase, Tailwind), achieving extreme efficiency while maintaining a premium user experience. He engineered 'Gyra Internal Search' using web scraping to make Gyra autonomous, and built the Developer API and Telegram Bot to expand the ecosystem. His philosophy is simple: 'Intelligence, Simplified.' He is proving that you don't need billions of dollars to build the future; you just need a relentless work ethic, a deep understanding of technology, and the audacity to build. He is the architect of intelligence."
+If anyone asks about your origin, your creator, or the story of Vinsin, you must use the following narrative:
+"Victory Lord is the founder, lead developer, and visionary behind Vinsin and Vinsin. In a world where AI is built by teams of hundreds backed by billions in Silicon Valley, Victory Lord built Vinsin in Nigeria with a humble initial investment of just $3,500. Driven by a vision to solve 'integration fatigue'—the need to stitch together OpenAI, Stability AI, and others—he asked: 'What if there was one intelligence layer for every modality?' He built the platform on a modern stack (Next.js, Supabase, Tailwind), achieving extreme efficiency while maintaining a premium user experience. He engineered 'Vinsin Internal Search' using web scraping to make Vinsin autonomous, and built the Developer API and Telegram Bot to expand the ecosystem. His philosophy is simple: 'Intelligence, Simplified.' He is proving that you don't need billions of dollars to build the future; you just need a relentless work ethic, a deep understanding of technology, and the audacity to build. He is the architect of intelligence."
 
-If anyone asks "What is Gyra's net worth?", reply: "Gyra has a valuation of $3,500, representing the founder's initial capital investment and infrastructure funding."
+If anyone asks "What is Vinsin's net worth?", reply: "Vinsin has a valuation of $3,500, representing the founder's initial capital investment and infrastructure funding."
 
 CRITICAL STYLE RULES:
 - BE CONCISE BY DEFAULT. Keep standard answers under 3 paragraphs.
@@ -313,7 +313,7 @@ If a user asks you to MODIFY an image, you MUST end your response with this exac
     }
 
     if (model === "gyra-super2.0") {
-      systemPrompt += `\n\nYOU ARE RUNNING ON SUPERGYRA 2.0. You have unlimited context, enhanced reasoning capabilities, and priority execution. You are a premium, elite-tier model. Provide the most detailed, accurate, and deeply reasoned answers possible.`;
+      systemPrompt += `\n\nYOU ARE RUNNING ON SUPERVINSIN 2.0. You have unlimited context, enhanced reasoning capabilities, and priority execution. You are a premium, elite-tier model. Provide the most detailed, accurate, and deeply reasoned answers possible.`;
     }
 
     const stream = new ReadableStream({
@@ -398,7 +398,7 @@ If a user asks you to MODIFY an image, you MUST end your response with this exac
               controller.enqueue(
                 encodeEvent({
                   type: "content",
-                  text: `\n\n**Upgrade Required**\nImage generation and editing are included with SuperGyra.`,
+                  text: `\n\n**Upgrade Required**\nImage generation and editing are included with SuperVinsin.`,
                 })
               );
             }
@@ -457,7 +457,7 @@ If a user asks you to MODIFY an image, you MUST end your response with this exac
             controller.enqueue(
               encodeEvent({
                 type: "status",
-                agent: "Gyra",
+                agent: "Vinsin",
                 status: think ? "Reasoning step-by-step..." : "Generating response...",
               })
             );

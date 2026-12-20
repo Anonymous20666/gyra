@@ -5,6 +5,10 @@ import {
   recordWorkspaceBrowserClip,
 } from "@/app/lib/coding/browserScreenshot";
 import { sanitizeProjectSlug } from "@/app/lib/coding/vpsFs";
+import {
+  assertWorkspaceAccess,
+  buildAccessDeniedResponse,
+} from "@/app/lib/coding/workspaceAccess";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
@@ -20,6 +24,14 @@ export async function GET(req: NextRequest) {
   const session = sanitizeProjectSlug(
     req.nextUrl.searchParams.get("session") || req.nextUrl.searchParams.get("project") || "gyra-starter",
   );
+  if (mode !== "health") {
+    const access = assertWorkspaceAccess(guard.ctx, {
+      projectSlug: session,
+      requireMutate: false,
+      autoAttachIfUnowned: false,
+    });
+    if (!access.ok) return buildAccessDeniedResponse(access);
+  }
   const target =
     mode === "health"
       ? `${BROWSER_USE_BASE}/health`
@@ -72,6 +84,12 @@ export async function POST(req: NextRequest) {
     };
 
     const session = sanitizeProjectSlug(body.session || body.project || "gyra-starter");
+    const access = assertWorkspaceAccess(guard.ctx, {
+      projectSlug: session,
+      requireMutate: true,
+      autoAttachIfUnowned: false,
+    });
+    if (!access.ok) return buildAccessDeniedResponse(access);
     const action = body.action || "";
     let endpoint = "";
     let payload: Record<string, unknown> | undefined;

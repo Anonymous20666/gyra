@@ -110,7 +110,7 @@ function CopyUrlChip({
 }
 
 /**
- * Interactive inline tool-call preview cards invoked directly by the Gyra coding agent
+ * Interactive inline tool-call preview cards invoked directly by the Vinsin coding agent
  * inside the chat stream (Live Browser Preview, Smart Crawler, Web Search, Tunnel/Deploy,
  * Connectors/MCP, Security Scan, Visual Edit, and Terminal runs).
  */

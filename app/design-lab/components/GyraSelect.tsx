@@ -40,7 +40,7 @@ const DOT_COLOR: Record<"emerald" | "amber" | "zinc" | "sky", string> = {
 
 /**
  * Custom accessible popover listbox that replaces raw HTML <select> elements
- * across Gyra so desktop and mobile Chrome never trigger OS radio modals.
+ * across Vinsin so desktop and mobile Chrome never trigger OS radio modals.
  */
 export function GyraSelect({
   value,

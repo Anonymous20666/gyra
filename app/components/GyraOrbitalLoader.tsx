@@ -76,7 +76,7 @@ interface GyraPreBootScreenProps {
 }
 
 export function GyraPreBootScreen({
-  label = "Loading Gyra…",
+  label = "Loading Vinsin…",
   sublabel,
   scale = 0.85,
   fullScreen = true,

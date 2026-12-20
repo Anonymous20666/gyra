@@ -1,12 +1,14 @@
 import { execFile } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { Octokit } from "@octokit/rest";
+import { scanWorkspaceFilesForSecrets } from "./secretScanner";
 import {
   decryptWorkspaceSecretsMap,
   deleteVaultSecret,
@@ -24,6 +26,118 @@ const execFileAsync = promisify(execFile);
 
 const DEVPACK_DIR = path.join(VPS_WORKSPACES_ROOT, ".gyra-devpack");
 const MCP_REGISTRY_FILE = path.join(DEVPACK_DIR, "mcp-connectors.json");
+const GITHUB_TOKENS_FILE = path.join(DEVPACK_DIR, "github-tokens.enc.json");
+
+function deriveDevPackKey(): Buffer {
+  const seed =
+    process.env.GYRA_VAULT_MASTER_KEY?.trim() ||
+    process.env.GYRA_WORKSPACE_SECRET?.trim() ||
+    process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ||
+    "gyra-local-devpack-fallback-key";
+  return crypto.createHash("sha256").update(seed).digest();
+}
+
+function encryptSecretString(plain: string): string {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv("aes-256-gcm", deriveDevPackKey(), iv);
+  const enc = Buffer.concat([cipher.update(plain, "utf8"), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `enc:v1:${iv.toString("base64")}:${tag.toString("base64")}:${enc.toString("base64")}`;
+}
+
+function decryptSecretString(stored?: string): string | undefined {
+  if (!stored) return undefined;
+  if (!stored.startsWith("enc:v1:")) {
+    // Legacy plaintext migration path
+    return stored;
+  }
+  try {
+    const parts = stored.split(":");
+    const iv = Buffer.from(parts[2] || "", "base64");
+    const tag = Buffer.from(parts[3] || "", "base64");
+    const ct = Buffer.from(parts[4] || "", "base64");
+    const decipher = crypto.createDecipheriv("aes-256-gcm", deriveDevPackKey(), iv);
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(ct), decipher.final()]).toString("utf8");
+  } catch {
+    return undefined;
+  }
+}
+
+export function saveEncryptedGitHubToken(userId: string, token: string): void {
+  ensureDevPackDir();
+  const key = (userId || "default").trim();
+  let map: Record<string, string> = {};
+  if (fs.existsSync(GITHUB_TOKENS_FILE)) {
+    try {
+      map = JSON.parse(fs.readFileSync(GITHUB_TOKENS_FILE, "utf8")) as Record<string, string>;
+    } catch {
+      map = {};
+    }
+  }
+  map[key] = encryptSecretString(token.trim());
+  fs.writeFileSync(GITHUB_TOKENS_FILE, JSON.stringify(map, null, 2), { mode: 0o600 });
+}
+
+export function readEncryptedGitHubToken(userId?: string): string | null {
+  if (!fs.existsSync(GITHUB_TOKENS_FILE)) return null;
+  try {
+    const map = JSON.parse(fs.readFileSync(GITHUB_TOKENS_FILE, "utf8")) as Record<string, string>;
+    const raw = (userId && map[userId]) || map.default;
+    return decryptSecretString(raw) || null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearEncryptedGitHubToken(userId?: string): void {
+  if (!fs.existsSync(GITHUB_TOKENS_FILE)) return;
+  try {
+    const map = JSON.parse(fs.readFileSync(GITHUB_TOKENS_FILE, "utf8")) as Record<string, string>;
+    if (userId) delete map[userId];
+    delete map.default;
+    fs.writeFileSync(GITHUB_TOKENS_FILE, JSON.stringify(map, null, 2), { mode: 0o600 });
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * Executes a git command using an ephemeral 0o700 GIT_ASKPASS script rather than
+ * passing tokens in CLI argv (`-c http.extraHeader=...`, which exposes tokens in `ps aux`).
+ */
+export async function withGitAskPass<T>(
+  token: string | null,
+  fn: (authEnv: Record<string, string>) => Promise<T>,
+): Promise<T> {
+  if (!token) {
+    return fn({ GIT_TERMINAL_PROMPT: "0" });
+  }
+  const scriptPath = path.join(
+    os.tmpdir(),
+    `gyra-askpass-${process.pid}-${crypto.randomBytes(6).toString("hex")}.sh`,
+  );
+  const scriptBody = [
+    "#!/bin/sh",
+    'case "$1" in',
+    '  *Username*) printf "%s\\n" "x-access-token" ;;',
+    '  *) printf "%s\\n" "$GYRA_GIT_EPHEMERAL_TOKEN" ;;',
+    "esac",
+    "",
+  ].join("\n");
+  fs.writeFileSync(scriptPath, scriptBody, { mode: 0o700 });
+  try {
+    return await fn({
+      GIT_TERMINAL_PROMPT: "0",
+      GIT_ASKPASS: scriptPath,
+      GYRA_GIT_EPHEMERAL_TOKEN: token,
+    });
+  } finally {
+    if (fs.existsSync(scriptPath)) {
+      fs.rmSync(scriptPath, { force: true });
+    }
+  }
+}
 
 export interface McpDiscoveredTool {
   name: string;
@@ -47,6 +161,7 @@ export interface McpConnectorRecord {
 
 export interface PublicMcpConnector extends Omit<McpConnectorRecord, "authHeader"> {
   hasAuthHeader: boolean;
+  hasAuth: boolean;
 }
 
 const NPM_PKG_REGEX =
@@ -102,12 +217,20 @@ export function readMcpConnectorsRaw(): McpConnectorRecord[] {
 
 function writeMcpConnectorsRaw(list: McpConnectorRecord[]) {
   ensureDevPackDir();
-  fs.writeFileSync(MCP_REGISTRY_FILE, JSON.stringify(list, null, 2));
+  const encryptedList = list.map((item) => ({
+    ...item,
+    authHeader:
+      item.authHeader && !item.authHeader.startsWith("enc:v1:")
+        ? encryptSecretString(item.authHeader)
+        : item.authHeader,
+  }));
+  fs.writeFileSync(MCP_REGISTRY_FILE, JSON.stringify(encryptedList, null, 2), { mode: 0o600 });
 }
 
 export function toPublicMcpConnector(rec: McpConnectorRecord): PublicMcpConnector {
   const { authHeader, ...rest } = rec;
-  return { ...rest, hasAuthHeader: Boolean(authHeader && authHeader.trim()) };
+  const has = Boolean(authHeader && authHeader.trim());
+  return { ...rest, hasAuthHeader: has, hasAuth: has };
 }
 
 export function listPublicMcpConnectors(): PublicMcpConnector[] {
@@ -186,8 +309,9 @@ async function withMcpClient<T>(
 ): Promise<T> {
   const safeUrl = assertSafeExternalUrl(connector.url);
   const headers: Record<string, string> = {};
-  if (connector.authHeader?.trim()) {
-    const raw = connector.authHeader.trim();
+  const decryptedAuth = decryptSecretString(connector.authHeader);
+  if (decryptedAuth?.trim()) {
+    const raw = decryptedAuth.trim();
     headers.Authorization = /^bearer\s+/i.test(raw) || /^token\s+/i.test(raw) ? raw : `Bearer ${raw}`;
   }
 
@@ -329,18 +453,19 @@ export async function callMcpConnectorTool(
 // GitHub Integration (@octokit/rest + credential-safe git CLI)
 // ============================================================================
 
-export function resolveGitHubToken(req?: Request): { token: string | null; source: "session" | "server" | null } {
-  const headerToken = req?.headers.get("x-gyra-github-token")?.trim();
+export function resolveGitHubToken(
+  req?: Request,
+  userId?: string,
+): { token: string | null; source: "session" | "vault" | "server" | null } {
+  const headerToken =
+    req?.headers.get("x-gyra-github-token")?.trim() ||
+    req?.headers.get("x-github-token")?.trim();
   if (headerToken) return { token: headerToken, source: "session" };
+  const vaultToken = readEncryptedGitHubToken(userId);
+  if (vaultToken) return { token: vaultToken, source: "vault" };
   const envToken = process.env.GITHUB_TOKEN?.trim() || process.env.GH_TOKEN?.trim();
   if (envToken) return { token: envToken, source: "server" };
   return { token: null, source: null };
-}
-
-function buildGitAuthArgs(token: string | null): string[] {
-  if (!token) return [];
-  const basic = Buffer.from(`x-access-token:${token}`).toString("base64");
-  return ["-c", `http.extraHeader=AUTHORIZATION: basic ${basic}`];
 }
 
 export async function getGitHubAccountInfo(token: string) {
@@ -385,6 +510,7 @@ export async function cloneGitHubRepoToWorkspace(
   token: string | null,
   fullName: string,
   customSlug?: string,
+  opts?: { overwrite?: boolean },
 ) {
   const cleanedRepo = fullName.trim().replace(/^https?:\/\/github\.com\//i, "").replace(/\.git$/i, "");
   if (!/^[a-z0-9_.-]+\/[a-z0-9_.-]+$/i.test(cleanedRepo)) {
@@ -392,20 +518,35 @@ export async function cloneGitHubRepoToWorkspace(
   }
 
   const repoName = cleanedRepo.split("/")[1] || "repo";
-  const slug = sanitizeProjectSlug(customSlug || repoName);
-  const targetDir = resolveProjectRoot(slug);
+  let slug = sanitizeProjectSlug(customSlug || repoName);
+  let targetDir = resolveProjectRoot(slug);
 
+  // Never silently wipe an existing non-empty workspace on collision unless overwrite=true
   if (fs.existsSync(targetDir)) {
-    fs.rmSync(targetDir, { recursive: true, force: true });
+    const existingItems = fs.readdirSync(targetDir).filter((n) => !n.startsWith("."));
+    if (opts?.overwrite) {
+      fs.rmSync(targetDir, { recursive: true, force: true });
+    } else if (existingItems.length > 0) {
+      let suffix = 2;
+      while (fs.existsSync(resolveProjectRoot(`${slug}-${suffix}`)) && suffix < 50) {
+        suffix += 1;
+      }
+      slug = sanitizeProjectSlug(`${slug}-${suffix}`);
+      targetDir = resolveProjectRoot(slug);
+    } else {
+      fs.rmSync(targetDir, { recursive: true, force: true });
+    }
   }
   fs.mkdirSync(VPS_WORKSPACES_ROOT, { recursive: true });
 
   const cloneUrl = `https://github.com/${cleanedRepo}.git`;
-  await execFileAsync(
-    "git",
-    [...buildGitAuthArgs(token), "clone", "--depth", "1", cloneUrl, targetDir],
-    { timeout: 60_000, maxBuffer: 2_000_000 },
-  );
+  await withGitAskPass(token, async (authEnv) => {
+    await execFileAsync("git", ["clone", "--depth", "1", cloneUrl, targetDir], {
+      env: { ...process.env, ...authEnv },
+      timeout: 60_000,
+      maxBuffer: 2_000_000,
+    });
+  });
 
   const files = readWorkspaceFilesOnDisk(slug);
   return { slug, fullName: cleanedRepo, fileCount: Object.keys(files).length, files };
@@ -465,12 +606,12 @@ export async function commitAndPushWorkspace(
     throw new Error("This workspace is not linked to a Git repository yet. Clone a repo from GitHub first.");
   }
 
-  const msg = commitMessage.trim().slice(0, 140) || "Update workspace via Gyra";
+  const msg = commitMessage.trim().slice(0, 140) || "Update workspace via Vinsin";
   const gitEnv = {
     ...process.env,
-    GIT_AUTHOR_NAME: "Gyra Agent",
+    GIT_AUTHOR_NAME: "Vinsin Agent",
     GIT_AUTHOR_EMAIL: "agent@gyra.ng",
-    GIT_COMMITTER_NAME: "Gyra Agent",
+    GIT_COMMITTER_NAME: "Vinsin Agent",
     GIT_COMMITTER_EMAIL: "agent@gyra.ng",
   };
 
@@ -481,6 +622,19 @@ export async function commitAndPushWorkspace(
     } catch {
       await execFileAsync("git", ["checkout", cleanBranch], { cwd: root, env: gitEnv });
     }
+  }
+
+  // Pre-commit secret scan across workspace files before staging/committing
+  const workspaceFiles = readWorkspaceFilesOnDisk(slug, 350);
+  const secretScan = scanWorkspaceFilesForSecrets(workspaceFiles);
+  if (!secretScan.clean) {
+    const details = secretScan.findings
+      .slice(0, 5)
+      .map((f) => `${f.file || "file"}:${f.line} (${f.kind}: ${f.preview})`)
+      .join("; ");
+    throw new Error(
+      `Push blocked by secret scanner: ${details}. Remove hardcoded credentials and store them in the Secrets Vault before committing.`,
+    );
   }
 
   await execFileAsync("git", ["add", "-A"], { cwd: root, env: gitEnv });
@@ -494,14 +648,174 @@ export async function commitAndPushWorkspace(
   });
   const activeBranch = activeBranchRaw.trim() || "main";
 
-  await execFileAsync(
-    "git",
-    [...buildGitAuthArgs(token), "push", "-u", "origin", activeBranch],
-    { cwd: root, env: gitEnv, timeout: 45_000 },
-  );
+  await withGitAskPass(token, async (authEnv) => {
+    await execFileAsync("git", ["push", "-u", "origin", activeBranch], {
+      cwd: root,
+      env: { ...gitEnv, ...authEnv },
+      timeout: 45_000,
+    });
+  });
 
   const { stdout: sha } = await execFileAsync("git", ["rev-parse", "--short", "HEAD"], { cwd: root });
   return { branch: activeBranch, commitSha: sha.trim(), message: msg };
+}
+
+export async function getWorkspaceCommitHistory(slug: string, limit = 25) {
+  const root = resolveProjectRoot(slug);
+  if (!fs.existsSync(path.join(root, ".git"))) return [];
+  const cap = Math.min(50, Math.max(1, limit));
+  try {
+    const { stdout } = await execFileAsync(
+      "git",
+      ["log", `-n${cap}`, "--pretty=format:%H%x1f%h%x1f%an%x1f%ar%x1f%s"],
+      { cwd: root, timeout: 8_000 },
+    );
+    return stdout
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => {
+        const [sha, shortSha, author, relativeDate, subject] = line.split("\x1f");
+        return { sha, shortSha, author, relativeDate, subject };
+      });
+  } catch {
+    return [];
+  }
+}
+
+export async function listWorkspaceBranches(slug: string) {
+  const root = resolveProjectRoot(slug);
+  if (!fs.existsSync(path.join(root, ".git"))) return { current: null, branches: [] as string[] };
+  try {
+    const [{ stdout: listOut }, { stdout: currOut }] = await Promise.all([
+      execFileAsync("git", ["branch", "--list"], { cwd: root, timeout: 6_000 }),
+      execFileAsync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: root, timeout: 6_000 }),
+    ]);
+    return {
+      current: currOut.trim() || "main",
+      branches: listOut
+        .split("\n")
+        .map((b) => b.replace(/^\*\s*/, "").trim())
+        .filter(Boolean),
+    };
+  } catch {
+    return { current: null, branches: [] as string[] };
+  }
+}
+
+export async function listGitHubPullRequests(token: string, slug: string, state: "open" | "closed" | "all" = "open") {
+  const gitStatus = await getWorkspaceGitStatus(slug);
+  if (!gitStatus.repoFullName) throw new Error("Workspace is not linked to a GitHub repository.");
+  const [owner, repo] = gitStatus.repoFullName.split("/");
+  const octokit = new Octokit({ auth: token });
+  const { data } = await octokit.pulls.list({ owner, repo, state, per_page: 25 });
+  return data.map((pr) => ({
+    number: pr.number,
+    title: pr.title,
+    state: pr.state,
+    url: pr.html_url,
+    author: pr.user?.login ?? "unknown",
+    head: pr.head.ref,
+    base: pr.base.ref,
+    draft: Boolean(pr.draft),
+    updatedAt: pr.updated_at,
+  }));
+}
+
+export async function getGitHubPullRequestDiff(token: string, slug: string, pullNumber: number) {
+  const gitStatus = await getWorkspaceGitStatus(slug);
+  if (!gitStatus.repoFullName) throw new Error("Workspace is not linked to a GitHub repository.");
+  const [owner, repo] = gitStatus.repoFullName.split("/");
+  const octokit = new Octokit({ auth: token });
+  const [{ data: pr }, { data: files }] = await Promise.all([
+    octokit.pulls.get({ owner, repo, pull_number: pullNumber }),
+    octokit.pulls.listFiles({ owner, repo, pull_number: pullNumber, per_page: 50 }),
+  ]);
+  return {
+    number: pr.number,
+    title: pr.title,
+    body: pr.body ?? "",
+    state: pr.state,
+    url: pr.html_url,
+    head: pr.head.ref,
+    base: pr.base.ref,
+    mergeable: pr.mergeable,
+    files: files.map((f) => ({
+      filename: f.filename,
+      status: f.status,
+      additions: f.additions,
+      deletions: f.deletions,
+      patch: (f.patch ?? "").slice(0, 4_000),
+    })),
+  };
+}
+
+export async function reviewGitHubPullRequest(
+  token: string,
+  slug: string,
+  pullNumber: number,
+  event: "APPROVE" | "REQUEST_CHANGES" | "COMMENT",
+  body: string,
+) {
+  const gitStatus = await getWorkspaceGitStatus(slug);
+  if (!gitStatus.repoFullName) throw new Error("Workspace is not linked to a GitHub repository.");
+  const [owner, repo] = gitStatus.repoFullName.split("/");
+  const octokit = new Octokit({ auth: token });
+  const { data } = await octokit.pulls.createReview({
+    owner,
+    repo,
+    pull_number: pullNumber,
+    event,
+    body: body.trim() || "Reviewed via Vinsin Coding Workspace.",
+  });
+  return { id: data.id, state: data.state, url: data.html_url };
+}
+
+export async function listGitHubIssues(token: string, slug: string, state: "open" | "closed" | "all" = "open") {
+  const gitStatus = await getWorkspaceGitStatus(slug);
+  if (!gitStatus.repoFullName) throw new Error("Workspace is not linked to a GitHub repository.");
+  const [owner, repo] = gitStatus.repoFullName.split("/");
+  const octokit = new Octokit({ auth: token });
+  const { data } = await octokit.issues.listForRepo({ owner, repo, state, per_page: 25 });
+  return data
+    .filter((i) => !i.pull_request)
+    .map((i) => ({
+      number: i.number,
+      title: i.title,
+      state: i.state,
+      url: i.html_url,
+      author: i.user?.login ?? "unknown",
+      labels: i.labels.map((l) => (typeof l === "string" ? l : l.name ?? "")).filter(Boolean),
+      comments: i.comments,
+      updatedAt: i.updated_at,
+    }));
+}
+
+export async function createGitHubIssue(token: string, slug: string, title: string, body?: string) {
+  const gitStatus = await getWorkspaceGitStatus(slug);
+  if (!gitStatus.repoFullName) throw new Error("Workspace is not linked to a GitHub repository.");
+  const [owner, repo] = gitStatus.repoFullName.split("/");
+  const octokit = new Octokit({ auth: token });
+  const { data } = await octokit.issues.create({
+    owner,
+    repo,
+    title: title.trim() || "Issue from Vinsin",
+    body: body?.trim() || "",
+  });
+  return { number: data.number, title: data.title, url: data.html_url };
+}
+
+export async function commentOnGitHubIssue(token: string, slug: string, issueNumber: number, body: string) {
+  const gitStatus = await getWorkspaceGitStatus(slug);
+  if (!gitStatus.repoFullName) throw new Error("Workspace is not linked to a GitHub repository.");
+  const [owner, repo] = gitStatus.repoFullName.split("/");
+  const octokit = new Octokit({ auth: token });
+  const { data } = await octokit.issues.createComment({
+    owner,
+    repo,
+    issue_number: issueNumber,
+    body: body.trim(),
+  });
+  return { id: data.id, url: data.html_url };
 }
 
 export async function createGitHubPullRequest(
@@ -527,8 +841,8 @@ export async function createGitHubPullRequest(
   const { data: pr } = await octokit.pulls.create({
     owner,
     repo,
-    title: title.trim() || `Update from Gyra (${gitStatus.branch})`,
-    body: body?.trim() || "Created from Gyra Coding Workspace.",
+    title: title.trim() || `Update from Vinsin (${gitStatus.branch})`,
+    body: body?.trim() || "Created from Vinsin Coding Workspace.",
     head: gitStatus.branch,
     base: targetBase,
   });

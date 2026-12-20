@@ -339,10 +339,10 @@ export function GyraCodingWorkspace({
       const before = existingFile?.content ?? "";
       const shortName = activePath.split("/").pop() ?? activePath;
       const cleanNote = prompt.replace(/\s+/g, " ").trim().slice(0, 72);
-      const patchAddition = `\n// Updated via Gyra (${ts}): ${cleanNote}\nexport const LAST_AGENT_UPDATE = {\n  timestamp: "${ts}",\n  summary: ${JSON.stringify(cleanNote)},\n} as const;\n`;
+      const patchAddition = `\n// Updated via Vinsin (${ts}): ${cleanNote}\nexport const LAST_AGENT_UPDATE = {\n  timestamp: "${ts}",\n  summary: ${JSON.stringify(cleanNote)},\n} as const;\n`;
       const after = existingFile
         ? `${before}${patchAddition}`
-        : `// Created via Gyra (${ts}): ${cleanNote}\nexport default function Module() {\n  return null;\n}\n`;
+        : `// Created via Vinsin (${ts}): ${cleanNote}\nexport default function Module() {\n  return null;\n}\n`;
       const stats = computeDiffStats(before || undefined, after);
 
       const astId = `ast-${Date.now()}`;

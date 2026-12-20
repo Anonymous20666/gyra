@@ -11,6 +11,9 @@ import {
   type ResolvedModelRoute,
 } from "./modelRouter";
 import { readProjectMemoryOnDisk } from "./projectMemory";
+import { loadRepositoryInstructions } from "./repoInstructions";
+import { appendAuditEvent } from "./runtimeDb";
+import { redactSecretsInText } from "./secretScanner";
 import {
   createWorkspaceDirectoryOnDisk,
   readWorkspaceFileRange,
@@ -151,7 +154,18 @@ export function compactConversationContext(
   };
 }
 
-export type SubagentMode = "explore" | "implement" | "test";
+export type SubagentMode =
+  | "architect"
+  | "explore"
+  | "implement"
+  | "frontend"
+  | "backend"
+  | "debugger"
+  | "test"
+  | "security"
+  | "ui_reviewer"
+  | "review"
+  | "researcher";
 
 export interface SpawnSubagentInput {
   slug: string;
@@ -162,6 +176,16 @@ export interface SpawnSubagentInput {
   modelRoute: ResolvedModelRoute;
   fallbackRoutes?: ResolvedModelRoute[];
   abortSignal?: AbortSignal;
+  taskId?: string;
+  conversationId?: string;
+}
+
+export interface SubagentUsageReport {
+  model: string;
+  provider: string;
+  promptTokens: number;
+  completionTokens: number;
+  source: "reported" | "estimated";
 }
 
 export interface SpawnSubagentResult {
@@ -173,6 +197,7 @@ export interface SpawnSubagentResult {
   modifiedFiles: string[];
   diagnosticsPassed: boolean | null;
   summary: string;
+  usage?: SubagentUsageReport;
 }
 
 export async function runIsolatedSubagent(input: SpawnSubagentInput): Promise<SpawnSubagentResult> {
@@ -315,6 +340,7 @@ export async function runIsolatedSubagent(input: SpawnSubagentInput): Promise<Sp
       parameters: z.object({ path: z.string() }),
       execute: async ({ path: relPath }) => {
         toolsUsed.push("create_directory");
+        assertFileTargetAllowed(relPath);
         const created = createWorkspaceDirectoryOnDisk(slug, relPath);
         return `Created directory ${created}`;
       },
@@ -350,6 +376,15 @@ export async function runIsolatedSubagent(input: SpawnSubagentInput): Promise<Sp
   };
 
   const modeDefaults: Record<SubagentMode, string[]> = {
+    architect: [
+      "list_files",
+      "read_file",
+      "search_code",
+      "find_symbol",
+      "find_references",
+      "get_hover_info",
+      "read_project_memory",
+    ],
     explore: [
       "list_files",
       "read_file",
@@ -357,6 +392,12 @@ export async function runIsolatedSubagent(input: SpawnSubagentInput): Promise<Sp
       "find_symbol",
       "find_references",
       "get_hover_info",
+      "read_project_memory",
+    ],
+    researcher: [
+      "list_files",
+      "read_file",
+      "search_code",
       "read_project_memory",
     ],
     implement: [
@@ -372,6 +413,47 @@ export async function runIsolatedSubagent(input: SpawnSubagentInput): Promise<Sp
       "create_directory",
       "run_diagnostics",
     ],
+    frontend: [
+      "list_files",
+      "read_file",
+      "search_code",
+      "find_symbol",
+      "find_references",
+      "get_hover_info",
+      "read_project_memory",
+      "multi_edit_file",
+      "write_file",
+      "create_directory",
+      "run_diagnostics",
+    ],
+    backend: [
+      "list_files",
+      "read_file",
+      "search_code",
+      "find_symbol",
+      "find_references",
+      "get_hover_info",
+      "read_project_memory",
+      "multi_edit_file",
+      "write_file",
+      "create_directory",
+      "run_diagnostics",
+      "run_tests",
+    ],
+    debugger: [
+      "list_files",
+      "read_file",
+      "search_code",
+      "find_symbol",
+      "find_references",
+      "get_hover_info",
+      "read_project_memory",
+      "multi_edit_file",
+      "write_file",
+      "run_diagnostics",
+      "run_tests",
+      "run_command",
+    ],
     test: [
       "list_files",
       "read_file",
@@ -381,9 +463,36 @@ export async function runIsolatedSubagent(input: SpawnSubagentInput): Promise<Sp
       "run_tests",
       "run_command",
     ],
+    security: [
+      "list_files",
+      "read_file",
+      "search_code",
+      "find_symbol",
+      "find_references",
+      "read_project_memory",
+      "run_diagnostics",
+    ],
+    ui_reviewer: [
+      "list_files",
+      "read_file",
+      "search_code",
+      "find_symbol",
+      "read_project_memory",
+      "run_diagnostics",
+    ],
+    review: [
+      "list_files",
+      "read_file",
+      "search_code",
+      "find_symbol",
+      "find_references",
+      "get_hover_info",
+      "read_project_memory",
+      "run_diagnostics",
+    ],
   };
 
-  const allowedNames = new Set(modeDefaults[input.mode]);
+  const allowedNames = new Set(modeDefaults[input.mode] ?? modeDefaults.explore);
   if (input.allowedTools && input.allowedTools.length > 0) {
     const requested = new Set(input.allowedTools);
     for (const name of Array.from(allowedNames)) {
@@ -396,10 +505,31 @@ export async function runIsolatedSubagent(input: SpawnSubagentInput): Promise<Sp
     if (allCandidateTools[name]) scopedTools[name] = allCandidateTools[name];
   }
 
+  const repoInstructions = loadRepositoryInstructions(slug, {
+    targetFiles: input.targetFiles,
+    maxTotalChars: 4_500,
+  });
+  const sanitizedTask = redactSecretsInText(input.task);
+
+  const roleGuidance: Record<SubagentMode, string> = {
+    architect: "Analyze system architecture, boundaries, dependencies, and propose clear modular designs without editing files.",
+    explore: "Explore the repository thoroughly and return exact file:line citations without editing files.",
+    researcher: "Inspect dependencies, configs, and conventions and summarize exact technical facts without editing files.",
+    implement: "Implement clean, minimal edits within your assigned files and verify with run_diagnostics.",
+    frontend: "Focus on accessible, responsive UI components, styling conventions, and TypeScript cleanliness.",
+    backend: "Focus on API contracts, input validation, error handling, persistence, and tests.",
+    debugger: "Reproduce errors, trace root causes from logs/tests, apply minimal targeted fixes, and verify they pass.",
+    test: "Run tests, diagnose failures, and verify fixes with exact command/test output.",
+    security: "Audit auth boundaries, input validation, path sandboxing, secret handling, and injection risks.",
+    ui_reviewer: "Inspect layout hierarchy, responsive behavior, contrast, accessibility, and interactive wiring without editing files.",
+    review: "Review code quality, edge cases, regressions, and type safety with exact file:line findings.",
+  };
+
   const subSystem = [
-    `You are an isolated Gyra Sub-Agent running in "${input.mode.toUpperCase()}" mode inside /workspace/${slug}.`,
+    `You are an isolated Vinsin Sub-Agent running in "${input.mode.toUpperCase()}" specialist role inside /workspace/${slug}.`,
+    roleGuidance[input.mode],
     formatProjectIntelBriefing(intel),
-    mem.exists ? `GYRA.md Memory:\n${mem.content.slice(0, 2000)}` : "",
+    repoInstructions.mergedPromptBlock || (mem.exists ? `GYRA.md Memory:\n${mem.content.slice(0, 2000)}` : ""),
     targetScopeSet ? `Restricted Target Files: ${Array.from(targetScopeSet).join(", ")}` : "",
     `Complete the delegated task concisely using your tools and return a crisp technical summary of findings, exact file:line references, and verification results.`,
   ]
@@ -440,7 +570,7 @@ export async function runIsolatedSubagent(input: SpawnSubagentInput): Promise<Sp
     ...validatedRoutes.filter((r) => !r.aiSdkModel && r.driver === "gyra_native_api"),
   ];
 
-  const messages: CoreMessage[] = [{ role: "user", content: input.task }];
+  const messages: CoreMessage[] = [{ role: "user", content: sanitizedTask }];
   let lastErr: unknown = null;
   for (let i = 0; i < orderedRoutes.length; i++) {
     const candidate = orderedRoutes[i];
@@ -457,7 +587,24 @@ export async function runIsolatedSubagent(input: SpawnSubagentInput): Promise<Sp
           abortSignal: input.abortSignal,
         });
 
-        return {
+        const rawU = result.usage as { promptTokens?: number; completionTokens?: number } | undefined;
+        const hasReported =
+          typeof rawU?.promptTokens === "number" &&
+          typeof rawU?.completionTokens === "number" &&
+          rawU.promptTokens + rawU.completionTokens > 0;
+        const usage: SubagentUsageReport = {
+          model: candidate.upstreamModelId,
+          provider: candidate.providerId,
+          promptTokens: hasReported
+            ? Math.round(rawU!.promptTokens!)
+            : Math.ceil((subSystem.length + sanitizedTask.length) / 3.8),
+          completionTokens: hasReported
+            ? Math.round(rawU!.completionTokens!)
+            : Math.ceil((result.text?.length ?? 0) / 3.8),
+          source: hasReported ? "reported" : "estimated",
+        };
+
+        const out: SpawnSubagentResult = {
           ok: true,
           mode: input.mode,
           project: slug,
@@ -465,8 +612,20 @@ export async function runIsolatedSubagent(input: SpawnSubagentInput): Promise<Sp
           toolsUsed: Array.from(new Set(toolsUsed)),
           modifiedFiles: Array.from(modifiedFiles),
           diagnosticsPassed,
-          summary: (result.text || "Subagent completed task.").trim().slice(0, 4000),
+          summary: redactSecretsInText((result.text || "Subagent completed task.").trim().slice(0, 4000)),
+          usage,
         };
+        appendAuditEvent({
+          taskId: input.taskId,
+          conversationId: input.conversationId,
+          projectSlug: slug,
+          category: "subagent",
+          action: `subagent:${input.mode}`,
+          status: "ok",
+          summary: `Sub-agent (${input.mode}) finished in ${out.stepsUsed} step(s), modified ${out.modifiedFiles.length} file(s)`,
+          details: { toolsUsed: out.toolsUsed, modifiedFiles: out.modifiedFiles, usage },
+        });
+        return out;
       }
 
       // gyra_native_api XML <gyra_call> bounded subagent loop
@@ -475,10 +634,13 @@ export async function runIsolatedSubagent(input: SpawnSubagentInput): Promise<Sp
         `Invoke allowed tools [${Object.keys(scopedTools).join(", ")}] ONLY via <gyra_call>{"tool":"NAME","args":{...}}</gyra_call>, wait for <gyra_observation>, then return your concise summary without <gyra_call> tags.`;
       const loopMsgs: Array<{ role: "system" | "user" | "assistant"; content: string }> = [
         { role: "system", content: nativePrompt },
-        { role: "user", content: input.task },
+        { role: "user", content: sanitizedTask },
       ];
       let finalSummary = "";
       let stepsUsed = 0;
+      let nativePromptToks = 0;
+      let nativeCompToks = 0;
+      let anyReported = false;
       for (let step = 0; step < 8; step++) {
         stepsUsed += 1;
         const turn = await streamGyraNativeChatCompletion({
@@ -488,6 +650,14 @@ export async function runIsolatedSubagent(input: SpawnSubagentInput): Promise<Sp
           messages: loopMsgs,
           callbacks: { abortSignal: input.abortSignal },
         });
+        if (turn.usage) {
+          anyReported = true;
+          nativePromptToks += turn.usage.promptTokens;
+          nativeCompToks += turn.usage.completionTokens;
+        } else {
+          nativePromptToks += Math.ceil(loopMsgs.reduce((s, m) => s + m.content.length, 0) / 3.8);
+          nativeCompToks += Math.ceil((turn.fullContent.length + turn.fullReasoning.length) / 3.8);
+        }
         const combined = `${turn.fullContent}\n${turn.fullReasoning}`;
         const callMatches = Array.from(combined.matchAll(/<gyra_call>([\s\S]*?)<\/gyra_call>/g));
         if (callMatches.length === 0) {
@@ -524,7 +694,14 @@ export async function runIsolatedSubagent(input: SpawnSubagentInput): Promise<Sp
         });
       }
 
-      return {
+      const nativeUsage: SubagentUsageReport = {
+        model: candidate.upstreamModelId,
+        provider: candidate.providerId,
+        promptTokens: nativePromptToks,
+        completionTokens: nativeCompToks,
+        source: anyReported ? "reported" : "estimated",
+      };
+      const nativeOut: SpawnSubagentResult = {
         ok: true,
         mode: input.mode,
         project: slug,
@@ -532,8 +709,20 @@ export async function runIsolatedSubagent(input: SpawnSubagentInput): Promise<Sp
         toolsUsed: Array.from(new Set(toolsUsed)),
         modifiedFiles: Array.from(modifiedFiles),
         diagnosticsPassed,
-        summary: (finalSummary || "Subagent completed task.").slice(0, 4000),
+        summary: redactSecretsInText((finalSummary || "Subagent completed task.").slice(0, 4000)),
+        usage: nativeUsage,
       };
+      appendAuditEvent({
+        taskId: input.taskId,
+        conversationId: input.conversationId,
+        projectSlug: slug,
+        category: "subagent",
+        action: `subagent:${input.mode}`,
+        status: "ok",
+        summary: `Sub-agent (${input.mode}) finished in ${nativeOut.stepsUsed} step(s), modified ${nativeOut.modifiedFiles.length} file(s)`,
+        details: { toolsUsed: nativeOut.toolsUsed, modifiedFiles: nativeOut.modifiedFiles, usage: nativeUsage },
+      });
+      return nativeOut;
     } catch (err) {
       lastErr = err;
       const msg = err instanceof Error ? err.message : String(err);
@@ -545,4 +734,150 @@ export async function runIsolatedSubagent(input: SpawnSubagentInput): Promise<Sp
   }
 
   throw lastErr instanceof Error ? lastErr : new Error("Subagent execution failed");
+}
+
+export interface ParallelSubagentTaskSpec {
+  id?: string;
+  task: string;
+  mode: SubagentMode;
+  targetFiles?: string[];
+  allowedTools?: string[];
+}
+
+export interface ParallelSubagentRunResult {
+  ok: boolean;
+  project: string;
+  results: Array<{ id: string; result: SpawnSubagentResult }>;
+  allModifiedFiles: string[];
+  writeScopeConflicts: string[];
+  postVerification: { ran: boolean; passed: boolean; errorCount: number; summary: string };
+}
+
+const WRITE_CAPABLE_MODES = new Set<SubagentMode>(["implement", "frontend", "backend", "debugger", "test"]);
+
+/**
+ * Executes up to 3 specialist sub-agents in parallel with disjoint write-scope conflict
+ * detection and automatic post-merge workspace diagnostics verification.
+ */
+export async function runParallelSubagents(params: {
+  slug: string;
+  tasks: ParallelSubagentTaskSpec[];
+  modelRoute: ResolvedModelRoute;
+  fallbackRoutes?: ResolvedModelRoute[];
+  abortSignal?: AbortSignal;
+  taskId?: string;
+  conversationId?: string;
+  maxConcurrency?: number;
+}): Promise<ParallelSubagentRunResult> {
+  const slug = sanitizeProjectSlug(params.slug);
+  const cappedTasks = params.tasks.slice(0, 6);
+  const maxConc = Math.max(1, Math.min(3, params.maxConcurrency ?? 3));
+
+  // Detect overlapping write targets before spawning mutating sub-agents concurrently
+  const writeScopeConflicts: string[] = [];
+  const claimedWriteFiles = new Map<string, string>();
+  const normalizedTasks = cappedTasks.map((t, idx) => ({
+    ...t,
+    id: t.id?.trim() || `sub-${idx + 1}-${t.mode}`,
+  }));
+
+  for (const t of normalizedTasks) {
+    if (!WRITE_CAPABLE_MODES.has(t.mode)) continue;
+    const files = (t.targetFiles ?? []).map((f) => f.replace(/^\/+/, "").trim()).filter(Boolean);
+    for (const f of files) {
+      const owner = claimedWriteFiles.get(f);
+      if (owner && owner !== t.id) {
+        writeScopeConflicts.push(`File "${f}" claimed by both ${owner} and ${t.id}`);
+      } else {
+        claimedWriteFiles.set(f, t.id);
+      }
+    }
+  }
+
+  // If write-scope conflicts exist OR multiple mutating subagents omit targetFiles, serialize mutating ones safely
+  const mutatingWithoutScope = normalizedTasks.filter(
+    (t) => WRITE_CAPABLE_MODES.has(t.mode) && (!t.targetFiles || t.targetFiles.length === 0),
+  );
+  const effectiveConcurrency =
+    writeScopeConflicts.length > 0 || mutatingWithoutScope.length > 1 ? 1 : maxConc;
+
+  const results: Array<{ id: string; result: SpawnSubagentResult }> = [];
+  let cursor = 0;
+
+  const worker = async () => {
+    while (cursor < normalizedTasks.length) {
+      const idx = cursor;
+      cursor += 1;
+      const spec = normalizedTasks[idx];
+      try {
+        const res = await runIsolatedSubagent({
+          slug,
+          task: spec.task,
+          mode: spec.mode,
+          targetFiles: spec.targetFiles,
+          allowedTools: spec.allowedTools,
+          modelRoute: params.modelRoute,
+          fallbackRoutes: params.fallbackRoutes,
+          abortSignal: params.abortSignal,
+          taskId: params.taskId,
+          conversationId: params.conversationId,
+        });
+        results[idx] = { id: spec.id, result: res };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "Subagent failed";
+        results[idx] = {
+          id: spec.id,
+          result: {
+            ok: false,
+            mode: spec.mode,
+            project: slug,
+            stepsUsed: 0,
+            toolsUsed: [],
+            modifiedFiles: [],
+            diagnosticsPassed: null,
+            summary: `Subagent "${spec.id}" failed: ${msg}`,
+          },
+        };
+      }
+    }
+  };
+
+  await Promise.all(
+    Array.from({ length: Math.min(effectiveConcurrency, normalizedTasks.length) }, () => worker()),
+  );
+
+  const allModifiedFiles = Array.from(
+    new Set(results.flatMap((r) => r.result.modifiedFiles ?? [])),
+  );
+
+  let postVerification = {
+    ran: false,
+    passed: true,
+    errorCount: 0,
+    summary: "No files modified by sub-agents.",
+  };
+
+  if (allModifiedFiles.length > 0) {
+    const diag = await runWorkspaceDiagnostics(slug);
+    postVerification = {
+      ran: true,
+      passed: diag.passed,
+      errorCount: diag.errorCount,
+      summary: diag.passed
+        ? `Post-subagent diagnostics passed (0 errors across ${allModifiedFiles.length} modified file(s)).`
+        : `${diag.errorCount} diagnostic error(s) after sub-agent edits: ${diag.diagnostics
+            .slice(0, 6)
+            .map((d) => `${d.file}:${d.line} ${d.message}`)
+            .join("; ")}`,
+    };
+  }
+
+  return {
+    ok: results.every((r) => r.result.ok) && postVerification.passed,
+    project: slug,
+    results,
+    allModifiedFiles,
+    writeScopeConflicts,
+    postVerification,
+  };
 }

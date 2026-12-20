@@ -14,7 +14,7 @@ export interface Interactive3DKeyboardProps {
   onKeyTap?: (key: string) => void;
   /** Compact height preset for tight docks or hero columns */
   size?: "sm" | "md";
-  /** Clean floating side-pocket mode beside GENVIA -> GYRA CORE */
+  /** Clean floating side-pocket mode beside GENVIA -> VINSIN CORE */
   compactCorner?: boolean;
   /** Optional status caption shown in the bottom-left micro-hint */
   statusLabel?: string;
@@ -30,7 +30,7 @@ interface KeyDef {
   matchChars: string[];
 }
 
-// Sculpted minimalist 45% Gyra CNC Mechanical Deck (11.5 generous key units × 4 rows)
+// Sculpted minimalist 45% Vinsin CNC Mechanical Deck (11.5 generous key units × 4 rows)
 // Chunky, clean keycaps with real spacing — looks crisp and photorealistic on BOTH mobile & desktop!
 const KEY_ROWS: { row: number; keys: Omit<KeyDef, "row" | "col">[] }[] = [
   {
@@ -85,7 +85,7 @@ const KEY_ROWS: { row: number; keys: Omit<KeyDef, "row" | "col">[] }[] = [
     keys: [
       { id: "CMD", label: "⌘", w: 1.5, accent: "mod", matchChars: [] },
       { id: "OPT", label: "⌥", w: 1.25, accent: "mod", matchChars: [] },
-      { id: "SPACE", label: "GYRA", w: 6.0, accent: "space", matchChars: [" "] },
+      { id: "SPACE", label: "VINSIN", w: 6.0, accent: "space", matchChars: [" "] },
       { id: "FN", label: "FN", w: 1.25, accent: "mod", matchChars: [] },
       { id: "RUN", label: "✦", w: 1.5, accent: "enter", matchChars: [] },
     ],
@@ -135,7 +135,7 @@ export function Interactive3DKeyboard({
   onKeyTap,
   size = "md",
   compactCorner = false,
-  statusLabel = "GYRA · DRAG TO TURN 3D",
+  statusLabel = "VINSIN · DRAG TO TURN 3D",
 }: Interactive3DKeyboardProps) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -664,7 +664,7 @@ export function Interactive3DKeyboard({
         );
 
         // True 3D perspective-skewed keycap legends!
-        // On ultra-compact mobile pockets (stealthSmall), only show iconic GYRA / ↵ / G legends so zero text ever crowds!
+        // On ultra-compact mobile pockets (stealthSmall), only show iconic VINSIN / ↵ / G legends so zero text ever crowds!
         const showLegend =
           !stealthSmall ||
           k.accent === "space" ||
@@ -805,7 +805,7 @@ export function Interactive3DKeyboard({
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerUp}
           style={{ touchAction: "none" }}
-          aria-label="Interactive 3D GYRA Mechanical Keyboard — drag to rotate in 3D or tap keys"
+          aria-label="Interactive 3D VINSIN Mechanical Keyboard — drag to rotate in 3D or tap keys"
           className="block h-full w-full"
         />
 
@@ -854,7 +854,7 @@ export function Interactive3DKeyboard({
         <div className="pointer-events-none absolute inset-x-1.5 bottom-0.5 sm:inset-x-2 sm:bottom-1 flex items-center justify-between font-mono-tech text-[7.5px] sm:text-[8.5px] tracking-[0.1em] text-[#7D95AA] uppercase">
           <span className="inline-flex items-center gap-1">
             <span className="h-1.5 w-1.5 rounded-full bg-[#5B9EC2]" />
-            <span className="sm:hidden">GYRA · 3D</span>
+            <span className="sm:hidden">VINSIN · 3D</span>
             <span className="hidden sm:inline">{statusLabel}</span>
           </span>
           <span className="hidden sm:inline text-[#9CC4DC]">
@@ -862,7 +862,7 @@ export function Interactive3DKeyboard({
               ? `KEY · ${lastTapped}`
               : activeChar
                 ? `TYPING · ${activeChar === " " ? "SPACE" : activeChar.toUpperCase()}`
-                : "GYRA 45% CNC"}
+                : "VINSIN 45% CNC"}
           </span>
         </div>
       </div>

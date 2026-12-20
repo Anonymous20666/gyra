@@ -86,7 +86,7 @@ export default function MediaDocsPage() {
       <div className="relative z-30 border-b border-zinc-800/50 px-6 py-4 flex items-center justify-between sticky top-0 bg-[#09090b]/90 backdrop-blur-md">
         <Link href="/" className="flex items-center gap-3">
           <Logo size={26} animated={false} />
-          <span className="font-bold tracking-widest text-sm text-white">GYRA</span>
+          <span className="font-bold tracking-widest text-sm text-white">VINSIN</span>
           <span className="text-zinc-600 text-xs tracking-widest border-l border-zinc-800 pl-3">MEDIA API</span>
         </Link>
         <div className="flex items-center gap-4">

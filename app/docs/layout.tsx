@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Documentation — Gyra",
+  title: "Documentation — Vinsin",
   description:
-    "Complete documentation for the Gyra platform — chat, vision, files, voice, media intelligence, and developer APIs.",
+    "Complete documentation for the Vinsin platform — chat, vision, files, voice, media intelligence, and developer APIs.",
   alternates: { canonical: "https://gyra.ng/docs" },
 };
 

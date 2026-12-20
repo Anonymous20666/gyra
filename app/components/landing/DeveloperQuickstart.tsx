@@ -51,13 +51,13 @@ export function DeveloperQuickstart({ routeBase = "" }: DeveloperQuickstartProps
             </p>
             <h2 className="font-display mt-3.5 text-[clamp(2.35rem,4.2vw,3.75rem)] leading-[0.96] tracking-[-0.02em] uppercase [text-wrap:balance]">
               <span className="font-light text-[#4A5C6E] dark:text-white/75">Drop-in endpoints for</span>{" "}
-              <span className="font-bold text-[#0B1218] dark:text-white">every Gyra capability.</span>
+              <span className="font-bold text-[#0B1218] dark:text-white">every Vinsin capability.</span>
             </h2>
           </div>
 
           <div className="lg:col-span-5 lg:pl-6">
             <p className="text-[15px] leading-[1.65] text-[#4A5B6B] dark:text-[#9A9A9A]">
-              Integrate Gyra Chat, async video generation, voice synthesis, and media extraction
+              Integrate Vinsin Chat, async video generation, voice synthesis, and media extraction
               using category-scoped keys, server-side rate limits, and a live Playground.
             </p>
             <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 font-mono-tech text-[11px] tracking-[0.08em] uppercase">

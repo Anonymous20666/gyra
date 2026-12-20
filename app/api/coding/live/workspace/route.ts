@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { guardCodingRoute } from "@/app/lib/coding/authGuard";
-import { runtimeListPreviews } from "@/app/lib/coding/runtimeClient";
+import { listWorkspaceCheckpoints } from "@/app/lib/coding/checkpointEngine";
+import { listAvailableSlashCommands } from "@/app/lib/coding/commandDispatcher";
+import {
+  runtimeControlPreview,
+  runtimeListPreviews,
+  runtimeWakeSandbox,
+} from "@/app/lib/coding/runtimeClient";
 import { readPersistedProjectThreads } from "@/app/lib/coding/threadStore";
 import type { PublicPreviewStatus } from "@/app/lib/coding/processManager";
 import {
@@ -12,16 +18,19 @@ import {
   createWorkspaceDirectoryOnDisk,
   deleteWorkspaceFileOnDisk,
   detectLiveLlmStatus,
+  duplicateVpsPath,
   editWorkspaceFileOnDisk,
   findProjectOwnerConversation,
   getConversationWorkspace,
   getUserDefaultProjectSlug,
   getWorkspaceGitStatusOnDisk,
+  isProjectOwnedByOtherUser,
   listConversationProjectsOnDisk,
   listSandboxAssetsOnDisk,
   listUserProjectsOnDisk,
   listVpsProjectsOnDisk,
   listWorkspaceDirectoriesOnDisk,
+  provisionConversationSandbox,
   readWorkspaceFilesOnDisk,
   registerProjectInConversation,
   renameWorkspaceFileOnDisk,
@@ -30,6 +39,10 @@ import {
   sanitizeProjectSlug,
   writeWorkspaceFileOnDisk,
 } from "@/app/lib/coding/vpsFs";
+import {
+  assertWorkspaceAccess,
+  buildAccessDeniedResponse,
+} from "@/app/lib/coding/workspaceAccess";
 import { searchWorkspaceCode } from "@/app/lib/coding/workspaceIntel";
 import type { VpsProjectSummary } from "@/src/lib/demoTypes";
 
@@ -67,23 +80,42 @@ export async function GET(req: NextRequest) {
     const allowCross = req.nextUrl.searchParams.get("allowCrossProject") === "1";
     const includeThreads = req.nextUrl.searchParams.get("includeThreads") === "1";
 
-    const runningPreviews = await runtimeListPreviews();
+    const runningPreviewsAll = await runtimeListPreviews();
     const scopedUserId = guard.ctx.userId;
-    const rawProjects = scopedUserId
-      ? listUserProjectsOnDisk(scopedUserId)
-      : listVpsProjectsOnDisk();
+    const rawProjects = guard.ctx.scopedProject
+      ? listVpsProjectsOnDisk().filter(
+          (p) => p.slug === sanitizeProjectSlug(guard.ctx.scopedProject!),
+        )
+      : scopedUserId
+        ? listUserProjectsOnDisk(scopedUserId)
+        : listVpsProjectsOnDisk();
+    const allowedSlugs = new Set(rawProjects.map((p) => p.slug));
+    const runningPreviews = runningPreviewsAll.filter((p) => allowedSlugs.has(p.slug));
     const allProjects = enrichProjectsWithLiveRuntime(rawProjects, runningPreviews);
 
-    let activeSlug = requested
-      ? sanitizeProjectSlug(requested)
-      : allProjects[0]?.slug ||
-        (scopedUserId ? getUserDefaultProjectSlug(scopedUserId) : "gyra-starter");
+    let activeSlug = guard.ctx.scopedProject
+      ? sanitizeProjectSlug(guard.ctx.scopedProject)
+      : requested
+        ? sanitizeProjectSlug(requested)
+        : allProjects[0]?.slug ||
+          (scopedUserId ? getUserDefaultProjectSlug(scopedUserId) : "gyra-starter");
 
-    if (scopedUserId && !canUserAccessProject(scopedUserId, activeSlug)) {
+    if (requested) {
+      const accessCheck = assertWorkspaceAccess(guard.ctx, {
+        projectSlug: activeSlug,
+        conversationId: convId,
+        requireMutate: false,
+        allowCrossConversation: allowCross,
+        autoAttachIfUnowned: true,
+      });
+      if (!accessCheck.ok) {
+        return buildAccessDeniedResponse(accessCheck);
+      }
+    } else if (scopedUserId && !canUserAccessProject(scopedUserId, activeSlug)) {
       activeSlug = allProjects[0]?.slug || getUserDefaultProjectSlug(scopedUserId);
     }
 
-    if (convId) {
+    if (convId && !requested) {
       assertConversationProjectAccess(convId, activeSlug, {
         allowCrossProject: allowCross,
         autoAttachIfUnowned: true,
@@ -103,6 +135,8 @@ export async function GET(req: NextRequest) {
     const conversationWorkspace = convId ? getConversationWorkspace(convId, activeSlug) : null;
     const ownerConversationWorkspace = findProjectOwnerConversation(activeSlug);
     const llm = detectLiveLlmStatus();
+    const slashCommands = listAvailableSlashCommands(activeSlug);
+    const checkpoints = listWorkspaceCheckpoints(activeSlug).slice(0, 20);
     const threads = includeThreads
       ? readPersistedProjectThreads(activeSlug, scopedUserId)
       : undefined;
@@ -118,6 +152,8 @@ export async function GET(req: NextRequest) {
       ownerConversationWorkspace,
       runningPreviews,
       llm,
+      slashCommands,
+      checkpoints,
       ...(threads ? { threads } : {}),
     });
   } catch (err) {
@@ -142,6 +178,9 @@ export async function POST(req: NextRequest) {
       conversationId?: string;
       allowCrossProject?: boolean;
       name?: string;
+      title?: string;
+      environmentMode?: "sandbox" | "vps";
+      importFromSlug?: string;
       template?: "web_app" | "api_service" | "crawler_bot";
       path?: string;
       newPath?: string;
@@ -166,27 +205,80 @@ export async function POST(req: NextRequest) {
         : fallbackSlug,
     );
 
-    if (scopedUserId && body.action !== "create_project" && !canUserAccessProject(scopedUserId, slug)) {
-      return NextResponse.json(
-        { ok: false, error: "You do not have permission to modify this workspace." },
-        { status: 403 },
-      );
-    }
+    const isProvisioningAction =
+      body.action === "create_project" || body.action === "provision_conversation_sandbox";
 
-    if (body.action !== "create_project" && body.conversationId) {
-      assertConversationProjectAccess(body.conversationId, slug, {
-        allowCrossProject: body.allowCrossProject,
+    if (!isProvisioningAction) {
+      const access = assertWorkspaceAccess(guard.ctx, {
+        projectSlug: slug,
+        conversationId: body.conversationId,
+        requireMutate: true,
+        allowCrossConversation: body.allowCrossProject,
       });
+      if (!access.ok) {
+        return buildAccessDeniedResponse(access);
+      }
     }
 
     switch (body.action) {
+      case "provision_conversation_sandbox": {
+        if (!body.conversationId) {
+          return NextResponse.json(
+            { ok: false, error: "conversationId is required to provision an isolated sandbox." },
+            { status: 400 },
+          );
+        }
+        if (body.importFromSlug) {
+          const importAccess = assertWorkspaceAccess(guard.ctx, {
+            projectSlug: body.importFromSlug,
+            requireMutate: false,
+          });
+          if (!importAccess.ok) {
+            return buildAccessDeniedResponse(importAccess);
+          }
+        }
+        const provisioned = provisionConversationSandbox({
+          conversationId: body.conversationId,
+          userId: scopedUserId,
+          title: body.title,
+          environmentMode: body.environmentMode ?? "sandbox",
+          importFromSlug: body.importFromSlug,
+        });
+        const files = readWorkspaceFilesOnDisk(provisioned.project.slug);
+        const directories = listWorkspaceDirectoriesOnDisk(provisioned.project.slug);
+        const gitStatus = getWorkspaceGitStatusOnDisk(provisioned.project.slug);
+        const nextProjectList = scopedUserId
+          ? listUserProjectsOnDisk(scopedUserId)
+          : listVpsProjectsOnDisk();
+        const latestPreviews = (await runtimeListPreviews()).filter((p) =>
+          nextProjectList.some((proj) => proj.slug === p.slug),
+        );
+        return NextResponse.json({
+          ok: true,
+          created: provisioned.created,
+          recovered: provisioned.recovered,
+          project: provisioned.project,
+          projects: enrichProjectsWithLiveRuntime(nextProjectList, latestPreviews),
+          conversationWorkspace: provisioned.record,
+          files,
+          directories,
+          gitStatus,
+        });
+      }
+
       case "create_project": {
         const requestedName = body.name || `app-${Date.now().toString().slice(-4)}`;
-        const effectiveName =
-          scopedUserId && !requestedName.startsWith(`ws-${scopedUserId.slice(0, 6)}`)
-            ? requestedName
-            : requestedName;
-        const created = createVpsProjectOnDisk(effectiveName, body.template);
+        const candidateSlug = sanitizeProjectSlug(requestedName);
+        if (isProjectOwnedByOtherUser(scopedUserId, candidateSlug)) {
+          return NextResponse.json(
+            {
+              ok: false,
+              error: `Project slug "${candidateSlug}" is already owned by another account. Choose a different name.`,
+            },
+            { status: 403 },
+          );
+        }
+        const created = createVpsProjectOnDisk(requestedName, body.template);
         if (scopedUserId) {
           assignProjectOwner(created.slug, scopedUserId);
         }
@@ -198,7 +290,9 @@ export async function POST(req: NextRequest) {
         const nextProjectList = scopedUserId
           ? listUserProjectsOnDisk(scopedUserId)
           : listVpsProjectsOnDisk();
-        const latestPreviews = await runtimeListPreviews();
+        const latestPreviews = (await runtimeListPreviews()).filter((p) =>
+          nextProjectList.some((proj) => proj.slug === p.slug),
+        );
         return NextResponse.json({
           ok: true,
           project: created,
@@ -206,6 +300,30 @@ export async function POST(req: NextRequest) {
           conversationWorkspace,
           files,
           directories,
+        });
+      }
+
+      case "duplicate_path": {
+        if (!body.path) {
+          return NextResponse.json({ ok: false, error: "path is required" }, { status: 400 });
+        }
+        const dup = duplicateVpsPath(slug, body.path, body.newPath);
+        return NextResponse.json({
+          ok: true,
+          ...dup,
+          files: readWorkspaceFilesOnDisk(slug),
+          directories: listWorkspaceDirectoriesOnDisk(slug),
+          gitStatus: getWorkspaceGitStatusOnDisk(slug),
+        });
+      }
+
+      case "restart_sandbox": {
+        const wake = await runtimeWakeSandbox(slug);
+        const restart = await runtimeControlPreview({ slug, action: "restart" });
+        return NextResponse.json({
+          ok: true,
+          sandbox: wake,
+          preview: restart.preview,
         });
       }
 

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { guardCodingRoute } from "@/app/lib/coding/authGuard";
 import { discoverPlatformCapabilities, type ExecutionModeKind } from "@/app/lib/coding/capabilityRegistry";
-import { pingModelEndpoint } from "@/app/lib/coding/modelRouter";
+import { discoverProviderModels, pingModelEndpoint } from "@/app/lib/coding/modelRouter";
 import { sanitizeProjectSlug } from "@/app/lib/coding/vpsFs";
 
 export const dynamic = "force-dynamic";
@@ -30,6 +30,14 @@ export async function POST(req: Request) {
       apiKey?: string;
       modelId?: string;
     };
+
+    if (body.action === "discover_models") {
+      const discovery = await discoverProviderModels({
+        baseUrl: body.baseUrl,
+        apiKey: body.apiKey,
+      });
+      return NextResponse.json(discovery, { status: discovery.ok ? 200 : 400 });
+    }
 
     if (body.action === "ping_model") {
       const ping = await pingModelEndpoint({

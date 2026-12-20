@@ -57,7 +57,7 @@ export function AnsiTerminalPane() {
 
     if (cmd === "help") {
       [
-        "Available Gyra sandbox commands:",
+        "Available Vinsin sandbox commands:",
         "  ls              — list project files in active workspace",
         "  git status      — inspect modified working tree files",
         "  pnpm typecheck  — run TypeScript strict compiler check",

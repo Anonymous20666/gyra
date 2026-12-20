@@ -236,7 +236,7 @@ export function RequestBuilder({
               <KeyRound className="w-3.5 h-3.5 text-[#5B9EC2]" />
               <span>
                 {endpoint.authType === "session-token"
-                  ? "Gyra Session / AI Key"
+                  ? "Vinsin Session / AI Key"
                   : `API Key (${endpoint.requiredKeyPrefix ?? "gyra_"})`}
               </span>
             </label>
@@ -265,7 +265,7 @@ export function RequestBuilder({
           {usingSessionAuth ? (
             <div className="flex items-center justify-between gap-2 bg-[#000000] border border-emerald-500/30 rounded-md px-3 py-2 text-[12px]">
               <span className="text-emerald-300 font-mono truncate">
-                Live Gyra Session{userEmail ? ` · ${userEmail}` : ""}
+                Live Vinsin Session{userEmail ? ` · ${userEmail}` : ""}
               </span>
               <span className="text-[11px] font-mono text-emerald-400 shrink-0">AUTO</span>
             </div>
@@ -305,7 +305,7 @@ export function RequestBuilder({
                   spellCheck={false}
                   placeholder={
                     endpoint.authType === "session-token"
-                      ? "Paste Gyra session token or gyra_ key..."
+                      ? "Paste Vinsin session token or gyra_ key..."
                       : `Paste full ${endpoint.requiredKeyPrefix ?? "gyra_"} key (never masked ••••)`
                   }
                   className="w-full bg-[#000000] border border-[#1F1F23] focus:border-[#5B9EC2] focus:outline-none rounded-md pl-3 pr-9 py-2 font-mono text-[12.5px] text-[#F4F4F5] placeholder-[#71717A]"
@@ -434,7 +434,7 @@ export function RequestBuilder({
               {endpoint.title} is currently unavailable
             </p>
             <p className="mt-1.5 text-[13px] text-[#A1A1AA] max-w-md mx-auto">
-              This endpoint is documented on the Gyra roadmap but not yet deployed on the backend.
+              This endpoint is documented on the Vinsin roadmap but not yet deployed on the backend.
               Switch to AI API or Media API in the explorer to run live requests.
             </p>
           </div>
@@ -472,7 +472,7 @@ export function RequestBuilder({
                     rows={4}
                     value={getChatMessage("user")}
                     onChange={(e) => updateChatMessage("user", e.target.value)}
-                    placeholder="Ask Gyra to reason, write code, or extract structured data..."
+                    placeholder="Ask Vinsin to reason, write code, or extract structured data..."
                     className="w-full bg-[#000000] border border-[#1F1F23] focus:border-[#5B9EC2] focus:outline-none rounded-md px-3 py-2 text-[13px] text-[#F4F4F5] placeholder-[#71717A] resize-y"
                   />
                 </div>
@@ -711,7 +711,7 @@ export function RequestBuilder({
           }
           systemPrompt={
             getChatMessage("system") ||
-            "You are Gyra, a concise AI infrastructure assistant."
+            "You are Vinsin, a concise AI infrastructure assistant."
           }
           userMessage={
             getChatMessage("user") ||

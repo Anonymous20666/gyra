@@ -93,7 +93,7 @@ export function BrowserStageView({
     durationSec?: number;
   } | null>(null);
   const [offline, setOffline] = useState(false);
-  const [statusNote, setStatusNote] = useState("Connecting to Gyra Cloud Browser…");
+  const [statusNote, setStatusNote] = useState("Connecting to Vinsin Cloud Browser…");
   const [browserState, setBrowserState] = useState<LiveBrowserState | null>(null);
 
   const fetchBrowserState = useCallback(async () => {
@@ -134,7 +134,7 @@ export function BrowserStageView({
           });
         }
       }
-      setStatusNote(`Gyra Cloud Browser connected (${data.title || data.url || "Ready"})`);
+      setStatusNote(`Vinsin Cloud Browser connected (${data.title || data.url || "Ready"})`);
     } catch {
       setOffline(true);
       setStatusNote("Cloud browser service is unreachable.");
@@ -181,7 +181,7 @@ export function BrowserStageView({
         if (parsed.frame) {
           setBrowserState((prev) => ({
             url: parsed.url ?? prev?.url ?? "about:blank",
-            title: parsed.title ?? prev?.title ?? "Gyra Cloud Browser",
+            title: parsed.title ?? prev?.title ?? "Vinsin Cloud Browser",
             frame: parsed.frame,
             elements: prev?.elements,
             consoleLogs: prev?.consoleLogs,
@@ -524,7 +524,7 @@ export function BrowserStageView({
               setStatusNote(
                 next
                   ? "Human control active — click or type directly in the cloud browser"
-                  : "Handed browser control back to Gyra Agent",
+                  : "Handed browser control back to Vinsin Agent",
               );
             }}
             className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-medium cursor-pointer transition-colors whitespace-nowrap ${
@@ -759,7 +759,7 @@ export function BrowserStageView({
                   }`}
                 />
                 <span className="font-mono text-[10.5px] uppercase tracking-wider text-emerald-500">
-                  {offline ? "Standby" : "Gyra Cloud Browser"}
+                  {offline ? "Standby" : "Vinsin Cloud Browser"}
                 </span>
                 <span className={`truncate text-[11px] ${muted}`}>
                   · {browserState?.title || "Isolated Session"}
@@ -827,7 +827,7 @@ export function BrowserStageView({
             <div className="flex flex-col items-center justify-center gap-3 px-6 py-16 text-center">
               <Globe className={`h-8 w-8 opacity-40 ${muted}`} />
               <div className="text-sm font-medium">
-                {offline ? "Gyra Cloud Browser Offline" : "Initializing Gyra Cloud Browser"}
+                {offline ? "Vinsin Cloud Browser Offline" : "Initializing Vinsin Cloud Browser"}
               </div>
               <p className={`max-w-md text-xs ${muted}`}>{statusNote}</p>
               <button

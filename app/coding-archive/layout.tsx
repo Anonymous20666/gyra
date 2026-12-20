@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import { CopilotAgentProvider } from "@/src/components/copilot/CopilotAgentBridge";
 
 export const metadata: Metadata = {
-  title: "Gyra /coding-archive — Previous Coding Workspace",
-  description: "Archived previous version of the Gyra Coding Workspace.",
+  title: "Vinsin /coding-archive — Previous Coding Workspace",
+  description: "Archived previous version of the Vinsin Coding Workspace.",
 };
 
 export default function ArchivedCodingLayout({

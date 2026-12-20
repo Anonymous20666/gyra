@@ -1,6 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { CapabilityAvailability, PlatformCapabilityManifest } from "./capabilityRegistry";
+import type { TaskUsageSnapshot } from "./usageBudget";
+import type { VerificationLoopSnapshot } from "./verificationLoop";
 import { VPS_WORKSPACES_ROOT } from "./vpsFs";
 
 const EVAL_STORAGE_FILE = path.join(VPS_WORKSPACES_ROOT, ".gyra-eval", "runs.json");
@@ -86,6 +88,8 @@ export interface AgentEvaluationRecord {
   finalStatus: "completed" | "failed" | "cancelled" | "waiting_approval";
   finalDeliveryExcerpt: string;
   remainingFailures: string[];
+  usage?: TaskUsageSnapshot;
+  verification?: VerificationLoopSnapshot;
 }
 
 export function scrubSecretsFromTelemetry(raw: string): string {
@@ -240,6 +244,16 @@ export class LiveRunTelemetryCollector {
   private errors: AgentEvaluationRecord["errors"] = [];
   private retryAttempts = 0;
   private finalProse = "";
+  private usageSnapshot: TaskUsageSnapshot | undefined;
+  private verificationSnapshot: VerificationLoopSnapshot | undefined;
+
+  recordUsage(snapshot: TaskUsageSnapshot): void {
+    this.usageSnapshot = snapshot;
+  }
+
+  recordVerification(snapshot: VerificationLoopSnapshot): void {
+    this.verificationSnapshot = snapshot;
+  }
 
   constructor(
     private readonly meta: {
@@ -521,6 +535,8 @@ export class LiveRunTelemetryCollector {
       finalStatus,
       finalDeliveryExcerpt: scrubSecretsFromTelemetry(this.finalProse.trim().slice(0, 600)),
       remainingFailures: unresolvedErrors,
+      ...(this.usageSnapshot ? { usage: this.usageSnapshot } : {}),
+      ...(this.verificationSnapshot ? { verification: this.verificationSnapshot } : {}),
     };
 
     appendEvaluationRun(record);

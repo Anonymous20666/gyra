@@ -79,13 +79,13 @@ export const CHAT_MODELS: Record<
 > = {
   "gyra-1.0": {
     id: "gyra-1.0",
-    name: "Gyra 1.0",
+    name: "Vinsin 1.0",
     tier: "Standard",
     description: "Fast daily reasoning, conversation, file analysis, and web grounding.",
   },
   "gyra-super2.0": {
     id: "gyra-super2.0",
-    name: "SuperGyra 2.0",
+    name: "SuperVinsin 2.0",
     tier: "Deep Reasoning",
     description: "Extended multi-step logic, deep architectural synthesis, and unlimited streaming.",
   },
@@ -172,7 +172,7 @@ export async function POST(req: Request) {
       "gyra-super2.0": {
         latencyLabel: "4.8s · 6 agents · Deep Reasoner",
         reasoningNote:
-          "SuperGyra 2.0 enforces timestamped signature payloads (t + '.' + body) to block replay attacks alongside constant-time buffer checks and IP + key bucket isolation.",
+          "SuperVinsin 2.0 enforces timestamped signature payloads (t + '.' + body) to block replay attacks alongside constant-time buffer checks and IP + key bucket isolation.",
         output: `import { createHmac, timingSafeEqual } from "node:crypto";
 import { checkRateLimit } from "@/lib/rate-limit";
 
@@ -226,7 +226,7 @@ export async function POST(req: Request) {
       {
         id: "gyra-reasoner",
         order: "02",
-        name: "Gyra Reasoner",
+        name: "Vinsin Reasoner",
         role: "Synthesis",
         durationSec: 0.9,
         summary: "Cross-referenced burst limits against webhook retry intervals and flagged one mismatch.",
@@ -351,10 +351,10 @@ export const IMAGE_EDIT_SHOWCASE = {
   beforeSrc: "/showcase/edit-before.webp",
   afterSrc: "/showcase/edit-after.webp",
   beforeLabel: "Original · Overcast Daylight",
-  afterLabel: "Gyra Pro Ultra · Tungsten Dusk",
+  afterLabel: "Vinsin Pro Ultra · Tungsten Dusk",
   prompt:
     "Shift exterior light to blue-hour dusk, turn on the articulated desk lamp with warm 2700K tungsten falloff across the steel table, and deepen concrete shadows — keep every object and angle identical.",
-  modelLabel: "Gyra Pro Ultra (Image-to-Image)",
+  modelLabel: "Vinsin Pro Ultra (Image-to-Image)",
   resolution: "1440 × 1080",
 } as const;
 
@@ -367,7 +367,7 @@ export const IMAGE_PRESETS: readonly ImagePreset[] = [
     prompt:
       "Hasselblad 100MP medium-format beauty editorial portrait in tailored obsidian silk, natural luminous skin texture, soft golden-hour window key light with cool slate architectural falloff, 85mm f/2.0.",
     resolution: "1920 × 1440 HD",
-    modelLabel: "Gyra Pro Ultra",
+    modelLabel: "Vinsin Pro Ultra",
     aspect: "4:3",
   },
   {
@@ -378,7 +378,7 @@ export const IMAGE_PRESETS: readonly ImagePreset[] = [
     prompt:
       "Ultra-sharp macro product photography of a precision-milled matte obsidian anodized aluminum audio monitor with chamfered brushed titanium dial resting on honed volcanic basalt, steel-blue rim light.",
     resolution: "1920 × 1440 HD",
-    modelLabel: "Gyra Flux",
+    modelLabel: "Vinsin Flux",
     aspect: "4:3",
   },
   {
@@ -389,7 +389,7 @@ export const IMAGE_PRESETS: readonly ImagePreset[] = [
     prompt:
       "Phase One 100MP macro studio still life of a hand-cut smoked glass fragrance flacon with machined titanium cap on wet volcanic basalt, warm amber caustics and micro water droplets.",
     resolution: "1920 × 1440 HD",
-    modelLabel: "Gyra Pro Ultra",
+    modelLabel: "Vinsin Pro Ultra",
     aspect: "4:3",
   },
   {
@@ -400,7 +400,7 @@ export const IMAGE_PRESETS: readonly ImagePreset[] = [
     prompt:
       "Leica SL2 35mm architectural photograph of a charred-cedar and glass pavilion mirroring across a black reflecting pool in Kyoto at blue-hour dusk after rain, warm 2700K interior glow.",
     resolution: "1920 × 1440 HD",
-    modelLabel: "Gyra Pro Ultra",
+    modelLabel: "Vinsin Pro Ultra",
     aspect: "4:3",
   },
   {
@@ -411,7 +411,7 @@ export const IMAGE_PRESETS: readonly ImagePreset[] = [
     prompt:
       "Editorial twilight automotive study of a sculpted matte liquid-titanium grand tourer on a rain-slicked Swiss alpine pass, mist over granite peaks and crisp wet-asphalt light reflections.",
     resolution: "1920 × 1440 HD",
-    modelLabel: "Gyra Pro Ultra",
+    modelLabel: "Vinsin Pro Ultra",
     aspect: "4:3",
   },
   {
@@ -422,7 +422,7 @@ export const IMAGE_PRESETS: readonly ImagePreset[] = [
     prompt:
       "Monolithic cantilevered poured-concrete pavilion hovering above still dark ocean water at blue-hour dusk, warm 2700K recessed soffit lighting reflecting softly across calm ripples, 28mm tilt-shift frame.",
     resolution: "1920 × 1440 HD",
-    modelLabel: "Gyra Flux",
+    modelLabel: "Vinsin Flux",
     aspect: "4:3",
   },
   {
@@ -433,7 +433,7 @@ export const IMAGE_PRESETS: readonly ImagePreset[] = [
     prompt:
       "Open-worked brushed grade-5 titanium mechanical tourbillon wristwatch resting on honed dark slate, exposed sapphire gear train and blued steel screws, cool steel-blue rim highlight.",
     resolution: "1920 × 1440 HD",
-    modelLabel: "Gyra Flux",
+    modelLabel: "Vinsin Flux",
     aspect: "4:3",
   },
   {
@@ -444,7 +444,7 @@ export const IMAGE_PRESETS: readonly ImagePreset[] = [
     prompt:
       "Hand-milled smoked borosilicate optical glass prisms beside a brushed dark titanium cylinder on matte honed slate, crisp steel-blue refractions and fine tungsten caustics.",
     resolution: "1920 × 1440 HD",
-    modelLabel: "Gyra Flux",
+    modelLabel: "Vinsin Flux",
     aspect: "4:3",
   },
   {
@@ -455,7 +455,7 @@ export const IMAGE_PRESETS: readonly ImagePreset[] = [
     prompt:
       "Sculptural matte obsidian electric grand tourer parked inside a cavernous poured-concrete gallery at twilight, single linear overhead skylight casting crisp reflections across sculpted bodywork.",
     resolution: "1920 × 1440 HD",
-    modelLabel: "Gyra Flux",
+    modelLabel: "Vinsin Flux",
     aspect: "4:3",
   },
   {
@@ -466,7 +466,7 @@ export const IMAGE_PRESETS: readonly ImagePreset[] = [
     prompt:
       "High-contrast editorial studio portrait in tailored dark charcoal wool against a matte slate backdrop, sculpted Rembrandt key light with cool steel-blue rim highlight, Leica 80mm medium format.",
     resolution: "1920 × 1440 HD",
-    modelLabel: "Gyra Flux",
+    modelLabel: "Vinsin Flux",
     aspect: "4:3",
   },
   {
@@ -477,7 +477,7 @@ export const IMAGE_PRESETS: readonly ImagePreset[] = [
     prompt:
       "Serene brutalist poured-concrete reading library and gallery atrium at twilight, arched skylight casting cool blue-hour shafts onto dark smoked oak tables and warm 2700K recessed bookshelves.",
     resolution: "1920 × 1440 HD",
-    modelLabel: "Gyra Flux",
+    modelLabel: "Vinsin Flux",
     aspect: "4:3",
   },
   {
@@ -488,7 +488,7 @@ export const IMAGE_PRESETS: readonly ImagePreset[] = [
     prompt:
       "Forged carbon-fiber autonomous electric VTOL aircraft wing and ducted titanium rotor inside a dark architectural wind-tunnel hangar, linear overhead light tracing steel-blue highlights across wet-sheen concrete.",
     resolution: "1920 × 1440 HD",
-    modelLabel: "Gyra Flux",
+    modelLabel: "Vinsin Flux",
     aspect: "4:3",
   },
 ] as const;
@@ -516,7 +516,7 @@ export const VIDEO_TEMPLATES: readonly VideoTemplateItem[] = [
     prompt:
       "Intimate 85mm cinema close-up of a young woman in a softly lit warm beauty studio, subtle natural eye contact and luminous skin tones framed against warm tungsten bokeh.",
     durationLabel: "7.0s · 168 frames",
-    specs: "720p · 24 fps · Gyra Cinema HD",
+    specs: "720p · 24 fps · Vinsin Cinema HD",
   },
   {
     id: "monitor-orbit",
@@ -587,11 +587,11 @@ export const ARCHITECTURE_LAYERS: readonly ArchitectureLayer[] = [
     title: "Product Surfaces",
     subtitle: "Consumer, Creative & Mobile Touchpoints",
     description:
-      "Every Gyra product — conversational workspace, visual editing, video studio, document projects, journal, and Telegram — shares one account, one identity, and one memory model.",
+      "Every Vinsin product — conversational workspace, visual editing, video studio, document projects, journal, and Telegram — shares one account, one identity, and one memory model.",
     nodes: [
-      { label: "Gyra Chat", detail: "/dashboard · Web & Mobile" },
-      { label: "Gyra Image", detail: "Text-to-Image & Pro Ultra Edit" },
-      { label: "Gyra Video", detail: "/studio · 720p Cinema Queue" },
+      { label: "Vinsin Chat", detail: "/dashboard · Web & Mobile" },
+      { label: "Vinsin Image", detail: "Text-to-Image & Pro Ultra Edit" },
+      { label: "Vinsin Video", detail: "/studio · 720p Cinema Queue" },
       { label: "Projects & Journal", detail: "RAG Files · Rich Notes" },
     ],
   },
@@ -603,8 +603,8 @@ export const ARCHITECTURE_LAYERS: readonly ArchitectureLayer[] = [
     description:
       "Requests dynamically route across specialized reasoning and synthesis engines — pairing fast everyday responses with six-agent code verification and high-fidelity media pipelines.",
     nodes: [
-      { label: "Gyra 1.0", detail: "Low-latency general reasoning" },
-      { label: "SuperGyra 2.0", detail: "Deep logic & unlimited streaming" },
+      { label: "Vinsin 1.0", detail: "Low-latency general reasoning" },
+      { label: "SuperVinsin 2.0", detail: "Deep logic & unlimited streaming" },
       { label: "6-Agent Pipeline", detail: "Atlas -> Orion -> Architect -> Forge -> Sentinel -> Mentor" },
       { label: "Media Engines", detail: "Flux Pro Ultra · LTX-Video 13B" },
     ],
@@ -615,7 +615,7 @@ export const ARCHITECTURE_LAYERS: readonly ArchitectureLayer[] = [
     title: "Developer Platform & Governance",
     subtitle: "Programmable Endpoints, Security & Unified Credits",
     description:
-      "OpenAI-compatible REST interfaces, category-scoped API keys, server-side rate limiting, content moderation, and a single transparent credits wallet power both Gyra apps and external software.",
+      "OpenAI-compatible REST interfaces, category-scoped API keys, server-side rate limiting, content moderation, and a single transparent credits wallet power both Vinsin apps and external software.",
     nodes: [
       { label: "OpenAI-Compatible API", detail: "POST /api/v1/chat" },
       { label: "Media & Video APIs", detail: "Queue, status polling, transcripts" },
@@ -697,7 +697,7 @@ print(res.json()["choices"][0]["message"]["content"])`,
     label: "Video Generation",
     method: "POST",
     endpoint: "/api/v1/video/generate",
-    authNote: "Session token · SuperGyra + Credits ($2.00/render) · 720p 24fps",
+    authNote: "Session token · SuperVinsin + Credits ($2.00/render) · 720p 24fps",
     snippets: {
       curl: `curl -X POST https://gyra.ng/api/v1/video/generate \\
   -H "Content-Type: application/json" \\

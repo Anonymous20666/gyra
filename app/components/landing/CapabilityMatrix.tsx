@@ -44,12 +44,12 @@ export function CapabilityMatrix() {
                     <span className="h-2 w-2 border border-[#444444]" />
                     <span className="h-2 w-2 border border-[#444444]" />
                   </span>
-                  <span>FORGE · /workspace/gyra-app</span>
+                  <span>FORGE · /workspace/vinsin-app</span>
                 </div>
                 <div className="min-h-[168px] p-5 font-mono-tech text-[13px] leading-[1.8]">
                   <div className="text-white">
                     <span className="text-[#808080]">&gt; </span>
-                    gyra forge run --verify
+                    vinsin forge run --verify
                     <span className="gyra-cursor ml-1.5" aria-hidden="true" />
                   </div>
                   <div className="mt-4 space-y-2.5">
@@ -202,7 +202,7 @@ export function CapabilityMatrix() {
               <div className="mt-6">
                 <h3 className="text-[16px] font-semibold text-[#0B1218] dark:text-white">Multi-Channel Delivery</h3>
                 <p className="mt-1 text-[14px] text-[#4F6172] dark:text-[#8A8A8A]">
-                  Real-time SSE responses across Web, Android, and @GyraAi on Telegram.
+                  Real-time SSE responses across Web, Android, and Vinsin Telegram Bot.
                 </p>
               </div>
             </div>

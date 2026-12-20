@@ -7,7 +7,7 @@ import { inspectWorkspaceProject, type WorkspaceProjectIntel } from "./workspace
 
 export type CapabilityAvailability = "available" | "degraded" | "unavailable";
 
-export type ExecutionModeKind = "build" | "plan" | "review" | "debug";
+export type ExecutionModeKind = "ask" | "plan" | "build" | "debug" | "review";
 
 export interface CapabilityDescriptor {
   id: string;
@@ -285,8 +285,9 @@ export async function discoverPlatformCapabilities(
   const wsMcpNames = Object.keys(wsMcpCfg.mcpServers).filter((k) => wsMcpCfg.mcpServers[k]?.enabled !== false);
   const totalMcpTools = mcpList.reduce((acc, c) => acc + c.tools.length, 0);
 
-  const allModes: ExecutionModeKind[] = ["build", "plan", "review", "debug"];
+  const allModes: ExecutionModeKind[] = ["ask", "plan", "build", "debug", "review"];
   const writeModes: ExecutionModeKind[] = ["build", "debug"];
+  const isReadOnlyMode = activeMode === "ask" || activeMode === "plan" || activeMode === "review";
 
   const capabilities: CapabilityDescriptor[] = [
     {
@@ -296,7 +297,8 @@ export async function discoverPlatformCapabilities(
       purpose: "Create a new isolated project directory inside this conversation workspace with its own root, package.json, terminal context, and preview port.",
       inputSignature: '{ name: string, template?: "web_app"|"api_service"|"crawler_bot", setActive?: boolean }',
       executionLocation: "workspace_fs",
-      availability: activeMode === "plan" || activeMode === "review" ? "unavailable" : "available",
+      availability: isReadOnlyMode ? "unavailable" : "available",
+      unavailableReason: isReadOnlyMode ? `Workspace creation is disabled in ${activeMode.toUpperCase()} mode.` : undefined,
       mutatesState: true,
       requiresApproval: "never",
       allowedModes: writeModes,
@@ -506,10 +508,11 @@ export async function discoverPlatformCapabilities(
       purpose: "Execute real SQLite DDL/DML/SELECT queries against a persistent SQLite database file (default data/app.db) in the workspace and return schema + rows.",
       inputSignature: '{ sql: string, dbPath?: string, params?: Array<string|number|boolean|null>, project?: string }',
       executionLocation: "workspace_fs",
-      availability: activeMode === "plan" ? "unavailable" : "available",
+      availability: isReadOnlyMode ? "unavailable" : "available",
+      unavailableReason: isReadOnlyMode ? `Database execution is disabled in ${activeMode.toUpperCase()} mode.` : undefined,
       mutatesState: true,
       requiresApproval: "never",
-      allowedModes: ["build", "debug", "review"],
+      allowedModes: writeModes,
       visualizableAs: "data_table",
     },
     {
@@ -557,8 +560,11 @@ export async function discoverPlatformCapabilities(
       purpose: "Execute a short-lived shell command inside the isolated workspace with live streaming stdout/stderr, vault secret injection, secret redaction, and exit code.",
       inputSignature: '{ command: string, timeoutMs?: number, project?: string }',
       executionLocation: "workspace_shell",
-      availability: activeMode === "plan" ? "unavailable" : "available",
-      unavailableReason: activeMode === "plan" ? "Mutating terminal commands are disabled in Plan mode." : undefined,
+      availability: activeMode === "ask" || activeMode === "plan" ? "unavailable" : "available",
+      unavailableReason:
+        activeMode === "ask" || activeMode === "plan"
+          ? `Terminal execution is disabled in ${activeMode.toUpperCase()} mode.`
+          : undefined,
       mutatesState: true,
       requiresApproval: "on_high_risk",
       allowedModes: ["build", "debug", "review"],
@@ -571,7 +577,7 @@ export async function discoverPlatformCapabilities(
       purpose: "Spawn a non-blocking long-running background process (worker, watcher, Redis, secondary API) with PID tracking and 1,000-line stdout/stderr ring buffer.",
       inputSignature: '{ command: string, name?: string, project?: string }',
       executionLocation: "workspace_shell",
-      availability: activeMode === "plan" ? "unavailable" : "available",
+      availability: isReadOnlyMode ? "unavailable" : "available",
       mutatesState: true,
       requiresApproval: "on_high_risk",
       allowedModes: writeModes,
@@ -630,7 +636,7 @@ export async function discoverPlatformCapabilities(
       id: "browser_navigate",
       category: "browser",
       name: "browser_navigate",
-      purpose: "Open a public URL or the active workspace preview server (http://127.0.0.1:41xx) in the isolated Gyra Cloud Browser.",
+      purpose: "Open a public URL or the active workspace preview server (http://127.0.0.1:41xx) in the isolated Vinsin Cloud Browser.",
       inputSignature: '{ url: string }',
       executionLocation: "cloud_browser",
       availability: browserProbe.online ? "available" : "unavailable",
@@ -844,12 +850,108 @@ export async function discoverPlatformCapabilities(
       id: "spawn_subagent",
       category: "orchestration",
       name: "spawn_subagent",
-      purpose: "Delegate an isolated bounded subtask (explore, implement, or test) to a child agent loop and receive a concise structured summary + modified file list.",
-      inputSignature: '{ task: string, mode: "explore"|"implement"|"test", allowed_tools?: string[], target_files?: string[], project?: string }',
+      purpose: "Delegate an isolated bounded subtask to a specialist child agent (explore, implement, frontend, backend, test, security, or review) and receive a concise structured summary + modified file list.",
+      inputSignature: '{ task: string, mode: "explore"|"implement"|"frontend"|"backend"|"test"|"security"|"review", allowed_tools?: string[], target_files?: string[], project?: string }',
       executionLocation: "workspace_shell",
       availability: "available",
       mutatesState: true,
       requiresApproval: "never",
+      allowedModes: allModes,
+    },
+    {
+      id: "spawn_parallel_subagents",
+      category: "orchestration",
+      name: "spawn_parallel_subagents",
+      purpose: "Execute up to 3 independent specialist sub-agents in parallel (e.g. frontend + backend + security review) with disjoint write-scope conflict checking and automatic post-edit diagnostics.",
+      inputSignature: '{ tasks: Array<{ id?: string, task: string, mode: "explore"|"implement"|"frontend"|"backend"|"test"|"security"|"review", target_files?: string[], allowed_tools?: string[] }>, project?: string }',
+      executionLocation: "workspace_shell",
+      availability: "available",
+      mutatesState: true,
+      requiresApproval: "never",
+      allowedModes: allModes,
+    },
+    {
+      id: "query_library_docs",
+      category: "research",
+      name: "query_library_docs",
+      purpose: "Fetch up-to-date, version-exact framework & library documentation via Context7 automatically matched to the dependency version installed in this workspace.",
+      inputSignature: '{ library: string, topic: string, tokens?: number, project?: string }',
+      executionLocation: "external_api",
+      availability: "available",
+      mutatesState: false,
+      requiresApproval: "never",
+      allowedModes: allModes,
+    },
+    {
+      id: "run_security_scan",
+      category: "security",
+      name: "run_security_scan",
+      purpose: "Run real layered security scanning (Gitleaks Git+file secret scan, Semgrep SAST if installed, npm audit, and Vinsin SAST rules) inside the workspace.",
+      inputSignature: '{ project?: string }',
+      executionLocation: "workspace_shell",
+      availability: "available",
+      mutatesState: false,
+      requiresApproval: "never",
+      allowedModes: allModes,
+    },
+    {
+      id: "devtools_inspect_page",
+      category: "browser",
+      name: "devtools_inspect_page",
+      purpose: "Inspect a running workspace preview or URL via Chrome DevTools/CDP to capture console errors, failed network requests (4xx/5xx/CORS), FCP/load timing, and mobile/desktop overflow.",
+      inputSignature: '{ url?: string, viewport?: { width: number, height: number }, project?: string }',
+      executionLocation: "cloud_browser",
+      availability: "available",
+      mutatesState: false,
+      requiresApproval: "never",
+      allowedModes: allModes,
+    },
+    {
+      id: "playwright_verify_flow",
+      category: "browser",
+      name: "playwright_verify_flow",
+      purpose: "Run an automated multi-step Playwright E2E user flow (click, fill, press, wait_for_text, assert_visible) against the live preview and verify zero console/network failures.",
+      inputSignature: '{ url?: string, steps: Array<{ action: "click"|"fill"|"press"|"wait_for_text"|"assert_visible", selector?: string, value?: string, text?: string }>, viewport?: { width: number, height: number }, project?: string }',
+      executionLocation: "cloud_browser",
+      availability: "available",
+      mutatesState: false,
+      requiresApproval: "never",
+      allowedModes: allModes,
+    },
+    {
+      id: "discover_integrations",
+      category: "mcp",
+      name: "discover_integrations",
+      purpose: "Inspect live connection status, enabled toolsets, permissions, and available sandboxes across all 15 engineering integrations (GitHub, GitLab, Bitbucket, Context7, Playwright, Chrome DevTools, Serena, Sentry, Figma, Supabase, Neon, Vercel, Cloudflare, Linear, Security Scanners).",
+      inputSignature: '{ category?: string, project?: string }',
+      executionLocation: "external_api",
+      availability: "available",
+      mutatesState: false,
+      requiresApproval: "never",
+      allowedModes: allModes,
+    },
+    {
+      id: "request_integration_auth",
+      category: "mcp",
+      name: "request_integration_auth",
+      purpose: "Prompt the user cleanly to connect a specific integration (e.g. sentry, figma, supabase, neon, linear, vercel, cloudflare, github, gitlab) ONLY when their task genuinely requires it.",
+      inputSignature: '{ integrationId: string, reason: string }',
+      executionLocation: "client_genui",
+      availability: "available",
+      mutatesState: false,
+      requiresApproval: "never",
+      allowedModes: allModes,
+    },
+    {
+      id: "integration_action",
+      category: "mcp",
+      name: "integration_action",
+      purpose: "Execute a permission-checked, timeout-and-retry guarded action on a connected provider (GitHub Actions runs/logs/rerun, GitLab projects/MRs/pipelines, Bitbucket repos/PRs, Vercel projects/deployments/logs, Cloudflare Workers/Pages/KV, Sentry issues/events, Linear issues, Figma files, Supabase projects, Neon projects/branches).",
+      inputSignature: '{ provider: "github"|"gitlab"|"bitbucket"|"vercel"|"cloudflare"|"sentry"|"linear"|"figma"|"supabase"|"neon", action: string, params?: Record<string, unknown>, project?: string }',
+      executionLocation: "external_api",
+      availability: "available",
+      mutatesState: true,
+      requiresApproval: "on_high_risk",
       allowedModes: allModes,
     },
     {
@@ -893,8 +995,8 @@ export async function discoverPlatformCapabilities(
       id: "ask_clarification",
       category: "planning",
       name: "ask_clarification",
-      purpose: "Open a compact paginated choice dock above the user prompt when critical requirements are ambiguous.",
-      inputSignature: '{ title: string, questions: Array<{ question: string, options: Array<{ label: string, description?: string, recommended?: boolean }> }> }',
+      purpose: "Open a flexible docked clarification panel above the prompt composer with any number of questions (1-8), single-select or multi-select choices (0-8 options), optional custom input, and custom submit label.",
+      inputSignature: '{ title: string, submitLabel?: string, questions: Array<{ question: string, hint?: string, multiSelect?: boolean, allowCustom?: boolean, customPlaceholder?: string, options?: Array<{ label: string, description?: string, recommended?: boolean }> }> }',
       executionLocation: "client_genui",
       availability: "available",
       mutatesState: false,

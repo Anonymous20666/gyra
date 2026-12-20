@@ -75,7 +75,7 @@ export default function AdminPage() {
           </svg>
         </div>
         <h1 className="text-3xl font-bold mb-4">🚫 Access Denied</h1>
-        <p className="text-zinc-500 mb-8">This area is reserved for Gyra administrators.</p>
+        <p className="text-zinc-500 mb-8">This area is reserved for Vinsin administrators.</p>
         <a href="/dashboard" className="bg-white text-black px-6 py-3 rounded-full font-medium hover:bg-zinc-200">
           Back to Dashboard
         </a>
@@ -149,7 +149,7 @@ export default function AdminPage() {
             G
           </div>
           <div>
-            <span className="font-bold tracking-tight text-lg block leading-none">Gyra Admin</span>
+            <span className="font-bold tracking-tight text-lg block leading-none">Vinsin Admin</span>
             <span className="text-[10px] text-zinc-500">Control Center</span>
           </div>
         </div>

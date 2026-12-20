@@ -29,55 +29,64 @@ const fontMono = localFont({
   display: "swap",
 });
 
+const SITE_ORIGIN = (
+  process.env.NEXT_PUBLIC_SITE_URL ||
+  (process.env.VERCEL_PROJECT_PRODUCTION_URL
+    ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+    : "https://gyra.ng")
+).replace(/\/+$/, "");
+
 export const metadata: Metadata = {
-  title: "Gyra — Intelligence, Simplified.",
+  title: "Vinsin — Intelligence, Simplified.",
   description:
-    "Gyra is a multimodal AI platform for people, developers, and the applications they build. Chat, vision, files, voice, and developer APIs — unified under one intelligence.",
-  applicationName: "Gyra",
-  authors: [{ name: "Victory Lord", url: "https://gyra.ng/about" }],
-  creator: "Victory Lord",
-  publisher: "Genvia AI Company",
-  metadataBase: new URL("https://gyra.ng"),
+    "Vinsin is a multimodal AI platform for people, developers, and the applications they build. Chat, vision, files, voice, and developer APIs — unified under one intelligence.",
+  applicationName: "Vinsin",
+  publisher: "Vinsin",
+  metadataBase: new URL(SITE_ORIGIN),
   alternates: {
-    canonical: "https://gyra.ng",
+    canonical: "/",
   },
   verification: {
     google: "t971Bzq7fEmv4L84b3V0xkE28aL-Px0pK10hXz59cmQ",
   },
   icons: {
-    icon: [{ url: "/icon.png", type: "image/png" }],
-    apple: [{ url: "/icon.png", type: "image/png" }],
-    shortcut: "/icon.png",
+    icon: [
+      { url: "/icon.svg?v=2", type: "image/svg+xml" },
+      { url: "/icon.png?v=2", sizes: "512x512", type: "image/png" },
+      { url: "/favicon.ico?v=2", sizes: "any" },
+    ],
+    apple: [{ url: "/apple-touch-icon.png?v=2", sizes: "180x180", type: "image/png" }],
+    shortcut: "/favicon.ico?v=2",
   },
   openGraph: {
-    title: "Gyra",
+    title: "Vinsin — Intelligence, Simplified.",
     description:
-      "An advanced and Simplified AI assistant created by gAi",
-    url: "https://gyra.ng",
-    siteName: "Gyra",
+      "Autonomous coding, multimodal chat, vision, voice, and developer APIs — unified under Vinsin.",
+    url: "/",
+    siteName: "Vinsin",
     images: [
       {
-        url: "/icon.png",
-        width: 512,
-        height: 512,
-        alt: "Gyra Logo",
+        url: "/og-vinsin.png?v=2",
+        width: 1200,
+        height: 630,
+        alt: "Vinsin — Intelligence, Simplified.",
       },
     ],
     type: "website",
   },
   twitter: {
     card: "summary_large_image",
-    title: "Gyra",
+    title: "Vinsin — Intelligence, Simplified.",
     description:
-      "An advanced and Simplified AI assistant created by gAi",
-    images: ["/icon.png"],
+      "Autonomous coding, multimodal chat, vision, voice, and developer APIs — unified under Vinsin.",
+    images: ["/og-vinsin.png?v=2"],
   },
 };
 
 export const viewport: Viewport = {
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: "#f7f7f8" },
-    { media: "(prefers-color-scheme: dark)", color: "#000000" },
+    { media: "(prefers-color-scheme: dark)", color: "#090A0D" },
   ],
   width: "device-width",
   initialScale: 1,
@@ -92,8 +101,8 @@ const JSON_LD = {
     {
       "@type": "Organization",
       "@id": "https://gyra.ng/#organization",
-      name: "Genvia AI Company",
-      alternateName: ["Genvia AI", "Genvia"],
+      name: "Vinsin",
+      alternateName: ["Vinsin AI", "Vinsin Intelligence"],
       url: "https://gyra.ng",
       logo: {
         "@type": "ImageObject",
@@ -106,7 +115,7 @@ const JSON_LD = {
       },
       foundingDate: "2026",
       description:
-        "Genvia AI Company builds Gyra, an intelligent, simplified AI assistant.",
+        "Vinsin builds an intelligent, simplified AI assistant and autonomous software engineering platform.",
       sameAs: ["https://t.me/GyraAi", "https://t.me/GenviaNews"],
     },
     {
@@ -123,7 +132,7 @@ const JSON_LD = {
       "@type": "WebSite",
       "@id": "https://gyra.ng/#website",
       url: "https://gyra.ng",
-      name: "Gyra",
+      name: "Vinsin",
       publisher: {
         "@id": "https://gyra.ng/#organization",
       },
@@ -131,12 +140,12 @@ const JSON_LD = {
     {
       "@type": "SoftwareApplication",
       "@id": "https://gyra.ng/#app",
-      name: "Gyra",
+      name: "Vinsin",
       applicationCategory: "AIApplication",
       operatingSystem: "Web, iOS, Android",
       url: "https://gyra.ng",
       description:
-        "Gyra is an intelligent, simplified AI assistant built by Genvia AI Company. Chat, vision, files, and voice — unified under one intelligence.",
+        "Vinsin is an intelligent, simplified AI assistant and engineering platform. Chat, vision, files, code, and voice — unified under one intelligence.",
       offers: {
         "@type": "Offer",
         price: "0",

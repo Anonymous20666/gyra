@@ -5,15 +5,15 @@ import { Check, Copy } from "lucide-react";
 import type { LabPalette } from "./labTheme";
 
 const GYRA_STACK_TILES = [
-  { name: "SuperGyra 2.0", tag: "Deep Reasoning", cmd: 'curl -X POST https://gyra.ng/api/v1/chat -d \'{"model":"gyra-super2.0"}\'' },
-  { name: "Gyra 1.0", tag: "Fast Everyday", cmd: 'curl -X POST https://gyra.ng/api/v1/chat -d \'{"model":"gyra-1.0"}\'' },
-  { name: "6-Agent Core", tag: "Atlas -> Mentor", cmd: "gyra agent run --pipeline 6-stage --verify" },
-  { name: "Pro Ultra I2I", tag: "Geometry Lock", cmd: "gyra image edit --engine pro-ultra --lock-geometry" },
-  { name: "Flux Dev HD", tag: "Text-to-Image", cmd: "gyra image generate --model flux-dev --res 1920x1440" },
+  { name: "SuperVinsin 2.0", tag: "Deep Reasoning", cmd: 'curl -X POST https://gyra.ng/api/v1/chat -d \'{"model":"gyra-super2.0"}\'' },
+  { name: "Vinsin 1.0", tag: "Fast Everyday", cmd: 'curl -X POST https://gyra.ng/api/v1/chat -d \'{"model":"gyra-1.0"}\'' },
+  { name: "6-Agent Core", tag: "Atlas -> Mentor", cmd: "vinsin agent run --pipeline 6-stage --verify" },
+  { name: "Pro Ultra I2I", tag: "Geometry Lock", cmd: "vinsin image edit --engine pro-ultra --lock-geometry" },
+  { name: "Flux Dev HD", tag: "Text-to-Image", cmd: "vinsin image generate --model flux-dev --res 1920x1440" },
   { name: "LTX-Video 13B", tag: "720p · 24fps", cmd: 'curl -X POST https://gyra.ng/api/v1/video/generate -d \'{"aspect":"16:9"}\'' },
-  { name: "Forge Sandbox", tag: "Isolated Linux", cmd: "gyra forge run --sandbox linux --preview" },
-  { name: "Projects RAG", tag: "PDF & Code", cmd: "gyra projects index ./architecture-spec.pdf" },
-  { name: "Telegram @GyraAi", tag: "Live SSE Bot", cmd: "open https://t.me/GyraAi" },
+  { name: "Forge Sandbox", tag: "Isolated Linux", cmd: "vinsin forge run --sandbox linux --preview" },
+  { name: "Projects RAG", tag: "PDF & Code", cmd: "vinsin projects index ./architecture-spec.pdf" },
+  { name: "Vinsin Telegram Bot", tag: "Live SSE Bot", cmd: "open https://t.me/GyraAi" },
   { name: "Media Extract", tag: "YT / Whisper", cmd: "curl https://gyra.ng/api/v1/media/youtube/transcript?v=ID" },
 ];
 
@@ -134,12 +134,12 @@ export function EditorialPolishLab({ palette }: { palette: LabPalette }) {
         <div className="gyra-marquee-track flex whitespace-nowrap font-display text-[clamp(3.8rem,9vw,7.5rem)] font-bold leading-none tracking-[-0.025em] text-white/95 uppercase select-none">
           <span className="mr-12">
             ONE INTELLIGENCE <span style={{ color: palette.bright }}>·</span> EVERY MEDIUM{" "}
-            <span style={{ color: palette.bright }}>·</span> GYRA CORE{" "}
+            <span style={{ color: palette.bright }}>·</span> VINSIN CORE{" "}
             <span style={{ color: palette.bright }}>·</span>
           </span>
           <span aria-hidden="true" className="mr-12">
             ONE INTELLIGENCE <span style={{ color: palette.bright }}>·</span> EVERY MEDIUM{" "}
-            <span style={{ color: palette.bright }}>·</span> GYRA CORE{" "}
+            <span style={{ color: palette.bright }}>·</span> VINSIN CORE{" "}
             <span style={{ color: palette.bright }}>·</span>
           </span>
         </div>
@@ -151,7 +151,7 @@ export function EditorialPolishLab({ palette }: { palette: LabPalette }) {
           <h2 className="font-display text-[clamp(3rem,7.2vw,6.4rem)] font-bold leading-[0.9] tracking-[-0.025em] text-white uppercase">
             <span className="font-light text-white/70">Works with</span>
             <br />
-            every Gyra surface.
+            every Vinsin surface.
           </h2>
           <p className="mx-auto mt-4 max-w-[50ch] text-[15px] text-[#8E9EAB]">
             Hover any capability tile below and click to copy its exact CLI / API command—zero
