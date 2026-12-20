@@ -92,17 +92,30 @@ export async function runtimeSubmitAndStreamAgentTask(
             : { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" },
         });
       }
+      if (upstream.status === 429 || upstream.status === 400 || upstream.status === 403) {
+        const text = await upstream.text();
+        return new Response(text, {
+          status: upstream.status,
+          headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" },
+        });
+      }
     } catch {
       // Daemon temporarily unreachable — fall back to durable in-process SQLite worker
     }
   }
 
-  const { task, deduplicated } = submitDurableAgentTask(input);
-  if (!wantStream) {
-    return Response.json({ ok: true, task, deduplicated });
+  try {
+    const { task, deduplicated } = submitDurableAgentTask(input);
+    if (!wantStream) {
+      return Response.json({ ok: true, task, deduplicated });
+    }
+    const stream = createTaskSseStream({ taskId: task.id, afterSeq, deduplicated });
+    return new Response(stream, { headers: buildSseResponseHeaders() });
+  } catch (err) {
+    const status = typeof (err as { statusCode?: number })?.statusCode === "number" ? (err as { statusCode: number }).statusCode : 500;
+    const message = err instanceof Error ? err.message : "Failed to start task";
+    return Response.json({ ok: false, error: message, quotaExceeded: status === 429 }, { status });
   }
-  const stream = createTaskSseStream({ taskId: task.id, afterSeq, deduplicated });
-  return new Response(stream, { headers: buildSseResponseHeaders() });
 }
 
 export async function runtimeStreamTaskEvents(params: {
@@ -345,15 +358,28 @@ export async function runtimeSubmitAndStreamTerminal(
             : { "Content-Type": "application/json; charset=utf-8" },
         });
       }
+      if (res.status === 429 || res.status === 400 || res.status === 403) {
+        const text = await res.text();
+        return new Response(text, {
+          status: res.status,
+          headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" },
+        });
+      }
     } catch {
       // fallback
     }
   }
-  const { job, deduplicated } = submitDurableTerminalJob(input);
-  if (!wantStream) return Response.json({ ok: true, job, deduplicated });
-  return new Response(createTerminalSseStream({ jobId: job.id, afterSeq, deduplicated }), {
-    headers: buildSseResponseHeaders(),
-  });
+  try {
+    const { job, deduplicated } = submitDurableTerminalJob(input);
+    if (!wantStream) return Response.json({ ok: true, job, deduplicated });
+    return new Response(createTerminalSseStream({ jobId: job.id, afterSeq, deduplicated }), {
+      headers: buildSseResponseHeaders(),
+    });
+  } catch (err) {
+    const status = typeof (err as { statusCode?: number })?.statusCode === "number" ? (err as { statusCode: number }).statusCode : 500;
+    const message = err instanceof Error ? err.message : "Failed to start terminal command";
+    return Response.json({ ok: false, error: message, quotaExceeded: status === 429 }, { status });
+  }
 }
 
 export async function runtimeCancelTerminalJob(

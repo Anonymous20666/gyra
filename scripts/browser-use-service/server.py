@@ -42,8 +42,9 @@ CHROMIUM_PATH = os.environ.get(
 CDP_PORT = int(os.environ.get("GYRA_CDP_PORT", "9224"))
 VIEWPORT_W = 1280
 VIEWPORT_H = 800
-MAX_SESSIONS = 4
-SESSION_IDLE_SEC = 20 * 60
+MAX_SESSIONS = int(os.environ.get("GYRA_BROWSER_MAX_SESSIONS", "3"))
+SESSION_IDLE_SEC = int(os.environ.get("GYRA_BROWSER_IDLE_SEC", str(5 * 60)))
+REAPER_INTERVAL_SEC = 30
 PROFILES_ROOT = os.environ.get(
     "GYRA_BROWSER_PROFILES_DIR",
     "/var/opt/projects/gyra/.gyra-browser-profiles",
@@ -435,14 +436,42 @@ class BrowserSessionPool:
             self._sessions[sid] = sess
             return sess
 
+    async def reap_idle_sessions(self) -> int:
+        reaped = 0
+        async with self._pool_lock:
+            now = time.time()
+            stale = [
+                k
+                for k, sess in self._sessions.items()
+                if (now - sess.last_used_ts) > SESSION_IDLE_SEC and not sess.agent_running
+            ]
+            for k in stale:
+                old = self._sessions.pop(k, None)
+                if old:
+                    try:
+                        await old.close()
+                    except Exception:
+                        pass
+                    reaped += 1
+            # Free idle Playwright Chromium process completely when zero browser sessions remain
+            if len(self._sessions) == 0 and self._browser is not None:
+                try:
+                    await self._browser.close()
+                except Exception:
+                    pass
+                self._browser = None
+        return reaped
+
     async def close_all(self) -> None:
         for sess in list(self._sessions.values()):
             await sess.close()
         self._sessions.clear()
         if self._browser:
             await self._browser.close()
+            self._browser = None
         if self._pw:
             await self._pw.stop()
+            self._pw = None
 
 
 pool = BrowserSessionPool()
@@ -450,8 +479,24 @@ pool = BrowserSessionPool()
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    yield
-    await pool.close_all()
+    async def _reaper_loop() -> None:
+        while True:
+            await asyncio.sleep(REAPER_INTERVAL_SEC)
+            try:
+                await pool.reap_idle_sessions()
+            except Exception:
+                pass
+
+    reaper_task = asyncio.create_task(_reaper_loop())
+    try:
+        yield
+    finally:
+        reaper_task.cancel()
+        try:
+            await reaper_task
+        except asyncio.CancelledError:
+            pass
+        await pool.close_all()
 
 
 app = FastAPI(title="Gyra Cloud Browser Service", lifespan=lifespan)

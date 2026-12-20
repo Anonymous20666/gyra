@@ -2,6 +2,7 @@ import { execFile, spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
+import { RESOURCE_LIMITS } from "./resourceGuard";
 import { decryptWorkspaceSecretsMap, scrubWorkspaceSecretValues } from "./secretsVault";
 import {
   buildSanitizedWorkspaceEnv,
@@ -49,6 +50,23 @@ export function stopAllWorkspaceTunnels(rawSlug: string): number {
       killTunnelChild(item.child);
       reg.delete(key);
       stopped += 1;
+    }
+  }
+  return stopped;
+}
+
+export function sweepWorkspaceTunnels(
+  now = Date.now(),
+  underMemoryPressure = false,
+): string[] {
+  const reg = getTunnelRegistry();
+  const stopped: string[] = [];
+  for (const [key, item] of Array.from(reg.entries())) {
+    const expired = now - item.startedAt >= RESOURCE_LIMITS.tunnelHardMaxMs;
+    if (expired || underMemoryPressure) {
+      killTunnelChild(item.child);
+      reg.delete(key);
+      stopped.push(key);
     }
   }
   return stopped;
@@ -146,6 +164,20 @@ export async function exposeWorkspaceTunnel(input: {
       status: "active",
       diagnostic: `Reusing active public HTTPS tunnel ${existing.publicUrl} -> http://127.0.0.1:${port}`,
     };
+  }
+
+  // Enforce per-workspace and global tunnel caps
+  const workspaceTunnels = Array.from(reg.entries()).filter(([, item]) => item.slug === slug);
+  if (workspaceTunnels.length >= RESOURCE_LIMITS.maxTunnelsPerWorkspace) {
+    // Replace oldest tunnel in the same workspace
+    const [oldKey, oldItem] = workspaceTunnels.sort((a, b) => a[1].startedAt - b[1].startedAt)[0];
+    killTunnelChild(oldItem.child);
+    reg.delete(oldKey);
+  }
+  if (reg.size >= RESOURCE_LIMITS.maxTunnelsGlobal) {
+    throw new Error(
+      `Server reached its global limit of ${RESOURCE_LIMITS.maxTunnelsGlobal} active public tunnels. Close an existing tunnel or retry later.`,
+    );
   }
 
   const bin = await isCloudflaredInstalled();

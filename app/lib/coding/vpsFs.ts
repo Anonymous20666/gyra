@@ -8,6 +8,12 @@ import type { VirtualFile, VpsProjectSummary } from "@/src/lib/demoTypes";
 import { classifyCommandRisk } from "./approvals";
 import { countChanges, unifiedDiff } from "./diff";
 import { multiEditWorkspaceFileOnDisk } from "./fuzzyPatch";
+import {
+  applyChildMemoryCapEnv,
+  assertWorkspaceDiskQuota,
+  RESOURCE_LIMITS,
+  wrapCommandWithResourceLimits,
+} from "./resourceGuard";
 import { decryptWorkspaceSecretsMap, scrubWorkspaceSecretValues } from "./secretsVault";
 import { isProtectedSecretFilePath, redactSecretsInText } from "./secretScanner";
 
@@ -420,6 +426,13 @@ export function writeWorkspaceFileOnDisk(
   }
   const existed = fs.existsSync(abs);
   const before = existed ? fs.readFileSync(abs, "utf8") : "";
+  const addedBytes = Math.max(0, Buffer.byteLength(content, "utf8") - Buffer.byteLength(before, "utf8"));
+  if (addedBytes > 0) {
+    const diskCheck = assertWorkspaceDiskQuota(resolveProjectRoot(slug), addedBytes);
+    if (!diskCheck.ok) {
+      throw new Error(diskCheck.error);
+    }
+  }
   fs.mkdirSync(path.dirname(abs), { recursive: true });
   fs.writeFileSync(abs, content, "utf8");
   const stats = existed ? computeLineStats(before, content) : computeLineStats(undefined, content);
@@ -1470,11 +1483,26 @@ export async function runVpsShellCommand(
     };
   }
 
-  const executableCommand = resolveVirtualWorkspacePathsInCommand(trimmed, slug, root);
+  const diskCheck = assertWorkspaceDiskQuota(root);
+  if (!diskCheck.ok) {
+    return {
+      stdout: "",
+      stderr: diskCheck.error,
+      exitCode: 126,
+      durationMs: 0,
+    };
+  }
 
-  const timeoutMs = Math.min(Math.max(opts?.timeoutMs ?? 45_000, 1_000), 180_000);
+  const executableCommand = wrapCommandWithResourceLimits(
+    resolveVirtualWorkspacePathsInCommand(trimmed, slug, root),
+  );
+
+  const timeoutMs = Math.min(
+    Math.max(opts?.timeoutMs ?? 45_000, 1_000),
+    RESOURCE_LIMITS.terminalHardMaxTimeoutMs,
+  );
   const started = Date.now();
-  const childEnv = buildSanitizedWorkspaceEnv(slug, opts?.extraEnv);
+  const childEnv = applyChildMemoryCapEnv(buildSanitizedWorkspaceEnv(slug, opts?.extraEnv));
 
   // If streaming chunks or abortSignal requested, use process-group spawn
   if (opts?.onChunk || opts?.abortSignal) {

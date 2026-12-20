@@ -2,8 +2,16 @@ import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
-import { stopAllWorkspaceDaemons } from "./daemonManager";
-import { stopAllWorkspaceTunnels } from "./tunnelAndDeploy";
+import { stopAllWorkspaceDaemons, sweepWorkspaceDaemons } from "./daemonManager";
+import {
+  applyChildMemoryCapEnv,
+  assertWorkspaceDiskQuota,
+  checkProcessGroupExceeded,
+  getHostMemorySnapshot,
+  RESOURCE_LIMITS,
+  wrapCommandWithResourceLimits,
+} from "./resourceGuard";
+import { stopAllWorkspaceTunnels, sweepWorkspaceTunnels } from "./tunnelAndDeploy";
 import {
   DEFAULT_PREVIEW_LEASE_MS,
   getSandboxLease,
@@ -18,6 +26,7 @@ import {
 } from "./runtimeDb";
 import {
   buildSanitizedWorkspaceEnv,
+  getProjectOwner,
   resolveProjectRoot,
   resolveVirtualWorkspacePathsInCommand,
   sanitizeOutputPaths,
@@ -30,14 +39,14 @@ const MAX_PREVIEW_PORT = 4199;
 const PREVIEW_IDLE_MARKER_MS = 2 * 60 * 1000;
 const SANDBOX_IDLE_SUSPEND_MS = Math.max(
   2_000,
-  Number(process.env.GYRA_SANDBOX_IDLE_MS || 20 * 60 * 1000),
+  Number(process.env.GYRA_SANDBOX_IDLE_MS || RESOURCE_LIMITS.sandboxIdleAfterJobMs),
 );
 const MAX_LOG_LINES = 240;
 
 export function getPreviewIdleLeaseMs(): number {
   return Math.max(
     1_000,
-    Number(process.env.GYRA_PREVIEW_LEASE_MS || DEFAULT_PREVIEW_LEASE_MS),
+    Number(process.env.GYRA_PREVIEW_LEASE_MS || RESOURCE_LIMITS.previewIdleMs || DEFAULT_PREVIEW_LEASE_MS),
   );
 }
 
@@ -167,13 +176,21 @@ function getRegistry(): Map<string, ManagedPreviewProcess> {
  */
 export async function runSandboxAndPreviewLifecycleSweep(
   nowOverride?: number,
-): Promise<{ suspendedPreviews: string[]; suspendedSandboxes: string[] }> {
+): Promise<{
+  suspendedPreviews: string[];
+  suspendedSandboxes: string[];
+  stoppedDaemons: string[];
+  stoppedTunnels: string[];
+  memoryGuardKills: string[];
+}> {
   const now = nowOverride ?? Date.now();
   const reg = getRegistry();
   const suspendedPreviews: string[] = [];
   const suspendedSandboxes: string[] = [];
+  const memoryGuardKills: string[] = [];
+  const hostMem = getHostMemorySnapshot();
 
-  // 1. Evaluate active preview leases (authoritative backend timestamps)
+  // 1. Evaluate active preview leases, hard 20m lifetime cap, and per-process RAM/fork limits
   for (const [slug, proc] of Array.from(reg.entries())) {
     if (!isPreviewLiveState(proc.lifecycleState)) continue;
     const lease = getSandboxLease(slug);
@@ -183,8 +200,12 @@ export async function runSandboxAndPreviewLifecycleSweep(
     );
     const effectiveLeaseMs = lease?.previewLeaseMs ?? proc.leaseMs ?? getPreviewIdleLeaseMs();
     const idleForMs = now - effectiveLastActivity;
+    const totalLifetimeMs = now - proc.startedAt;
+    const hardMaxExceeded = totalLifetimeMs >= RESOURCE_LIMITS.previewHardMaxMs;
+    const resourceCheck: { exceeded: boolean; reason?: string } =
+      proc.pid > 0 ? checkProcessGroupExceeded(proc.pid) : { exceeded: false };
 
-    if (idleForMs >= effectiveLeaseMs) {
+    if (idleForMs >= effectiveLeaseMs || hardMaxExceeded || resourceCheck.exceeded) {
       proc.lifecycleState = "suspending";
       upsertSandboxLease(slug, {
         previewState: "suspending",
@@ -193,9 +214,15 @@ export async function runSandboxAndPreviewLifecycleSweep(
 
       killProcessGroup(proc.child);
       proc.lifecycleState = "suspended";
-      proc.logs.push(
-        `[Vinsin Preview] Suspended after ${Math.round(effectiveLeaseMs / 60000)}m inactivity — project files and preview configuration preserved.`,
-      );
+      const stopMsg = resourceCheck.exceeded
+        ? `[Vinsin Resource Guard] Stopped preview: ${resourceCheck.reason}. Project files preserved.`
+        : hardMaxExceeded
+          ? `[Vinsin Preview] Auto-stopped after ${Math.round(RESOURCE_LIMITS.previewHardMaxMs / 60000)}m max runtime — click Restart whenever you need it back up.`
+          : `[Vinsin Preview] Suspended after ${Math.round(effectiveLeaseMs / 60000)}m inactivity — project files and preview configuration preserved.`;
+      proc.logs.push(stopMsg);
+      if (resourceCheck.exceeded) {
+        memoryGuardKills.push(`preview:${slug}`);
+      }
       reg.delete(slug);
 
       const hasAgentOrTermWork =
@@ -210,7 +237,7 @@ export async function runSandboxAndPreviewLifecycleSweep(
         previewHttpStatus: null,
         previewExpiresAt: null,
         previewLogs: proc.logs,
-        previewError: null,
+        previewError: resourceCheck.exceeded ? resourceCheck.reason ?? null : null,
       });
       suspendedPreviews.push(slug);
     } else if (
@@ -225,6 +252,42 @@ export async function runSandboxAndPreviewLifecycleSweep(
       });
     }
   }
+
+  // 1b. Host RAM emergency pressure protection: evict oldest previews if host MemAvailable < threshold
+  if (hostMem.underPressure && reg.size > 0) {
+    const oldestLive = Array.from(reg.entries())
+      .filter(([, p]) => isPreviewLiveState(p.lifecycleState))
+      .sort((a, b) => a[1].lastActivityAt - b[1].lastActivityAt);
+    for (const [slug, proc] of oldestLive.slice(0, 2)) {
+      killProcessGroup(proc.child);
+      proc.lifecycleState = "suspended";
+      proc.logs.push(
+        `[Vinsin Resource Guard] Auto-paused preview to protect server memory (${hostMem.availableMb} MB available).`,
+      );
+      reg.delete(slug);
+      upsertSandboxLease(slug, {
+        previewState: "suspended",
+        previewPort: null,
+        previewPid: null,
+        previewHttpStatus: null,
+        previewExpiresAt: null,
+        previewLogs: proc.logs,
+      });
+      suspendedPreviews.push(slug);
+      memoryGuardKills.push(`pressure-preview:${slug}`);
+    }
+  }
+
+  // 1c. Sweep background daemons & public tunnels (post-job idle, hard TTL, RAM watchdog, memory pressure)
+  const daemonSweep = await sweepWorkspaceDaemons({
+    now,
+    isWorkspaceBusy: (slug) =>
+      reg.has(slug) ||
+      hasActiveAgentTaskForProject(slug) ||
+      hasRunningTerminalJobForProject(slug),
+    underMemoryPressure: hostMem.underPressure,
+  });
+  const stoppedTunnels = sweepWorkspaceTunnels(now, hostMem.underPressure);
 
   // 2. Also sweep any persisted leases whose processes exited or whose sandboxes are truly idle
   for (const lease of listSandboxLeases()) {
@@ -274,7 +337,13 @@ export async function runSandboxAndPreviewLifecycleSweep(
     }
   }
 
-  return { suspendedPreviews, suspendedSandboxes };
+  return {
+    suspendedPreviews,
+    suspendedSandboxes,
+    stoppedDaemons: daemonSweep.stoppedIds,
+    stoppedTunnels,
+    memoryGuardKills,
+  };
 }
 
 /**
@@ -764,13 +833,46 @@ export async function startWorkspacePreview(
     }
   }
 
+  // Enforce workspace disk quota before booting a new dev server
+  const diskCheck = assertWorkspaceDiskQuota(root);
+  if (!diskCheck.ok) {
+    throw new Error(diskCheck.error);
+  }
+
+  // Enforce per-user preview cap (max 1 live preview per user -> cleanly stop user's older preview)
+  const ownerId = getProjectOwner(slug) || "";
+  if (ownerId) {
+    const sameUserLive = Array.from(reg.entries())
+      .filter(([otherSlug, p]) => {
+        if (otherSlug === slug || !isPreviewLiveState(p.lifecycleState)) return false;
+        return getProjectOwner(otherSlug) === ownerId;
+      })
+      .sort((a, b) => a[1].lastActivityAt - b[1].lastActivityAt);
+    while (sameUserLive.length >= RESOURCE_LIMITS.maxConcurrentPreviewsPerUser) {
+      const [evictSlug] = sameUserLive.shift()!;
+      stopWorkspacePreview(evictSlug, "suspended");
+    }
+  }
+
+  // Enforce global preview cap (max 6 live previews across host -> evict oldest idle preview first)
+  const globalLive = Array.from(reg.entries())
+    .filter(([otherSlug, p]) => otherSlug !== slug && isPreviewLiveState(p.lifecycleState))
+    .sort((a, b) => a[1].lastActivityAt - b[1].lastActivityAt);
+  while (globalLive.length >= RESOURCE_LIMITS.maxConcurrentPreviewsGlobal) {
+    const [evictSlug] = globalLive.shift()!;
+    stopWorkspacePreview(evictSlug, "suspended");
+  }
+
   // Wake suspended sandbox cleanly first (preserving all files & directory structure)
   wakeWorkspaceSandbox(slug);
 
   // Stop any stale process for this workspace cleanly first
   stopWorkspacePreview(slug, "stopped");
 
-  const leaseMs = opts?.leaseMs ?? getPreviewIdleLeaseMs();
+  const leaseMs = Math.min(
+    opts?.leaseMs ?? getPreviewIdleLeaseMs(),
+    RESOURCE_LIMITS.previewHardMaxMs,
+  );
   const port = await allocatePreviewPort(slug);
   const intel = await inspectWorkspaceProject(slug);
 
@@ -785,14 +887,18 @@ export async function startWorkspacePreview(
   const initialPreviewState: PreviewLifecycleState = wasSuspended ? "restarting" : "starting";
   const now = Date.now();
 
-  const env = buildSanitizedWorkspaceEnv(slug, {
-    PORT: String(port),
-    HOST: "127.0.0.1",
-    HOSTNAME: "127.0.0.1",
-    BROWSER: "none",
-  });
+  const env = applyChildMemoryCapEnv(
+    buildSanitizedWorkspaceEnv(slug, {
+      PORT: String(port),
+      HOST: "127.0.0.1",
+      HOSTNAME: "127.0.0.1",
+      BROWSER: "none",
+    }),
+  );
 
-  const executableCommand = resolveVirtualWorkspacePathsInCommand(command, slug, root);
+  const executableCommand = wrapCommandWithResourceLimits(
+    resolveVirtualWorkspacePathsInCommand(command, slug, root),
+  );
   const child = spawn("bash", ["-c", executableCommand], {
     cwd: root,
     env,

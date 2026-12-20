@@ -1,6 +1,13 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import {
+  applyChildMemoryCapEnv,
+  assertWorkspaceDiskQuota,
+  checkProcessGroupExceeded,
+  RESOURCE_LIMITS,
+  wrapCommandWithResourceLimits,
+} from "./resourceGuard";
 import { scrubWorkspaceSecretValues } from "./secretsVault";
 import {
   buildSanitizedWorkspaceEnv,
@@ -11,7 +18,6 @@ import {
 } from "./vpsFs";
 
 const MAX_DAEMON_LOG_LINES = 1000;
-const MAX_DAEMONS_PER_WORKSPACE = 8;
 
 export interface DaemonLogEntry {
   seq: number;
@@ -30,7 +36,9 @@ interface ManagedDaemonProcess {
   exitCode: number | null;
   signal: string | null;
   startedAt: number;
+  lastActivityAt: number;
   endedAt: number | null;
+  stopReason?: string;
   logSeq: number;
   logs: DaemonLogEntry[];
   child: ChildProcess;
@@ -123,18 +131,32 @@ export async function startWorkspaceDaemon(input: {
     }
   }
 
+  const diskCheck = assertWorkspaceDiskQuota(root);
+  if (!diskCheck.ok) {
+    throw new Error(diskCheck.error);
+  }
+
   const runningForSlug = Array.from(reg.values()).filter(
     (d) => d.slug === slug && d.status === "running",
   );
-  if (runningForSlug.length >= MAX_DAEMONS_PER_WORKSPACE) {
+  if (runningForSlug.length >= RESOURCE_LIMITS.maxDaemonsPerWorkspace) {
     throw new Error(
-      `Workspace "${slug}" already has ${MAX_DAEMONS_PER_WORKSPACE} running background daemons. Stop an unused daemon first.`,
+      `Workspace "${slug}" reached the limit of ${RESOURCE_LIMITS.maxDaemonsPerWorkspace} running background daemons. Stop an unused daemon first.`,
+    );
+  }
+
+  const runningGlobal = Array.from(reg.values()).filter((d) => d.status === "running");
+  if (runningGlobal.length >= RESOURCE_LIMITS.maxDaemonsGlobal) {
+    throw new Error(
+      `Server reached its global limit of ${RESOURCE_LIMITS.maxDaemonsGlobal} background daemons. Please stop an unused process or retry shortly.`,
     );
   }
 
   const id = `dmn-${cleanName.slice(0, 18)}-${crypto.randomBytes(3).toString("hex")}`;
-  const childEnv = buildSanitizedWorkspaceEnv(slug, input.extraEnv);
-  const executableCommand = resolveVirtualWorkspacePathsInCommand(command, slug, root);
+  const childEnv = applyChildMemoryCapEnv(buildSanitizedWorkspaceEnv(slug, input.extraEnv));
+  const executableCommand = wrapCommandWithResourceLimits(
+    resolveVirtualWorkspacePathsInCommand(command, slug, root),
+  );
   const child = spawn("bash", ["-c", executableCommand], {
     cwd: root,
     env: childEnv,
@@ -142,6 +164,7 @@ export async function startWorkspaceDaemon(input: {
     stdio: ["ignore", "pipe", "pipe"],
   });
 
+  const now = Date.now();
   const proc: ManagedDaemonProcess = {
     id,
     name: cleanName,
@@ -151,7 +174,8 @@ export async function startWorkspaceDaemon(input: {
     status: "running",
     exitCode: null,
     signal: null,
-    startedAt: Date.now(),
+    startedAt: now,
+    lastActivityAt: now,
     endedAt: null,
     logSeq: 0,
     logs: [],
@@ -301,4 +325,67 @@ export async function stopAllWorkspaceDaemons(rawSlug: string): Promise<number> 
     }
   }
   return stoppedCount;
+}
+
+/**
+ * Authoritative daemon watchdog sweep:
+ * - Stops daemons whose workspace has been idle past `daemonIdleAfterJobMs` (default 5m)
+ * - Stops daemons exceeding `daemonHardMaxMs` (default 20m hard ceiling)
+ * - Kills daemons exceeding per-process RAM or child-process limits
+ * - Evicts oldest running daemons immediately if host RAM is under pressure
+ */
+export async function sweepWorkspaceDaemons(opts: {
+  now?: number;
+  isWorkspaceBusy?: (slug: string) => boolean;
+  underMemoryPressure?: boolean;
+}): Promise<{ stoppedIds: string[]; reasons: Record<string, string> }> {
+  const now = opts.now ?? Date.now();
+  const reg = getDaemonRegistry();
+  const stoppedIds: string[] = [];
+  const reasons: Record<string, string> = {};
+
+  const running = Array.from(reg.values())
+    .filter((d) => d.status === "running")
+    .sort((a, b) => a.startedAt - b.startedAt);
+
+  for (const d of running) {
+    let reason: string | null = null;
+    const busy = opts.isWorkspaceBusy ? opts.isWorkspaceBusy(d.slug) : false;
+    if (busy) {
+      d.lastActivityAt = now;
+    }
+
+    const lifetimeMs = now - d.startedAt;
+    const idleMs = now - d.lastActivityAt;
+
+    if (lifetimeMs >= RESOURCE_LIMITS.daemonHardMaxMs) {
+      reason = `Auto-stopped after ${Math.round(RESOURCE_LIMITS.daemonHardMaxMs / 60000)}m max background runtime`;
+    } else if (!busy && idleMs >= RESOURCE_LIMITS.daemonIdleAfterJobMs) {
+      reason = `Auto-stopped after ${Math.round(RESOURCE_LIMITS.daemonIdleAfterJobMs / 60000)}m post-job inactivity`;
+    } else if (d.pid > 0) {
+      const check = checkProcessGroupExceeded(d.pid);
+      if (check.exceeded) {
+        reason = `Stopped by resource guard: ${check.reason}`;
+      }
+    }
+
+    if (!reason && opts.underMemoryPressure) {
+      reason = "Stopped to protect host memory under high server load";
+    }
+
+    if (reason) {
+      d.stopReason = reason;
+      d.logs.push({
+        seq: ++d.logSeq,
+        stream: "system",
+        timestamp: new Date(now).toISOString(),
+        line: `[Vinsin Resource Guard] ${reason}`,
+      });
+      await stopWorkspaceDaemon(d.slug, d.id);
+      stoppedIds.push(d.id);
+      reasons[d.id] = reason;
+    }
+  }
+
+  return { stoppedIds, reasons };
 }

@@ -39,11 +39,14 @@ import {
   getDurableTerminalJob,
   listConversationTasks,
   listProjectTerminalJobs,
+  ResourceQuotaError,
   submitDurableAgentTask,
   submitDurableTerminalJob,
+  sweepActiveWorkloads,
   withdrawTaskSteer,
   type SubmitDurableTaskInput,
 } from "../app/lib/coding/durableTaskManager";
+import { getPublicResourceLimitsSummary } from "../app/lib/coding/resourceGuard";
 import {
   cancelDurableTerminalJob,
   pruneCompletedTaskEvents,
@@ -153,8 +156,13 @@ console.log(
   `[gyra-runtime] Booted PID=${process.pid} (recoveredTasks=${bootRecovery.recoveredTasks}, recoveredTerminals=${bootRecovery.recoveredTerminals})`,
 );
 
-// Authoritative background 20-min preview lease & sandbox idle lifecycle scheduler (ticks every 15s)
+// Authoritative background resource guard, idle auto-shutoff & sandbox lifecycle scheduler (ticks every 15s)
 const lifecycleTimer = setInterval(() => {
+  try {
+    sweepActiveWorkloads();
+  } catch (err) {
+    console.error("[gyra-runtime] Active workload sweep error:", err);
+  }
   void runSandboxAndPreviewLifecycleSweep().catch((err) => {
     console.error("[gyra-runtime] Lifecycle sweep error:", err);
   });
@@ -174,6 +182,7 @@ const server = http.createServer(async (req, res) => {
         pid: process.pid,
         uptimeSec: Math.round(process.uptime()),
         runningPreviews: listRunningWorkspacePreviews().filter((p) => p.running).length,
+        resourceLimits: getPublicResourceLimitsSummary(),
       });
       return;
     }
@@ -352,9 +361,10 @@ const server = http.createServer(async (req, res) => {
     if (method === "POST" && pathname === "/lifecycle/sweep") {
       const body = await readJsonBody(req);
       const nowOverride = typeof body.nowMs === "number" ? body.nowMs : undefined;
+      const workloads = sweepActiveWorkloads(nowOverride);
       const out = await runSandboxAndPreviewLifecycleSweep(nowOverride);
       const prunedEvents = pruneCompletedTaskEvents(45);
-      sendJson(res, 200, { ok: true, ...out, prunedEvents });
+      sendJson(res, 200, { ok: true, ...out, ...workloads, prunedEvents });
       return;
     }
 
@@ -450,9 +460,17 @@ const server = http.createServer(async (req, res) => {
     sendJson(res, 404, { ok: false, error: `Unknown runtime endpoint: ${method} ${pathname}` });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Internal runtime error";
-    console.error("[gyra-runtime] Request error:", err);
+    const statusCode =
+      err instanceof ResourceQuotaError
+        ? err.statusCode
+        : typeof (err as { statusCode?: number })?.statusCode === "number"
+          ? (err as { statusCode: number }).statusCode
+          : 500;
+    if (statusCode >= 500) {
+      console.error("[gyra-runtime] Request error:", err);
+    }
     if (!res.headersSent) {
-      sendJson(res, 500, { ok: false, error: msg });
+      sendJson(res, statusCode, { ok: false, error: msg, quotaExceeded: statusCode === 429 });
     } else if (!res.writableEnded) {
       res.end();
     }

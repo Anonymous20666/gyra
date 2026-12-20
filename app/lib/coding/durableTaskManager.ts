@@ -32,12 +32,27 @@ import {
   type DurableTerminalJobRecord,
 } from "./runtimeDb";
 import {
+  applyChildMemoryCapEnv,
+  assertWorkspaceDiskQuota,
+  checkProcessGroupExceeded,
+  RESOURCE_LIMITS,
+  wrapCommandWithResourceLimits,
+} from "./resourceGuard";
+import {
   buildSanitizedWorkspaceEnv,
   resolveProjectRoot,
   resolveVirtualWorkspacePathsInCommand,
   sanitizeOutputPaths,
   sanitizeProjectSlug,
 } from "./vpsFs";
+
+export class ResourceQuotaError extends Error {
+  statusCode = 429;
+  constructor(message: string) {
+    super(message);
+    this.name = "ResourceQuotaError";
+  }
+}
 
 export interface SubmitDurableTaskInput {
   clientRequestId?: string;
@@ -66,18 +81,24 @@ export interface TaskSteerEntry {
 
 interface ActiveTaskHandle {
   taskId: string;
+  userId: string;
+  startedAt: number;
   abortController: AbortController;
   snapshot: AgentRun;
   projectSlug: string;
   heartbeatTimer: NodeJS.Timeout;
+  maxRuntimeTimer: NodeJS.Timeout;
   steers: TaskSteerEntry[];
   emitAndPersist: (ev: Record<string, unknown>) => void;
 }
 
 interface ActiveTerminalHandle {
   jobId: string;
+  userId: string;
+  slug: string;
+  startedAt: number;
   pid: number;
-  kill: () => void;
+  kill: (reason?: string) => void;
 }
 
 declare global {
@@ -162,6 +183,23 @@ export function submitDurableAgentTask(input: SubmitDurableTaskInput): {
     return { task, deduplicated: true };
   }
 
+  // Enforce per-user and global concurrent agent task limits before launching new execution
+  const cleanUserId = (input.userId || "").trim();
+  const activeHandles = Array.from(activeMap.values());
+  if (cleanUserId) {
+    const userActiveCount = activeHandles.filter((h) => h.userId === cleanUserId).length;
+    if (userActiveCount >= RESOURCE_LIMITS.maxConcurrentTasksPerUser) {
+      throw new ResourceQuotaError(
+        `You already have ${userActiveCount} active agent runs (max ${RESOURCE_LIMITS.maxConcurrentTasksPerUser}). Wait for one to finish or stop it before starting another.`,
+      );
+    }
+  }
+  if (activeHandles.length >= RESOURCE_LIMITS.maxConcurrentTasksGlobal) {
+    throw new ResourceQuotaError(
+      `Server is currently at max agent concurrency (${RESOURCE_LIMITS.maxConcurrentTasksGlobal}). Please retry in a moment.`,
+    );
+  }
+
   const abortController = new AbortController();
   let currentSnapshot: AgentRun = task.snapshot ?? { ...initialSnapshot, id: task.id };
 
@@ -170,13 +208,27 @@ export function submitDurableAgentTask(input: SubmitDurableTaskInput): {
   }, 5_000);
   heartbeatTimer.unref?.();
 
+  const maxRuntimeTimer = setTimeout(() => {
+    if (!abortController.signal.aborted) {
+      abortController.abort(
+        new Error(
+          `Auto-stopped after ${Math.round(RESOURCE_LIMITS.agentTaskHardMaxMs / 60000)}m maximum single-run runtime limit.`,
+        ),
+      );
+    }
+  }, RESOURCE_LIMITS.agentTaskHardMaxMs);
+  maxRuntimeTimer.unref?.();
+
   const bus = getBus();
   const handle: ActiveTaskHandle = {
     taskId: task.id,
+    userId: cleanUserId,
+    startedAt: Date.now(),
     abortController,
     snapshot: currentSnapshot,
     projectSlug: slug,
     heartbeatTimer,
+    maxRuntimeTimer,
     steers: [],
     emitAndPersist: () => {},
   };
@@ -259,6 +311,7 @@ export function submitDurableAgentTask(input: SubmitDurableTaskInput): {
       });
     } finally {
       clearInterval(heartbeatTimer);
+      clearTimeout(maxRuntimeTimer);
       activeMap.delete(task.id);
       bus.emit(`task-done:${task.id}`);
     }
@@ -613,8 +666,40 @@ export function submitDurableTerminalJob(input: {
     return { job, deduplicated: true };
   }
 
+  // Enforce per-user and global concurrent terminal limits
+  const cleanUserId = (input.userId || "").trim();
+  const activeTermList = Array.from(activeTerms.values());
+  if (cleanUserId) {
+    const userTermCount = activeTermList.filter((t) => t.userId === cleanUserId).length;
+    if (userTermCount >= RESOURCE_LIMITS.maxConcurrentTerminalsPerUser) {
+      finishDurableTerminalJob(
+        job.id,
+        126,
+        `[Vinsin Resource Guard] Max ${RESOURCE_LIMITS.maxConcurrentTerminalsPerUser} concurrent terminal commands per user reached.`,
+      );
+      throw new ResourceQuotaError(
+        `You already have ${userTermCount} running terminal commands (max ${RESOURCE_LIMITS.maxConcurrentTerminalsPerUser}). Stop one or wait for it to finish.`,
+      );
+    }
+  }
+  if (activeTermList.length >= RESOURCE_LIMITS.maxConcurrentTerminalsGlobal) {
+    finishDurableTerminalJob(
+      job.id,
+      126,
+      `[Vinsin Resource Guard] Server terminal concurrency cap (${RESOURCE_LIMITS.maxConcurrentTerminalsGlobal}) reached.`,
+    );
+    throw new ResourceQuotaError(
+      `Server reached max concurrent terminal jobs (${RESOURCE_LIMITS.maxConcurrentTerminalsGlobal}). Please retry shortly.`,
+    );
+  }
+
   const root = resolveProjectRoot(slug);
   fs.mkdirSync(/*turbopackIgnore: true*/ root, { recursive: true });
+  const diskCheck = assertWorkspaceDiskQuota(root);
+  if (!diskCheck.ok) {
+    finishDurableTerminalJob(job.id, 126, `[Vinsin Resource Guard] ${diskCheck.error}`);
+    throw new ResourceQuotaError(diskCheck.error);
+  }
   let effectiveCwd = root;
   if (input.cwd && input.cwd.trim() && input.cwd.trim() !== ".") {
     const cleanRel = input.cwd.trim().replace(/^\/+/, "");
@@ -627,11 +712,16 @@ export function submitDurableTerminalJob(input: {
       effectiveCwd = candidate;
     }
   }
-  const env = buildSanitizedWorkspaceEnv(slug);
-  const timeoutMs = Math.min(Math.max(input.timeoutMs ?? 120_000, 3_000), 600_000);
+  const env = applyChildMemoryCapEnv(buildSanitizedWorkspaceEnv(slug));
+  const timeoutMs = Math.min(
+    Math.max(input.timeoutMs ?? 120_000, 3_000),
+    RESOURCE_LIMITS.terminalHardMaxTimeoutMs,
+  );
   const bus = getBus();
 
-  const executableCommand = resolveVirtualWorkspacePathsInCommand(input.command, slug, root);
+  const executableCommand = wrapCommandWithResourceLimits(
+    resolveVirtualWorkspacePathsInCommand(input.command, slug, root),
+  );
   const child = spawn("bash", ["-c", executableCommand], {
     cwd: effectiveCwd,
     env,
@@ -642,7 +732,16 @@ export function submitDurableTerminalJob(input: {
   const pid = child.pid ?? 0;
   setDurableTerminalJobPid(job.id, pid || null);
 
-  const killGroup = () => {
+  const killGroup = (reason?: string) => {
+    if (reason) {
+      const seq = appendDurableTerminalChunk(job.id, "stderr", `\n[Vinsin Resource Guard] ${reason}`);
+      bus.emit(`term:${job.id}`, {
+        seq,
+        type: "chunk",
+        stream: "stderr",
+        text: `\n[Vinsin Resource Guard] ${reason}`,
+      });
+    }
     if (!pid) return;
     try {
       process.kill(-pid, "SIGTERM");
@@ -653,9 +752,24 @@ export function submitDurableTerminalJob(input: {
         // ignore
       }
     }
+    const sigkillTimer = setTimeout(() => {
+      try {
+        process.kill(-pid, "SIGKILL");
+      } catch {
+        // already exited
+      }
+    }, 1200);
+    sigkillTimer.unref?.();
   };
 
-  activeTerms.set(job.id, { jobId: job.id, pid, kill: killGroup });
+  activeTerms.set(job.id, {
+    jobId: job.id,
+    userId: cleanUserId,
+    slug,
+    startedAt: Date.now(),
+    pid,
+    kill: killGroup,
+  });
 
   const timeoutHandle = setTimeout(() => {
     killGroup();
@@ -841,6 +955,51 @@ export function createTerminalSseStream(params: {
       cleanup?.();
     },
   });
+}
+
+/**
+ * Sweeps active terminal jobs & agent tasks against RAM, child-process, and wall-clock caps.
+ * Immediately terminates any workload exceeding its resource ceiling.
+ */
+export function sweepActiveWorkloads(now = Date.now()): {
+  killedTerminals: string[];
+  abortedTasks: string[];
+} {
+  const killedTerminals: string[] = [];
+  const abortedTasks: string[] = [];
+
+  for (const [jobId, term] of Array.from(getActiveTerminals().entries())) {
+    if (term.pid > 0) {
+      const check = checkProcessGroupExceeded(term.pid);
+      if (check.exceeded) {
+        term.kill(`Terminated command: ${check.reason}.`);
+        killedTerminals.push(jobId);
+        continue;
+      }
+    }
+    if (now - term.startedAt >= RESOURCE_LIMITS.terminalHardMaxTimeoutMs + 5_000) {
+      term.kill(
+        `Terminated command after exceeding ${Math.round(RESOURCE_LIMITS.terminalHardMaxTimeoutMs / 1000)}s max runtime.`,
+      );
+      killedTerminals.push(jobId);
+    }
+  }
+
+  for (const [taskId, taskHandle] of Array.from(getActiveTasks().entries())) {
+    if (
+      !taskHandle.abortController.signal.aborted &&
+      now - taskHandle.startedAt >= RESOURCE_LIMITS.agentTaskHardMaxMs
+    ) {
+      taskHandle.abortController.abort(
+        new Error(
+          `Auto-stopped after ${Math.round(RESOURCE_LIMITS.agentTaskHardMaxMs / 60000)}m max single-run runtime.`,
+        ),
+      );
+      abortedTasks.push(taskId);
+    }
+  }
+
+  return { killedTerminals, abortedTasks };
 }
 
 export {
