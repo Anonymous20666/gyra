@@ -22,6 +22,7 @@ import {
   editWorkspaceFileOnDisk,
   findProjectOwnerConversation,
   getConversationWorkspace,
+  getProjectOwner,
   getUserDefaultProjectSlug,
   getWorkspaceGitStatusOnDisk,
   isProjectOwnedByOtherUser,
@@ -82,13 +83,17 @@ export async function GET(req: NextRequest) {
 
     const runningPreviewsAll = await runtimeListPreviews();
     const scopedUserId = guard.ctx.userId;
+    const isUnboundAnonymousSession =
+      !guard.ctx.scopedProject && !scopedUserId && guard.ctx.authMethod !== "internal";
     const rawProjects = guard.ctx.scopedProject
       ? listVpsProjectsOnDisk().filter(
           (p) => p.slug === sanitizeProjectSlug(guard.ctx.scopedProject!),
         )
       : scopedUserId
         ? listUserProjectsOnDisk(scopedUserId)
-        : listVpsProjectsOnDisk();
+        : isUnboundAnonymousSession
+          ? listVpsProjectsOnDisk().filter((p) => !getProjectOwner(p.slug))
+          : listVpsProjectsOnDisk();
     const allowedSlugs = new Set(rawProjects.map((p) => p.slug));
     const runningPreviews = runningPreviewsAll.filter((p) => allowedSlugs.has(p.slug));
     const allProjects = enrichProjectsWithLiveRuntime(rawProjects, runningPreviews);
@@ -113,6 +118,8 @@ export async function GET(req: NextRequest) {
       }
     } else if (scopedUserId && !canUserAccessProject(scopedUserId, activeSlug)) {
       activeSlug = allProjects[0]?.slug || getUserDefaultProjectSlug(scopedUserId);
+    } else if (isUnboundAnonymousSession && getProjectOwner(activeSlug)) {
+      activeSlug = allProjects[0]?.slug || "gyra-starter";
     }
 
     if (convId && !requested) {

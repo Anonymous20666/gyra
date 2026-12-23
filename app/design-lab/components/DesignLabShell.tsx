@@ -548,6 +548,13 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
           redirectToMainLogin();
           return null;
         }
+        // If a stale requestedSlug (e.g. from localStorage) belongs to another account, fall back cleanly
+        if (res.status === 403 && requestedSlug) {
+          if (seq === hydrationSeqRef.current) {
+            return hydrateVpsWorkspace(undefined, retryAttempt);
+          }
+          return null;
+        }
         if (!res.ok) {
           if (retryAttempt < 1) {
             await new Promise((r) => window.setTimeout(r, 900));
@@ -2428,6 +2435,13 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
               continue;
             }
             const rawErrText = await res.text().catch(() => "Live agent request failed.");
+            let parsedErrMessage = "";
+            try {
+              const parsedJson = JSON.parse(rawErrText) as { error?: string; message?: string };
+              parsedErrMessage = String(parsedJson.error || parsedJson.message || "").trim();
+            } catch {
+              // non-JSON body
+            }
             const isHtmlGatewayErr =
               res.status === 502 ||
               res.status === 503 ||
@@ -2435,7 +2449,12 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
               /<(?:!doctype|html|head|body)\b/i.test(rawErrText);
             const msg = isHtmlGatewayErr
               ? "Connection briefly interrupted while the server reloaded. Click Retry to continue."
-              : `Request failed (HTTP ${res.status}): ${rawErrText.slice(0, 220)}`;
+              : res.status === 403
+                ? parsedErrMessage ||
+                  "This workspace belongs to a signed-in account. Sign in or start a New Conversation."
+                : res.status === 429
+                  ? parsedErrMessage || "Too many active runs right now. Please wait a moment and retry."
+                  : parsedErrMessage || `Request failed (HTTP ${res.status}): ${rawErrText.slice(0, 220)}`;
             setRuns((prev) => {
               const next = prev.map((r) =>
                 r.id === runId
@@ -2445,6 +2464,7 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
               scheduleConversationSync(next, true);
               return next;
             });
+            notify(msg);
             return;
           }
 

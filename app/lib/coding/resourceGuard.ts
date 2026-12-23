@@ -43,7 +43,7 @@ export const RESOURCE_LIMITS = {
   childNodeHeapMb: envInt("GYRA_CHILD_NODE_HEAP_MB", 384, 128, 1024),
   singleFileMaxBlocks512: envInt("GYRA_ULIMIT_FSIZE_BLOCKS", 204_800, 20_480, 1_048_576), // 100 MB default
   maxOpenFilesPerProc: envInt("GYRA_ULIMIT_NOFILE", 512, 128, 4096),
-  workspaceMaxDiskMb: envInt("GYRA_WORKSPACE_MAX_DISK_MB", 350, 50, 4096),
+  workspaceMaxDiskMb: envInt("GYRA_WORKSPACE_MAX_DISK_MB", 1024, 50, 4096),
   hostMinFreeRamMb: envInt("GYRA_HOST_MIN_FREE_RAM_MB", 1500, 256, 8192),
 } as const;
 
