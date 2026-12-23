@@ -256,7 +256,9 @@ export async function POST(req: NextRequest) {
         const gitStatus = getWorkspaceGitStatusOnDisk(provisioned.project.slug);
         const nextProjectList = scopedUserId
           ? listUserProjectsOnDisk(scopedUserId)
-          : listVpsProjectsOnDisk();
+          : guard.ctx.authMethod === "internal"
+            ? listVpsProjectsOnDisk()
+            : listVpsProjectsOnDisk().filter((p) => !getProjectOwner(p.slug));
         const latestPreviews = (await runtimeListPreviews()).filter((p) =>
           nextProjectList.some((proj) => proj.slug === p.slug),
         );
@@ -296,7 +298,9 @@ export async function POST(req: NextRequest) {
         const directories = listWorkspaceDirectoriesOnDisk(created.slug);
         const nextProjectList = scopedUserId
           ? listUserProjectsOnDisk(scopedUserId)
-          : listVpsProjectsOnDisk();
+          : guard.ctx.authMethod === "internal"
+            ? listVpsProjectsOnDisk()
+            : listVpsProjectsOnDisk().filter((p) => !getProjectOwner(p.slug));
         const latestPreviews = (await runtimeListPreviews()).filter((p) =>
           nextProjectList.some((proj) => proj.slug === p.slug),
         );

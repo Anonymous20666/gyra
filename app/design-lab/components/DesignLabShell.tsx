@@ -516,6 +516,10 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
   const threadsHydratedRef = useRef(false);
   const hydrationSeqRef = useRef(0);
   const bootUnlockTimerRef = useRef<number | null>(null);
+  const localCreatedConvIdsRef = useRef<Set<string>>(new Set());
+  const provisioningConvIdsRef = useRef<Set<string>>(new Set());
+  const threadsSaveAbortRef = useRef<AbortController | null>(null);
+  const lastSavedThreadsSigRef = useRef<string>("");
 
   const hydrateVpsWorkspace = useCallback(
     async (requestedSlug?: string, retryAttempt = 0): Promise<VpsWorkspaceBootstrap | null> => {
@@ -654,19 +658,32 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
                     : c,
                 )
               : td.conversations;
-            setConversations(enrichedConvs);
-            const targetPid = `vps-${data.activeProjectSlug}`;
-            const projConvs = enrichedConvs.filter(
-              (c) => c.projectId === targetPid || c.projectIds?.includes(targetPid),
-            );
-            const firstConv = projConvs[0] ?? enrichedConvs[0];
-            if (firstConv) {
-              setActiveConversationId(firstConv.id);
-              const nextRuns = firstConv.runs ?? [];
-              setRuns(nextRuns);
-              setActiveRunId(nextRuns[nextRuns.length - 1]?.id ?? "");
+            // Preserve any locally created conversations so an in-flight hydration NEVER deletes them
+            setConversations((prev) => {
+              const serverIds = new Set(enrichedConvs.map((c) => c.id));
+              const localKept = prev.filter(
+                (c) =>
+                  c.id !== "conv-live-initial" &&
+                  !serverIds.has(c.id) &&
+                  (localCreatedConvIdsRef.current.has(c.id) || (c.runs && c.runs.length > 0)),
+              );
+              return [...localKept, ...enrichedConvs];
+            });
+            const hasLocalNewConv = localCreatedConvIdsRef.current.size > 0;
+            if (!hasLocalNewConv) {
+              const targetPid = `vps-${data.activeProjectSlug}`;
+              const projConvs = enrichedConvs.filter(
+                (c) => c.projectId === targetPid || c.projectIds?.includes(targetPid),
+              );
+              const firstConv = projConvs[0] ?? enrichedConvs[0];
+              if (firstConv) {
+                setActiveConversationId(firstConv.id);
+                const nextRuns = firstConv.runs ?? [];
+                setRuns(nextRuns);
+                setActiveRunId(nextRuns[nextRuns.length - 1]?.id ?? "");
+              }
             }
-          } else {
+          } else if (localCreatedConvIdsRef.current.size === 0) {
             const ownerWs = data.ownerConversationWorkspace;
             const targetConvId = ownerWs?.conversationId || "conv-live-initial";
             const targetProjectIds = ownerWs
@@ -714,18 +731,7 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
             window.clearTimeout(bootUnlockTimerRef.current);
             bootUnlockTimerRef.current = null;
           }
-          const elapsed = Date.now() - bootStartedAtRef.current;
-          const remainingMinMs = Math.max(0, 550 - elapsed);
-          if (remainingMinMs > 0) {
-            bootUnlockTimerRef.current = window.setTimeout(() => {
-              bootUnlockTimerRef.current = null;
-              if (seq === hydrationSeqRef.current) {
-                setWorkspaceBooting(false);
-              }
-            }, remainingMinMs);
-          } else {
-            setWorkspaceBooting(false);
-          }
+          setWorkspaceBooting(false);
         }
       }
     },
@@ -750,34 +756,58 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
     return () => window.clearTimeout(guard);
   }, [authPhase, workspaceBooting]);
 
-  // Persist conversations & settings automatically once streaming finishes (never serialize mid-stream)
+  // Persist compact conversations & settings automatically once streaming finishes
+  // Strips heavy `preTurnSnapshot` blobs client-side so uploads stay tiny (<40 KB) and never 408-timeout on mobile
   useEffect(() => {
     if (!threadsHydratedRef.current) return;
     if (runs.some((r) => r.status === "running")) return;
 
     const timer = window.setTimeout(() => {
+      const compactConversations = conversations.slice(0, 40).map((conv) => ({
+        ...conv,
+        runs: (conv.runs ?? []).map((r) => {
+          const { preTurnSnapshot: _omitSnapshot, ...rest } = r;
+          void _omitSnapshot;
+          return rest;
+        }),
+      }));
       const activeConv = conversations.find((c) => c.id === activeConversationId);
       const targetSlugs = new Set<string>([activeProject.slug]);
+      if (projects[0]?.slug) targetSlugs.add(projects[0].slug);
       if (activeConv?.projectIds) {
         for (const pid of activeConv.projectIds) {
           const clean = pid.replace(/^vps-/, "");
           if (clean) targetSlugs.add(clean);
         }
       }
-      for (const slug of targetSlugs) {
+      const slugList = Array.from(targetSlugs).sort();
+      const serialized = JSON.stringify({
+        slugs: slugList,
+        conversations: compactConversations,
+        settings,
+      });
+      if (serialized === lastSavedThreadsSigRef.current) return;
+      lastSavedThreadsSigRef.current = serialized;
+
+      threadsSaveAbortRef.current?.abort();
+      const controller = new AbortController();
+      threadsSaveAbortRef.current = controller;
+
+      for (const slug of slugList) {
         void fetch("/api/coding/live/threads", {
           method: "POST",
           headers: workspaceClientHeaders(),
+          signal: controller.signal,
           body: JSON.stringify({
             project: slug,
-            conversations,
+            conversations: compactConversations,
             settings,
           }),
         }).catch(() => null);
       }
-    }, 600);
+    }, 650);
     return () => window.clearTimeout(timer);
-  }, [activeConversationId, activeProject.slug, conversations, runs, settings]);
+  }, [activeConversationId, activeProject.slug, conversations, projects, runs, settings]);
 
   useEffect(() => {
     if (authPhase !== "authenticated") return;
@@ -990,7 +1020,7 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
       if (target.projectId !== activeProjectId) {
         setActiveProjectId(target.projectId);
         const proj = projects.find((p) => p.id === target.projectId);
-        if (proj) void hydrateVpsWorkspace(proj.slug);
+        if (proj) void hydrateProjectFilesOnly(proj.slug, target.id);
       }
       setRuns(target.runs);
       setActiveRunId(target.runs[0]?.id ?? "");
@@ -1000,7 +1030,7 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
         );
       }
     },
-    [activeProjectId, conversations, hydrateVpsWorkspace, projects],
+    [activeProjectId, conversations, hydrateProjectFilesOnly, projects],
   );
 
   const handleNewConversation = useCallback(
@@ -1009,12 +1039,13 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
       // If the user explicitly clicked "+" inside a specific project folder or selected VPS mode, attach to that project;
       // otherwise enforce Section 1 Conversation Isolation by provisioning a brand-new empty isolated sandbox!
       if (explicitProjectId) {
+        const created = createNewConversation(explicitProjectId);
+        localCreatedConvIdsRef.current.add(created.id);
         if (explicitProjectId !== activeProjectId) {
           setActiveProjectId(explicitProjectId);
           const proj = projects.find((p) => p.id === explicitProjectId);
-          if (proj) void hydrateVpsWorkspace(proj.slug);
+          if (proj) void hydrateProjectFilesOnly(proj.slug, created.id);
         }
-        const created = createNewConversation(explicitProjectId);
         setConversations((prev) => [created, ...prev]);
         setActiveConversationId(created.id);
         setRuns([]);
@@ -1025,6 +1056,8 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
       }
 
       const freshConv = createNewConversation(activeProjectId);
+      localCreatedConvIdsRef.current.add(freshConv.id);
+      provisioningConvIdsRef.current.add(freshConv.id);
       setConversations((prev) => [freshConv, ...prev]);
       setActiveConversationId(freshConv.id);
       setRuns([]);
@@ -1094,10 +1127,12 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
           }
         } catch {
           notify("Started a new conversation");
+        } finally {
+          provisioningConvIdsRef.current.delete(freshConv.id);
         }
       })();
     },
-    [activeProjectId, hydrateVpsWorkspace, notify, projects, settings.environmentMode],
+    [activeProjectId, hydrateProjectFilesOnly, notify, projects, settings.environmentMode],
   );
 
   const handleCreateIsolatedProject = useCallback(
@@ -2655,6 +2690,7 @@ export function DesignLabShell({ onViewCurrentSite: _onViewCurrentSite }: { onVi
   const reconcileDurableConversationTasks = useCallback(
     async (convId: string, projectSlug: string) => {
       if (!convId || !projectSlug) return;
+      if (provisioningConvIdsRef.current.has(convId)) return;
       try {
         const res = await fetch(
           `/api/coding/live/agent?conversationId=${encodeURIComponent(convId)}&project=${encodeURIComponent(projectSlug)}&limit=10`,

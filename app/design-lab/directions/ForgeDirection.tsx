@@ -902,7 +902,7 @@ export function ForgeDirection(props: DirectionSharedProps) {
                   <button
                     type="button"
                     onClick={() => {
-                      onNewConversation?.(activeProject.id);
+                      onNewConversation?.();
                       returnToChat();
                       if (window.innerWidth < 768) setExplorerOpen(false);
                     }}
